@@ -45,6 +45,8 @@ from pipeline_categories import (
 from ui_pipeline_categories import PIPELINE_CATEGORIES
 from ui_theme import make_flat_button, make_icon_button, run_without_flicker
 from ui_project_deck import ProjectDeckWindow
+from ui_receipt_preview import ReceiptPrintDialog
+import shared_receipt_printer as receipt_printer
 from invoice_manager.wc_monitor import sanitize_filename
 from invoice_manager.order_project_linker import (
     resolve_or_migrate_project_details, resolve_or_fetch_order_details, resolve_or_fetch_invoice,
@@ -2198,7 +2200,19 @@ class ProjectTrackerApp:
         documents = add_section("DOCUMENTS")
         documents.pack(**self._details_section_pack)
 
-        self.project_details_btn = side_button(documents, "📄", "Project Details", self._open_project_details)
+        # Project Details shares its row with a small Print button, which
+        # prints the project's facts, Project_Details.txt and tracker notes
+        # on the receipt printer (available for every project).
+        self.project_details_row = tk.Frame(documents, bg=bg)
+        self.print_details_btn = make_flat_button(
+            self.project_details_row, "Print", self._print_project_details,
+            bg="#262c36", fg="white", hover_bg="#30363d", font=("Arial", 9),
+            state=tk.DISABLED, padx=10, pady=5,
+        )
+        self.print_details_btn.pack(side=tk.RIGHT, fill=tk.Y, padx=(4, 0))
+        self.project_details_btn = side_button(self.project_details_row, "📄", "Project Details",
+                                               self._open_project_details)
+        self.project_details_btn.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.order_details_btn = side_button(documents, "🧾", "Order Details", self._open_order_details)
         self.invoice_btn = side_button(documents, "💳", "Invoice", self._open_invoice)
 
@@ -3834,6 +3848,7 @@ class ProjectTrackerApp:
         self.project_details_btn.config(state=tk.DISABLED)
         self.order_details_btn.config(state=tk.DISABLED)
         self.invoice_btn.config(state=tk.DISABLED)
+        self.print_details_btn.config(state=tk.DISABLED)
 
         # Hide and clear the project-context Actions section.
         self._populate_actions_section(None)
@@ -3937,8 +3952,9 @@ class ProjectTrackerApp:
         has_order_link = bool(project.get("metadata", {}).get("woo_order_number"))
         self.order_details_btn.config(state=tk.NORMAL if has_order_link else tk.DISABLED)
         self.invoice_btn.config(state=tk.NORMAL if has_order_link else tk.DISABLED)
+        self.print_details_btn.config(state=tk.NORMAL)
         self._stack_buttons([
-            (self.project_details_btn, True),
+            (self.project_details_row, True),
             (self.order_details_btn, has_order_link),
             (self.invoice_btn, has_order_link),
         ])
@@ -4419,6 +4435,41 @@ class ProjectTrackerApp:
             messagebox.showinfo("Project Details", "No project details file found for this project.")
             return
         self._open_document(path)
+
+    def _print_project_details(self):
+        """Preview the selected project as a receipt (facts as shown in the
+        side panel, Project_Details.txt, tracker notes) and print it."""
+        project = self.selected_project
+        if not project:
+            return
+        details_text = ""
+        try:
+            path = resolve_or_migrate_project_details(project)
+            if path:
+                details_text = Path(path).read_text(encoding="utf-8", errors="replace")
+        except Exception as e:
+            logger.warning(f"Could not read project details for printing: {e}")
+
+        def label(key):
+            widget = self.detail_labels.get(key)
+            text = widget.cget("text") if widget else ""
+            return "" if text.strip() == "-" else text.lstrip("📍 ")
+
+        status = project.get("status", "active")
+        facts = [
+            ("Type", label("project_type")),
+            ("Date", project.get("date_created", "")),
+            ("Status", status.capitalize() if status else ""),
+            ("Order", label("order_number")),
+            ("Location", label("location")),
+            ("Website", get_website_url(project)),
+            ("Path", self._current_active_path or self._current_raw_path or project.get("path", "")),
+        ]
+        ReceiptPrintDialog(
+            self.tracker_outer,
+            lambda columns: receipt_printer.project_receipt(project, details_text, columns, facts),
+            title=f"Print - {project.get('project_name', 'Project')}",
+        )
 
     def _fetch_and_open_document(self, fetch_fn, title: str, not_found_message: str):
         """Run fetch_fn(project) — may hit the network — in a background

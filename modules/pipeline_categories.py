@@ -418,10 +418,18 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
         "work_path_key": "Photo",
         "category_scripts": [
             {
+                "key": "import_from_card",
+                "name": "Import from card",
+                "module": "PipelineScript_Photo_ImportFromCard",
+                "description": "Copy new shots from the camera card into the project: JPGs in the project folder, RAW (.NEF) in RAW",
+                "icon": "📥",
+                "context": "project",
+            },
+            {
                 "key": "open_root_darktable",
                 "name": "Open in Darktable",
                 "module": "PipelineScript_Photo_OpenRootDarktable",
-                "description": "Import the project's root folder (no subfolders) into Darktable and show it in the lighttable",
+                "description": "Import the project's RAW folder (or, without one, the root folder) into Darktable and show it in the lighttable",
                 "icon": "🎞️",
                 "context": "project",
             },
@@ -630,6 +638,14 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "icon": "🔁",
             },
             {
+                "key": "print_notes",
+                "show_in_tools": False,
+                "name": "Print Notes",
+                "module": "PipelineScript_Data_PrintNotes",
+                "description": "Pick notes from the Obsidian vault (to-do lists) and print them on the receipt printer",
+                "icon": "🧾",
+            },
+            {
                 "key": "format_genres",
                 "show_in_tools": False,
                 "name": "Format Genres",
@@ -699,6 +715,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "icon": "📓",
                 "description": "Notes vault, synced with Syncthing",
                 "tools": [
+                    ("Data", None, "print_notes"),
                     ("Data", None, "open_syncthing"),
                 ],
             },

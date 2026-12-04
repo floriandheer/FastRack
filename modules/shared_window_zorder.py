@@ -1,8 +1,8 @@
 """Tk window z-order helpers.
 
 Currently ships one helper, ``install_keep_on_bottom``, used by
-``fastrack_hub`` to pin the launcher window beneath every other
-top-level window — clicking it does not bring it to the foreground,
+``fastrack_hub`` to pin the fullscreen launcher window beneath every
+other top-level window — clicking it does not bring it to the foreground,
 yet keyboard shortcuts and widget click handlers keep working
 normally.
 
@@ -21,6 +21,7 @@ logger = get_logger("shared_window_zorder")
 
 
 # Win32 SetWindowPos flags / hwnd handles we use below
+_HWND_TOP = 0
 _HWND_BOTTOM = 1
 _SWP_NOMOVE = 0x0002
 _SWP_NOSIZE = 0x0001
@@ -29,20 +30,25 @@ _KEEP_FLAGS = _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE
 
 
 def install_keep_on_bottom(root: tk.Tk) -> Optional[callable]:
-    """Pin ``root`` to the bottom of the Windows z-order.
+    """Pin ``root`` to the bottom of the Windows z-order while it is
+    fullscreen.
 
-    Whenever the window receives focus — via click, Alt+Tab, or
+    Whenever the fullscreen window receives focus — via click, Alt+Tab, or
     anything else that would normally bring it forward — we drop it
     straight back to the bottom with ``SetWindowPos(HWND_BOTTOM,
     SWP_NOACTIVATE)``. Other apps stay visible on top of FastRack;
     clicks on the parts of FastRack that ARE visible still fire
     button handlers, keyboard shortcuts still work.
 
-    The pin is skipped while the window is fullscreen. Windows hides
-    the taskbar for an active fullscreen window by moving the taskbar
-    to the bottom of the z-order, directly beneath that window;
-    sending the window to ``HWND_BOTTOM`` afterwards would sink it
-    below the taskbar and bring the taskbar back on top.
+    Only fullscreen is pinned. A windowed hub (after F11) is an ordinary
+    window, so it can be clicked to the front and dragged by its title
+    bar to another monitor without other apps sitting over it. Call
+    ``on_fullscreen_changed(root)`` after toggling fullscreen.
+
+    Known trade-off: Windows hides the taskbar for an active fullscreen
+    window by moving the taskbar beneath it, so sinking the fullscreen
+    hub to ``HWND_BOTTOM`` lets the taskbar show over its bottom edge.
+    The user chose this over a fullscreen hub that comes to the front.
 
     Caveat: there is an unavoidable brief flash where Windows
     activates the window before we can react. The flash is short
@@ -62,7 +68,7 @@ def install_keep_on_bottom(root: tk.Tk) -> Optional[callable]:
 
     def to_back(event=None):
         try:
-            if root.attributes("-fullscreen"):
+            if not root.attributes("-fullscreen"):
                 return
             # winfo_id() gives the Tk widget id; on Windows top-levels,
             # the actual HWND is its parent (Tk wraps the window).
@@ -81,7 +87,32 @@ def install_keep_on_bottom(root: tk.Tk) -> Optional[callable]:
     # Also catch the case where the window is shown / restored
     # from a minimized state.
     root.bind("<Map>", to_back, add="+")
+    root._keep_on_bottom = to_back
     return to_back
+
+
+def on_fullscreen_changed(root: tk.Tk) -> None:
+    """Apply the keep-on-bottom pin after F11: sink the window if it just
+    went fullscreen, bring it to the front (normal z-order) if it just
+    became windowed. No-op unless keep-on-bottom is installed."""
+    to_back = getattr(root, "_keep_on_bottom", None)
+    if to_back is None:
+        return
+    if root.attributes("-fullscreen"):
+        root.after(50, to_back)
+        return
+    # The window may still sit at HWND_BOTTOM from fullscreen; put it back
+    # on top so its title bar is free to grab.
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        hwnd = user32.GetParent(root.winfo_id())
+        if hwnd:
+            user32.SetWindowPos(hwnd, _HWND_TOP, 0, 0, 0, 0, _KEEP_FLAGS)
+            user32.SetForegroundWindow(hwnd)
+    except Exception:
+        logger.exception("Raising the windowed hub failed")
+    root.lift()
 
 
 def uninstall_keep_on_bottom(root: tk.Tk) -> None:
@@ -94,6 +125,7 @@ def uninstall_keep_on_bottom(root: tk.Tk) -> None:
         root.unbind("<Map>")
     except Exception:
         pass
+    root._keep_on_bottom = None
 
     # Lift back to normal z-order
     try:

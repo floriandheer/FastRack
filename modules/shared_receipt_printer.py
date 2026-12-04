@@ -1,0 +1,601 @@
+"""
+Receipt printing - turn Obsidian notes and project details into ESC/POS
+receipts for the Epson TM-T70II (or any ESC/POS receipt printer).
+
+A receipt is a list of ``Line``s: plain text plus a style (bold, tall, big
+= double width and height, centered). The same lines drive two outputs:
+
+  * ``to_escpos``  the raw bytes the printer understands
+  * ``preview``    the same layout as (text, style) runs, so the GUI can show
+                   exactly what will come out before any paper is used
+
+Printing sends the bytes RAW through the Windows spooler (winspool via
+ctypes, so no pywin32 dependency). The Epson APD driver passes RAW jobs
+straight to the printer, which is what keeps this fast and lets us cut.
+
+Settings (printer, paper width, cut between notes, skip done tasks, vault)
+live in ``<appdata>/receipt_printer.json``.
+"""
+
+import json
+import os
+import re
+import sys
+import textwrap
+import unicodedata
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, Iterable, List, Optional, Sequence
+
+from shared_appdata import get_appdata_path
+
+# 80 mm paper on the TM-T70II prints 42 Font A characters per line (its
+# 42-column mode); measured on the real printer, 48 overflowed by 6.
+DEFAULT_COLUMNS = 42
+
+NORMAL, TALL, BIG = "normal", "tall", "big"
+
+
+@dataclass
+class Line:
+    text: str = ""
+    bold: bool = False
+    size: str = NORMAL       # NORMAL, TALL (double height) or BIG (double width + height)
+    center: bool = False
+
+
+@dataclass
+class Receipt:
+    title: str
+    lines: List[Line]
+
+
+# ---------------------------------------------------------------- settings
+
+_DEFAULT_SETTINGS = {
+    "printer": "",
+    "columns": DEFAULT_COLUMNS,
+    "cut_between": True,
+    "hide_done": True,
+    "vault": "",
+}
+
+
+def settings_path() -> Path:
+    return get_appdata_path() / "receipt_printer.json"
+
+
+def load_settings() -> Dict:
+    data = dict(_DEFAULT_SETTINGS)
+    try:
+        with open(settings_path(), "r", encoding="utf-8") as f:
+            stored = json.load(f)
+        if isinstance(stored, dict):
+            data.update({k: v for k, v in stored.items() if k in _DEFAULT_SETTINGS})
+    except (OSError, ValueError):
+        pass
+    try:
+        data["columns"] = max(24, min(80, int(data["columns"])))
+    except (TypeError, ValueError):
+        data["columns"] = DEFAULT_COLUMNS
+    return data
+
+
+def save_settings(data: Dict) -> None:
+    path = settings_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    clean = {k: data.get(k, v) for k, v in _DEFAULT_SETTINGS.items()}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(clean, f, indent=2)
+
+
+# ---------------------------------------------------------------- text cleanup
+
+# Obsidian Tasks plugin markers -> short words, so dates keep their meaning
+# once the emoji (which the printer can't print) are gone.
+_TASK_EMOJI = {
+    "📅": "due", "🗓": "due", "⏳": "sched", "🛫": "start", "➕": "added",
+    "✅": "done", "❌": "cancelled", "🔁": "repeat",
+    "⏫": "!!", "🔺": "!!!", "🔼": "!", "🔽": "", "⏬": "",
+}
+
+
+def printable(text: str) -> str:
+    """Reduce text to what the printer's WPC1252 code page can print:
+    accents stay (é, ë, ß), emoji go, other symbols fall back to their
+    plain-letter form where one exists."""
+    for emoji, word in _TASK_EMOJI.items():
+        text = text.replace(emoji, word)
+    out = []
+    for ch in text:
+        try:
+            ch.encode("cp1252")
+            out.append(ch)
+            continue
+        except UnicodeEncodeError:
+            pass
+        if ch in "☐☑☒":  # ballot boxes
+            out.append("[ ]" if ch == "☐" else "[x]")
+            continue
+        base = unicodedata.normalize("NFKD", ch).encode("cp1252", "ignore").decode("cp1252")
+        out.append(base)
+    # Dropped emoji often leave double spaces behind.
+    return re.sub(r"[ \t]{2,}", " ", "".join(out)).strip() if out else ""
+
+
+_INLINE_RULES = [
+    (re.compile(r"%%.*?%%"), ""),                                    # Obsidian comments
+    (re.compile(r"!\[\[[^\]]*\]\]"), ""),                            # embeds
+    (re.compile(r"!\[[^\]]*\]\([^)]*\)"), ""),                       # images
+    (re.compile(r"\[\[([^\]|#]*)(?:#[^\]|]*)?\|([^\]]+)\]\]"), r"\2"),  # [[note|alias]]
+    (re.compile(r"\[\[([^\]|#]*)#([^\]]+)\]\]"), r"\1 > \2"),        # [[note#heading]]
+    (re.compile(r"\[\[([^\]]+)\]\]"), r"\1"),                        # [[note]]
+    (re.compile(r"\[([^\]]+)\]\((?:[^)]+)\)"), r"\1"),               # [text](url)
+    (re.compile(r"(\*\*|__)(.+?)\1"), r"\2"),                        # bold
+    (re.compile(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])"), r"\1"),  # *italic*
+    (re.compile(r"~~(.+?)~~"), r"\1"),
+    (re.compile(r"==(.+?)=="), r"\1"),
+    (re.compile(r"`([^`]+)`"), r"\1"),
+    (re.compile(r"\s\^[A-Za-z0-9-]+$"), ""),                         # block ids
+]
+
+
+def clean_inline(text: str) -> str:
+    for pattern, repl in _INLINE_RULES:
+        text = pattern.sub(repl, text)
+    return printable(text)
+
+
+def _wrap(text: str, width: int, first: str = "", rest: str = "") -> List[str]:
+    if not text:
+        return [first.rstrip()]
+    return textwrap.wrap(text, width=max(8, width), initial_indent=first,
+                         subsequent_indent=rest, break_long_words=True,
+                         break_on_hyphens=False) or [first.rstrip()]
+
+
+def line_width(columns: int, size: str) -> int:
+    return columns // 2 if size == BIG else columns
+
+
+def _add(lines: List[Line], text: str, columns: int, bold=False, size=NORMAL,
+         center=False, first="", rest="") -> None:
+    for chunk in _wrap(text, line_width(columns, size), first, rest):
+        lines.append(Line(chunk, bold=bold, size=size, center=center))
+
+
+def _blank(lines: List[Line]) -> None:
+    if lines and lines[-1].text != "":
+        lines.append(Line(""))
+
+
+# ---------------------------------------------------------------- markdown
+
+_FRONTMATTER = re.compile(r"\A---\s*\n.*?\n---\s*(\n|\Z)", re.S)
+_HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+_TASK = re.compile(r"^(\s*)[-*+]\s+\[(.)\]\s?(.*)$")
+_BULLET = re.compile(r"^(\s*)[-*+]\s+(.*)$")
+_NUMBERED = re.compile(r"^(\s*)(\d+[.)])\s+(.*)$")
+_RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
+_TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
+_CALLOUT = re.compile(r"^\[!(\w+)\][+-]?\s*(.*)$")
+_DONE_MARKS = {"x", "X", "-"}
+
+
+def _indent_level(ws: str) -> int:
+    """Nesting depth of a list item: tabs and 4-space indents count 4 per
+    level, 2-space indents 2 per level."""
+    n = len(ws.replace("\t", "    "))
+    return n // 4 if n % 4 == 0 else n // 2
+
+
+def count_tasks(text: str) -> Dict[str, int]:
+    """{'open': n, 'done': n} for a note's checkboxes."""
+    counts = {"open": 0, "done": 0}
+    for raw in text.splitlines():
+        m = _TASK.match(raw)
+        if m:
+            counts["done" if m.group(2) in _DONE_MARKS else "open"] += 1
+    return counts
+
+
+def render_markdown(text: str, columns: int = DEFAULT_COLUMNS, hide_done: bool = False) -> List[Line]:
+    """Markdown body -> receipt lines. Tasks print as [ ] / [x] with a
+    hanging indent; ``hide_done`` drops finished (and cancelled) tasks
+    together with anything nested under them."""
+    text = _FRONTMATTER.sub("", text.replace("\r\n", "\n"), count=1)
+    lines: List[Line] = []
+    in_code = False
+    skip_deeper_than: Optional[int] = None
+
+    for raw in text.split("\n"):
+        stripped = raw.strip()
+
+        if stripped.startswith("```") or stripped.startswith("~~~"):
+            in_code = not in_code
+            continue
+        if in_code:
+            _add(lines, printable(raw.rstrip()), columns, first="  ", rest="  ")
+            continue
+
+        # Children of a skipped (done) task go with it.
+        if skip_deeper_than is not None:
+            if stripped and len(raw) - len(raw.lstrip()) > skip_deeper_than:
+                continue
+            skip_deeper_than = None
+
+        if not stripped:
+            _blank(lines)
+            continue
+
+        quote = False
+        while stripped.startswith(">"):
+            quote = True
+            stripped = stripped[1:].lstrip()
+        if quote:
+            callout = _CALLOUT.match(stripped)
+            if callout:
+                title = callout.group(2) or callout.group(1).capitalize()
+                _add(lines, clean_inline(title), columns, bold=True, first="| ", rest="| ")
+                continue
+            raw = stripped
+            if not stripped:
+                continue
+
+        heading = _HEADING.match(stripped)
+        if heading and not quote:
+            level = len(heading.group(1))
+            _blank(lines)
+            text_h = clean_inline(heading.group(2))
+            if level == 1:
+                _add(lines, text_h, columns, bold=True, size=BIG)
+            elif level == 2:
+                _add(lines, text_h, columns, bold=True, size=TALL)
+            else:
+                _add(lines, text_h.upper() if level == 3 else text_h, columns, bold=True)
+            continue
+
+        if _RULE.match(stripped):
+            lines.append(Line("-" * columns))
+            continue
+
+        prefix = "| " if quote else ""
+
+        task = _TASK.match(raw)
+        if task:
+            ws, mark, body = task.groups()
+            done = mark in _DONE_MARKS
+            if done and hide_done:
+                skip_deeper_than = len(ws)
+                continue
+            pad = prefix + "  " * _indent_level(ws)
+            box = "[x] " if mark in ("x", "X") else "[-] " if mark == "-" else \
+                  "[ ] " if mark == " " else f"[{mark}] "
+            _add(lines, clean_inline(body), columns, first=pad + box, rest=pad + "    ")
+            continue
+
+        if stripped.startswith("|"):
+            if _TABLE_SEP.match(stripped):
+                continue
+            cells = [clean_inline(c.strip()) for c in stripped.strip("|").split("|")]
+            _add(lines, " | ".join(cells), columns, first=prefix, rest=prefix + "  ")
+            continue
+
+        bullet = _BULLET.match(raw)
+        if bullet:
+            ws, body = bullet.groups()
+            pad = prefix + "  " * _indent_level(ws)
+            _add(lines, clean_inline(body), columns, first=pad + "- ", rest=pad + "  ")
+            continue
+
+        numbered = _NUMBERED.match(raw)
+        if numbered:
+            ws, num, body = numbered.groups()
+            pad = prefix + "  " * _indent_level(ws)
+            _add(lines, clean_inline(body), columns, first=f"{pad}{num} ",
+                 rest=pad + " " * (len(num) + 1))
+            continue
+
+        _add(lines, clean_inline(stripped), columns, first=prefix, rest=prefix)
+
+    while lines and lines[-1].text == "":
+        lines.pop()
+    while lines and lines[0].text == "":
+        lines.pop(0)
+    return lines
+
+
+def _header(title: str, subtitle: str, columns: int) -> List[Line]:
+    lines: List[Line] = []
+    _add(lines, printable(title), columns, bold=True, size=BIG)
+    if subtitle:
+        _add(lines, printable(subtitle), columns)
+    lines.append(Line("=" * columns))
+    return lines
+
+
+def note_receipt(path: Path, vault: Optional[Path] = None, columns: int = DEFAULT_COLUMNS,
+                 hide_done: bool = False, text: Optional[str] = None) -> Receipt:
+    """One vault note as a receipt: title, folder + print date, body."""
+    path = Path(path)
+    if text is None:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    folder = ""
+    if vault:
+        try:
+            parent = path.parent.relative_to(vault)
+            folder = "" if str(parent) == "." else str(parent).replace("\\", "/")
+        except ValueError:
+            pass
+    stamp = datetime.now().strftime("%d-%m-%Y %H:%M")
+    subtitle = f"{folder}  ·  {stamp}" if folder else stamp
+    body = render_markdown(text, columns, hide_done)
+    if not body:
+        body = [Line("(nothing left to print)" if hide_done else "(empty note)")]
+    return Receipt(path.stem, _header(path.stem, subtitle, columns) + [Line("")] + body)
+
+
+# ---------------------------------------------------------------- projects
+
+_UNDERLINE = re.compile(r"^\s*([=\-_])\1{2,}\s*$")
+
+
+def render_plain_text(text: str, columns: int = DEFAULT_COLUMNS) -> List[Line]:
+    """A plain .txt file (Project_Details.txt): a line underlined with
+    ===/--- becomes a bold heading; everything else wraps as-is, keeping
+    its leading indentation."""
+    src = text.replace("\r\n", "\n").split("\n")
+    lines: List[Line] = []
+    i = 0
+    while i < len(src):
+        raw = src[i].rstrip()
+        nxt = src[i + 1] if i + 1 < len(src) else ""
+        if raw.strip() and _UNDERLINE.match(nxt):
+            _blank(lines)
+            _add(lines, printable(raw.strip()), columns, bold=True)
+            i += 2
+            continue
+        if not raw.strip():
+            _blank(lines)
+        elif _UNDERLINE.match(raw):
+            lines.append(Line("-" * columns))
+        else:
+            ws = raw[: len(raw) - len(raw.lstrip())].replace("\t", "    ")
+            _add(lines, printable(raw.strip()), columns, first=ws, rest=ws)
+        i += 1
+    while lines and lines[0].text == "":
+        lines.pop(0)
+    while lines and lines[-1].text == "":
+        lines.pop()
+    return lines
+
+
+def project_receipt(project: Dict, details_text: str = "", columns: int = DEFAULT_COLUMNS,
+                    facts: Optional[Sequence] = None) -> Receipt:
+    """A project as a receipt: name, key facts, Project_Details.txt and the
+    tracker's notes. ``facts`` is a list of (label, value) the caller has
+    already resolved (type name, paths ...); empty values are left out."""
+    name = project.get("project_name") or "Project"
+    client = project.get("client_name", "")
+    lines = _header(name, client, columns)
+
+    rows = [(label, str(value).strip()) for label, value in (facts or []) if str(value or "").strip()]
+    if rows:
+        lines.append(Line(""))
+        label_w = min(12, max(len(label) for label, _ in rows) + 1)
+        for label, value in rows:
+            _add(lines, printable(value), columns,
+                 first=f"{label + ':':<{label_w}} ", rest=" " * (label_w + 1))
+
+    if details_text.strip():
+        lines.append(Line(""))
+        lines.append(Line("-" * columns))
+        lines.append(Line(""))
+        lines.extend(render_plain_text(details_text, columns))
+
+    notes = (project.get("notes") or "").strip()
+    if notes:
+        lines.append(Line(""))
+        lines.append(Line("-" * columns))
+        _add(lines, "TRACKER NOTES", columns, bold=True)
+        lines.extend(render_markdown(notes, columns))
+
+    lines.append(Line(""))
+    _add(lines, f"Printed {datetime.now().strftime('%d-%m-%Y %H:%M')}", columns, center=True)
+    return Receipt(name, lines)
+
+
+# ---------------------------------------------------------------- output
+
+ESC, GS = b"\x1b", b"\x1d"
+_INIT = ESC + b"@" + ESC + b"t\x10"          # reset, code page 16 = WPC1252
+_CUT = GS + b"V" + bytes([66, 0])            # feed to the cutter, partial cut
+
+
+def _mode(line: Line) -> bytes:
+    n = 0
+    if line.bold:
+        n |= 0x08
+    if line.size in (TALL, BIG):
+        n |= 0x10
+    if line.size == BIG:
+        n |= 0x20
+    return ESC + b"!" + bytes([n]) + ESC + b"a" + bytes([1 if line.center else 0])
+
+
+def to_escpos(receipts: Iterable[Receipt], columns: int = DEFAULT_COLUMNS,
+              cut_between: bool = True) -> bytes:
+    """All receipts as one ESC/POS job. With ``cut_between`` every receipt
+    is cut off on its own; otherwise they run on with a dashed tear line
+    and only the end is cut."""
+    out = bytearray(_INIT)
+    receipts = list(receipts)
+    for i, receipt in enumerate(receipts):
+        for line in receipt.lines:
+            out += _mode(line) + line.text.encode("cp1252", "replace") + b"\n"
+        out += _mode(Line())
+        last = i == len(receipts) - 1
+        if cut_between or last:
+            out += b"\n" * 2 + _CUT
+        else:
+            out += b"\n" + ("- " * (columns // 2)).encode() + b"\n\n"
+    return bytes(out)
+
+
+def preview(receipts: Iterable[Receipt], columns: int = DEFAULT_COLUMNS,
+            cut_between: bool = True) -> List[Line]:
+    """The lines as they'll come out, with the cuts/tear lines drawn in."""
+    out: List[Line] = []
+    receipts = list(receipts)
+    for i, receipt in enumerate(receipts):
+        out.extend(receipt.lines)
+        if i < len(receipts) - 1:
+            out.append(Line(""))
+            out.append(Line("✂" + " -" * (columns // 2 - 1) if cut_between else "- " * (columns // 2)))
+            out.append(Line(""))
+    return out
+
+
+# ---------------------------------------------------------------- spooler
+
+class PrintError(Exception):
+    pass
+
+
+def list_printers() -> List[str]:
+    if sys.platform != "win32":
+        return []
+    import ctypes
+    from ctypes import wintypes
+
+    class PRINTER_INFO_4W(ctypes.Structure):
+        _fields_ = [("pPrinterName", wintypes.LPWSTR), ("pServerName", wintypes.LPWSTR),
+                    ("Attributes", wintypes.DWORD)]
+
+    winspool = ctypes.WinDLL("winspool.drv")
+    flags = 0x2 | 0x4  # PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS
+    needed, returned = wintypes.DWORD(), wintypes.DWORD()
+    winspool.EnumPrintersW(flags, None, 4, None, 0, ctypes.byref(needed), ctypes.byref(returned))
+    if not needed.value:
+        return []
+    buf = (ctypes.c_byte * needed.value)()
+    if not winspool.EnumPrintersW(flags, None, 4, buf, needed, ctypes.byref(needed),
+                                  ctypes.byref(returned)):
+        return []
+    infos = ctypes.cast(buf, ctypes.POINTER(PRINTER_INFO_4W))
+    return [infos[i].pPrinterName for i in range(returned.value)]
+
+
+def guess_receipt_printer(printers: Sequence[str]) -> str:
+    for needle in ("TM-T70", "TM-T", "RECEIPT", "POS"):
+        for name in printers:
+            if needle in name.upper():
+                return name
+    return ""
+
+
+def resolve_printer(settings: Dict) -> str:
+    printers = list_printers()
+    if settings.get("printer") in printers:
+        return settings["printer"]
+    return guess_receipt_printer(printers)
+
+
+def send_raw(printer: str, data: bytes, job_name: str = "FastRack receipt") -> None:
+    """Hand ``data`` to the Windows spooler as a RAW job on ``printer``."""
+    if sys.platform != "win32":
+        raise PrintError("Receipt printing is only supported on Windows.")
+    if not printer:
+        raise PrintError("No receipt printer selected.")
+    import ctypes
+    from ctypes import wintypes
+
+    class DOC_INFO_1W(ctypes.Structure):
+        _fields_ = [("pDocName", wintypes.LPWSTR), ("pOutputFile", wintypes.LPWSTR),
+                    ("pDatatype", wintypes.LPWSTR)]
+
+    winspool = ctypes.WinDLL("winspool.drv", use_last_error=True)
+    winspool.OpenPrinterW.argtypes = [wintypes.LPWSTR, ctypes.POINTER(wintypes.HANDLE), ctypes.c_void_p]
+    winspool.StartDocPrinterW.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(DOC_INFO_1W)]
+    winspool.StartPagePrinter.argtypes = [wintypes.HANDLE]
+    winspool.WritePrinter.argtypes = [wintypes.HANDLE, ctypes.c_void_p, wintypes.DWORD,
+                                      ctypes.POINTER(wintypes.DWORD)]
+    for fn in ("EndPagePrinter", "EndDocPrinter", "ClosePrinter"):
+        getattr(winspool, fn).argtypes = [wintypes.HANDLE]
+
+    def fail(step):
+        err = ctypes.get_last_error()
+        raise PrintError(f"{step} failed for '{printer}': {ctypes.FormatError(err)} ({err})")
+
+    handle = wintypes.HANDLE()
+    if not winspool.OpenPrinterW(printer, ctypes.byref(handle), None):
+        fail("OpenPrinter")
+    try:
+        doc = DOC_INFO_1W(job_name, None, "RAW")
+        if not winspool.StartDocPrinterW(handle, 1, ctypes.byref(doc)):
+            fail("StartDocPrinter")
+        try:
+            winspool.StartPagePrinter(handle)
+            buf = ctypes.create_string_buffer(data, len(data))
+            written = wintypes.DWORD()
+            if not winspool.WritePrinter(handle, buf, len(data), ctypes.byref(written)):
+                fail("WritePrinter")
+            if written.value != len(data):
+                raise PrintError(f"Only {written.value} of {len(data)} bytes reached the spooler.")
+            winspool.EndPagePrinter(handle)
+        finally:
+            winspool.EndDocPrinter(handle)
+    finally:
+        winspool.ClosePrinter(handle)
+
+
+def print_receipts(receipts: Sequence[Receipt], settings: Optional[Dict] = None,
+                   printer: Optional[str] = None) -> str:
+    """Print and return the printer name used. Raises PrintError."""
+    settings = settings or load_settings()
+    printer = printer or resolve_printer(settings)
+    if not printer:
+        raise PrintError("No receipt printer found. Pick one in the printer list.")
+    data = to_escpos(receipts, settings["columns"], settings["cut_between"])
+    title = receipts[0].title if len(receipts) == 1 else f"{len(receipts)} notes"
+    send_raw(printer, data, f"FastRack - {title}")
+    return printer
+
+
+# ---------------------------------------------------------------- vault
+
+_SKIP_DIRS = {".obsidian", ".trash", ".git", ".stversions", "node_modules"}
+
+
+def obsidian_vaults() -> List[Path]:
+    """Vaults Obsidian knows about, open/most-recent first."""
+    base = os.environ.get("APPDATA") if sys.platform == "win32" else None
+    if sys.platform == "darwin":
+        cfg = Path.home() / "Library" / "Application Support" / "obsidian" / "obsidian.json"
+    elif base:
+        cfg = Path(base) / "obsidian" / "obsidian.json"
+    else:
+        cfg = Path.home() / ".config" / "obsidian" / "obsidian.json"
+    try:
+        vaults = json.loads(cfg.read_text(encoding="utf-8")).get("vaults", {})
+    except (OSError, ValueError, AttributeError):
+        return []
+    ordered = sorted(vaults.values(), key=lambda v: (not v.get("open"), -(v.get("ts") or 0)))
+    return [Path(v["path"]) for v in ordered if v.get("path") and Path(v["path"]).is_dir()]
+
+
+def default_vault(settings: Dict) -> Optional[Path]:
+    if settings.get("vault") and Path(settings["vault"]).is_dir():
+        return Path(settings["vault"])
+    vaults = obsidian_vaults()
+    return vaults[0] if vaults else None
+
+
+def vault_notes(vault: Path) -> List[Path]:
+    """Every .md note in the vault, skipping Obsidian/Syncthing internals."""
+    notes = []
+    for root, dirs, files in os.walk(vault):
+        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS and not d.startswith(".")]
+        notes.extend(Path(root) / f for f in files if f.lower().endswith(".md"))
+    return notes

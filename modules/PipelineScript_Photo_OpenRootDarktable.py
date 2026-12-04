@@ -3,9 +3,12 @@
 """
 PipelineScript_Photo_OpenRootDarktable.py
 Author: Florian Dheer
-Description: Import a photo project's root folder into Darktable (files
-directly in it only - no subfolders such as _export) and show it in the
-lighttable. Headless - no window of its own; problems are reported in a
+Description: Import a photo project's pictures into Darktable and show them
+in the lighttable. When the project has a RAW subfolder with RAW files in it
+(camera imports put JPGs in the project folder and .NEF files in RAW), that
+folder is opened, so the RAW files are what gets developed. Otherwise the
+project folder itself is opened (files directly in it only - no subfolders
+such as _export). Exports always go to the project's _export folder. Headless - no window of its own; problems are reported in a
 message box.
 
 `darktable <folder>` is not used: on Darktable 5.2.1 it crashes, and it only
@@ -35,6 +38,12 @@ from workstation_apps import App, resolve_exe_path
 logger = get_logger("photo_open_root")
 
 TITLE = "Open in Darktable"
+
+RAW_FOLDER_NAME = "RAW"
+RAW_EXTENSIONS = {
+    ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".raf", ".orf", ".rw2", ".dng",
+    ".pef", ".srw", ".raw", ".3fr",
+}
 
 # Files Darktable imports that a photo project's root can hold: RAW plus the
 # usual picture formats (sidecars, videos and the like are skipped).
@@ -99,6 +108,25 @@ def _has_importable_files(folder: Path) -> bool:
         return False
 
 
+def find_import_folder(root: Path) -> Path:
+    """Folder to open in Darktable: the project's RAW subfolder (matched
+    case-insensitively) when it holds RAW files, else the project folder."""
+    try:
+        subfolders = [e for e in root.iterdir()
+                      if e.is_dir() and e.name.lower() == RAW_FOLDER_NAME.lower()]
+    except OSError as e:
+        logger.warning(f"Could not list {root}: {e}")
+        subfolders = []
+    for raw_dir in subfolders:
+        try:
+            if any(f.is_file() and f.suffix.lower() in RAW_EXTENSIONS
+                   for f in raw_dir.iterdir()):
+                return raw_dir
+        except OSError as e:
+            logger.warning(f"Could not list {raw_dir}: {e}")
+    return root
+
+
 def _darktable_running() -> bool:
     """True if a Darktable process is running. Fails open (False) when the
     process list can't be read - Darktable then reports its own lock."""
@@ -150,8 +178,9 @@ def main():
         show_message(TITLE, f"Project folder not found:\n{root}")
         sys.exit(1)
 
-    if not _has_importable_files(root):
-        logger.info(f"No importable pictures directly in {root}")
+    import_folder = find_import_folder(root)
+    if not _has_importable_files(import_folder):
+        logger.info(f"No importable pictures directly in {import_folder}")
         show_message(TITLE, f"There are no pictures directly in the project folder:\n{root}", error=False)
         return
 
@@ -178,9 +207,9 @@ def main():
     try:
         export_dir = root / "_export"
         export_dir.mkdir(exist_ok=True)
-        command = build_command(exe, write_lua_script(root), export_dir)
+        command = build_command(exe, write_lua_script(import_folder), export_dir)
         subprocess.Popen(command)
-        logger.info(f"Launched Darktable to import {root}: {command}")
+        logger.info(f"Launched Darktable to import {import_folder}: {command}")
     except OSError as e:
         logger.error(f"Failed to launch Darktable: {e}")
         show_message(TITLE, f"Could not start Darktable:\n{e}")

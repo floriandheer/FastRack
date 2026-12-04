@@ -291,7 +291,7 @@ class SettingsDialog:
         )
         tk.Checkbutton(
             section,
-            text="Keep window behind all others (stick to background)",
+            text="Keep window behind all others while fullscreen (stick to background)",
             variable=self.always_on_bottom_var,
             font=font.Font(family="Segoe UI", size=10),
             fg=COLORS["text_primary"],

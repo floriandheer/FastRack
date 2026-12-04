@@ -3091,13 +3091,18 @@ def toggle_fullscreen(root):
     places the window at 0,0), so a window dragged to another monitor
     jumped back on F11. Note the monitor first, go fullscreen, then move
     the borderless window onto that monitor. Leaving fullscreen maximizes
-    it there again (the hub's normal state)."""
+    it there again (the hub's normal state).
+
+    Keep-on-bottom only applies in fullscreen, so the pin is switched
+    on or off here to match the new state."""
+    from shared_window_zorder import on_fullscreen_changed
     if root.attributes("-fullscreen"):
         root.attributes("-fullscreen", False)
         try:
             root.state("zoomed")
         except tk.TclError:
             pass
+        on_fullscreen_changed(root)
         return
     rect = _monitor_rect(root)
     if rect is not None:
@@ -3106,6 +3111,7 @@ def toggle_fullscreen(root):
         except tk.TclError:
             pass
     root.attributes("-fullscreen", True)
+    on_fullscreen_changed(root)
     if rect is None:
         return
     left, top, right, bottom = rect

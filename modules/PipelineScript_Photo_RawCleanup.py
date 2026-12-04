@@ -67,7 +67,7 @@ class PhotoRawCleanup:
         scan_btn.pack(side=tk.LEFT)
 
         # Results frame
-        results_frame = ttk.LabelFrame(main_frame, text="Orphaned RAW Files (no matching JPG)")
+        results_frame = ttk.LabelFrame(main_frame, text="Orphaned RAW Files (no matching JPG beside them, or above a RAW folder)")
         results_frame.grid(row=1, column=0, sticky="nsew", padx=5, pady=5)
         results_frame.rowconfigure(0, weight=1)
         results_frame.columnconfigure(0, weight=1)
@@ -126,10 +126,16 @@ class PhotoRawCleanup:
                 filenames = []
             self._index_dir(folder, filenames, jpg_stems_by_dir, raw_files_by_dir)
 
-        # Find orphaned RAW files (no JPG with same stem in the same directory)
+        # Find orphaned RAW files (no JPG with same stem in the same directory,
+        # or - for a RAW subfolder - in the project folder above it)
         self.orphaned_files = []
         for dirpath, raw_list in raw_files_by_dir.items():
-            jpg_stems = jpg_stems_by_dir.get(dirpath, set())
+            jpg_stems = set(jpg_stems_by_dir.get(dirpath, set()))
+            if os.path.basename(os.path.normpath(dirpath)).lower() == "raw":
+                parent = os.path.dirname(os.path.normpath(dirpath))
+                if parent not in jpg_stems_by_dir:
+                    self._index_parent(parent, jpg_stems_by_dir)
+                jpg_stems |= jpg_stems_by_dir.get(parent, set())
             for full_path, stem_lower in raw_list:
                 if stem_lower not in jpg_stems:
                     self.orphaned_files.append(full_path)
@@ -173,6 +179,18 @@ class PhotoRawCleanup:
             elif ext in RAW_EXTENSIONS:
                 full = os.path.join(dirpath, fname)
                 raw_files_by_dir.setdefault(dirpath, []).append((full, stem))
+
+    @staticmethod
+    def _index_parent(parent, jpg_stems_by_dir):
+        """Index JPGs of a RAW folder's parent (it may be outside the scan)."""
+        try:
+            names = os.listdir(parent)
+        except OSError:
+            names = []
+        jpg_stems_by_dir[parent] = {
+            os.path.splitext(n)[0].lower() for n in names
+            if os.path.splitext(n)[1].lower() in JPG_EXTENSIONS
+        }
 
     def delete_orphaned(self):
         if not self.orphaned_files:
