@@ -775,6 +775,13 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "description": "Launch Obsidian (reopens your last vault)",
                 "icon": "📓",
             },
+            {
+                "key": "receipts",
+                "name": "Receipts",
+                "module": "PipelineScript_Sandbox_Receipts",
+                "description": "Print fun receipts on the Epson ticket printer (Grondwet, Drankenhandel Bontinck, ...)",
+                "icon": "🧾",
+            },
         ],
         "subtypes": {},
     },

@@ -102,3 +102,14 @@ def test_settings_roundtrip(tmp_path, monkeypatch):
 def test_guess_receipt_printer():
     assert rp.guess_receipt_printer(["Microsoft Print to PDF", "EPSON TM-T70II Receipt"]) == \
         "EPSON TM-T70II Receipt"
+
+
+def test_upside_down_rotates_and_reverses_lines():
+    receipt = rp.Receipt("t", [rp.Line("EERSTE"), rp.Line("TWEEDE")])
+    normal = rp.to_escpos([receipt])
+    flipped = rp.to_escpos([receipt], upside_down=True)
+    assert b"\x1b{\x01" not in normal
+    assert flipped.startswith(b"\x1b@\x1bt\x10\x1b{\x01")
+    assert flipped.endswith(b"\x1b{\x00")
+    assert flipped.index(b"TWEEDE") < flipped.index(b"EERSTE")
+    assert normal.index(b"EERSTE") < normal.index(b"TWEEDE")

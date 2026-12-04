@@ -59,6 +59,10 @@ _DEFAULT_SETTINGS = {
     "cut_between": True,
     "hide_done": True,
     "vault": "",
+    # The TM-T70II feeds paper out towards you, so a normal print reads
+    # upside down from the front. Flipped = rotate every line 180 degrees
+    # and print them last-to-first, so the ticket reads right way up.
+    "upside_down": True,
 }
 
 
@@ -411,6 +415,7 @@ def project_receipt(project: Dict, details_text: str = "", columns: int = DEFAUL
 ESC, GS = b"\x1b", b"\x1d"
 _INIT = ESC + b"@" + ESC + b"t\x10"          # reset, code page 16 = WPC1252
 _CUT = GS + b"V" + bytes([66, 0])            # feed to the cutter, partial cut
+_FLIP_ON, _FLIP_OFF = ESC + b"{\x01", ESC + b"{\x00"   # 180-degree rotated characters
 
 
 def _mode(line: Line) -> bytes:
@@ -425,14 +430,16 @@ def _mode(line: Line) -> bytes:
 
 
 def to_escpos(receipts: Iterable[Receipt], columns: int = DEFAULT_COLUMNS,
-              cut_between: bool = True) -> bytes:
+              cut_between: bool = True, upside_down: bool = False) -> bytes:
     """All receipts as one ESC/POS job. With ``cut_between`` every receipt
     is cut off on its own; otherwise they run on with a dashed tear line
-    and only the end is cut."""
-    out = bytearray(_INIT)
+    and only the end is cut. ``upside_down`` rotates the characters 180
+    degrees and sends each receipt's lines last-to-first, so the paper reads
+    right way up when the printer faces you."""
+    out = bytearray(_INIT + (_FLIP_ON if upside_down else b""))
     receipts = list(receipts)
     for i, receipt in enumerate(receipts):
-        for line in receipt.lines:
+        for line in (reversed(receipt.lines) if upside_down else receipt.lines):
             out += _mode(line) + line.text.encode("cp1252", "replace") + b"\n"
         out += _mode(Line())
         last = i == len(receipts) - 1
@@ -440,6 +447,8 @@ def to_escpos(receipts: Iterable[Receipt], columns: int = DEFAULT_COLUMNS,
             out += b"\n" * 2 + _CUT
         else:
             out += b"\n" + ("- " * (columns // 2)).encode() + b"\n\n"
+    if upside_down:
+        out += _FLIP_OFF
     return bytes(out)
 
 
@@ -557,7 +566,8 @@ def print_receipts(receipts: Sequence[Receipt], settings: Optional[Dict] = None,
     printer = printer or resolve_printer(settings)
     if not printer:
         raise PrintError("No receipt printer found. Pick one in the printer list.")
-    data = to_escpos(receipts, settings["columns"], settings["cut_between"])
+    data = to_escpos(receipts, settings["columns"], settings["cut_between"],
+                     bool(settings.get("upside_down", True)))
     title = receipts[0].title if len(receipts) == 1 else f"{len(receipts)} notes"
     send_raw(printer, data, f"FastRack - {title}")
     return printer
