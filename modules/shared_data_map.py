@@ -94,6 +94,10 @@ _SEED_PLACES = {
          "path": "I:\\Realtime\\_LIBRARY\\Resolume Avenue",
          "notes": "Not on continuous sync: Resolume rewrites its files often and two-way sync conflicts"},
     ],
+    "calibre": [
+        {"location": "workstation", "role": "master", "path": "E:\\_personal\\Kennis\\Boeken",
+         "notes": "Calibre library (metadata.db) inside E:\\_personal\\Kennis"},
+    ],
 }
 
 _SEED_EXTRA_DATASETS = [

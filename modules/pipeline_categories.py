@@ -757,6 +757,14 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 ],
             },
             {
+                "key": "calibre",
+                "launch": "Calibre",
+                "name": "Calibre",
+                "icon": "📚",
+                "description": "E-book library",
+                "tools": [],
+            },
+            {
                 "key": "kiosk",
                 "launch": "Kiosk",
                 "name": "Kiosk",
