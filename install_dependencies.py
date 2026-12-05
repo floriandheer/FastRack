@@ -71,6 +71,7 @@ CORE_PACKAGES = [
 
 DESKTOP_PACKAGES = [
     {"name": "pyexiv2", "pip_name": "pyexiv2>=2.8.0", "description": "EXIF metadata read/write for image scripts"},
+    {"name": "zstandard", "pip_name": "zstandard>=0.22.0", "description": "Affinity .af documents (Edit in Affinity)"},
     {"name": "setuptools", "pip_name": "setuptools<81", "description": "Required by invoice2data (pkg_resources)"},
     {"name": "pdfplumber", "pip_name": "pdfplumber>=0.9.0", "description": "PDF text extraction for invoice processing"},
     {"name": "invoice2data", "pip_name": "invoice2data>=0.4.0", "description": "Template-based invoice data extraction"},

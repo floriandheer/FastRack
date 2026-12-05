@@ -77,18 +77,81 @@ def printer_picker(parent, settings: dict, bg=BG_RAISED_1) -> ttk.Combobox:
     return box
 
 
+# After a print has been handed to the spooler, further print requests from
+# the same window are ignored this long. Spooling takes a few milliseconds,
+# so without it a held Enter key (Windows auto-repeat, ~30 ms) or a double
+# click prints the same receipt again and again.
+PRINT_COOLDOWN_MS = 2000
+
+
+def print_busy(widget: tk.Misc) -> bool:
+    """True while this window is printing or just printed (cooldown)."""
+    return bool(getattr(widget.winfo_toplevel(), "_receipt_print_busy", False))
+
+
 def print_in_background(widget: tk.Misc, receipts: List[rp.Receipt], settings: dict,
-                        printer: str, on_done: Callable[[Optional[str]], None]) -> None:
+                        printer: str, on_done: Callable[[Optional[str]], None]) -> bool:
     """Spool on a worker thread (the spooler can stall on an offline
-    printer) and report back on the Tk thread: on_done(None) or an error."""
+    printer) and report back on the Tk thread: on_done(None) or an error.
+
+    Returns False, and prints nothing, while the window is still busy with
+    a previous print or within PRINT_COOLDOWN_MS after it."""
+    top = widget.winfo_toplevel()
+    if print_busy(top):
+        return False
+    top._receipt_print_busy = True
+
+    def release():
+        top._receipt_print_busy = False
+
+    def finish(err):
+        try:
+            top.after(PRINT_COOLDOWN_MS, release)
+        except tk.TclError:  # window already closed
+            pass
+        on_done(err)
+
+    result = []  # filled by the worker; only the Tk thread touches widgets
+
     def work():
         try:
             rp.print_receipts(receipts, settings, printer)
-            err = None
+            result.append(None)
         except Exception as e:  # PrintError, or a ctypes surprise
-            err = str(e)
-        widget.after(0, lambda: on_done(err))
+            result.append(str(e))
+
+    def poll():
+        if result:
+            finish(result[0])
+            return
+        try:
+            top.after(50, poll)
+        except tk.TclError:  # window closed while printing
+            pass
+
     threading.Thread(target=work, daemon=True).start()
+    top.after(50, poll)
+    return True
+
+
+def bind_key_once(widget: tk.Misc, sequence: str, command: Callable[[], None]) -> None:
+    """Bind a key so holding it down fires ``command`` once, not on every
+    auto-repeat: it fires again only after the key has been released."""
+    held = {"down": False}
+    key = sequence.strip("<>").split("-")[-1]
+
+    def press(event):
+        if held["down"]:
+            return "break"
+        held["down"] = True
+        command()
+        return "break"
+
+    def release(event):
+        held["down"] = False
+
+    widget.bind(sequence, press)
+    widget.bind(f"<KeyRelease-{key}>", release, add="+")
 
 
 class ReceiptPrintDialog(tk.Toplevel):
@@ -123,28 +186,34 @@ class ReceiptPrintDialog(tk.Toplevel):
 
         self.receipt = receipt_factory(self.settings["columns"])
         self.preview.show(self.receipt.lines)
-        self.bind("<Return>", lambda e: self._print())
+        bind_key_once(self, "<Return>", self._print)
         self.bind("<Escape>", lambda e: self.destroy())
         self.geometry(f"+{parent.winfo_rootx() + 80}+{max(0, parent.winfo_rooty() + 40)}")
         self.minsize(0, 420)
         self.focus_set()
 
     def _print(self):
+        if print_busy(self):
+            return
         printer = self.printer.var.get()
         if not printer:
             self.status.configure(text="Pick a printer first.", fg=ERROR)
             return
         self.settings["printer"] = printer
         rp.save_settings(self.settings)
-        self.print_btn.configure(state=tk.DISABLED)
-        self.status.configure(text="Printing…", fg=TEXT_SECONDARY)
+
+        def enable():
+            if self.winfo_exists():
+                self.print_btn.configure(state=tk.NORMAL)
 
         def done(err):
             if not self.winfo_exists():
                 return
-            self.print_btn.configure(state=tk.NORMAL)
+            self.after(PRINT_COOLDOWN_MS, enable)
             if err:
                 self.status.configure(text=err, fg=ERROR)
             else:
                 self.status.configure(text=f"Sent to {printer}", fg=SUCCESS)
-        print_in_background(self, [self.receipt], self.settings, printer, done)
+        if print_in_background(self, [self.receipt], self.settings, printer, done):
+            self.print_btn.configure(state=tk.DISABLED)
+            self.status.configure(text="Printing…", fg=TEXT_SECONDARY)

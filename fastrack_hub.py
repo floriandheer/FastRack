@@ -65,6 +65,8 @@ from ui_pipeline_categories import (
 )
 from ui_config_manager import ConfigManager
 from ui_settings_dialog import SettingsDialog
+from ui_category_settings import CategorySettingsDialog
+from category_settings import has_settings as has_category_settings
 from ui_script_runner import ScriptRunner
 from ui_keyboard_navigator import KeyboardNavigatorMixin
 from ui_session_state import SessionState, CHANGE_CATEGORIES, CHANGE_SCOPES
@@ -1465,10 +1467,15 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             # Plain click: collapse the selection to just this one.
             self.session.toggle_category(category_key, additive=event_has_shift(e))
 
+        def on_right_click(e):
+            self.open_category_settings(category_key)
+
         for widget in [btn_frame, content, icon_label, name_label]:
             widget.bind("<Enter>", on_enter)
             widget.bind("<Leave>", on_leave)
             widget.bind("<Button-1>", on_click)
+            if has_category_settings(category_key):
+                widget.bind("<Button-3>", on_right_click)
 
         return btn_frame
 
@@ -2168,10 +2175,56 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             widget.bind("<Leave>", on_notes_leave)
             widget.bind("<Button-1>", on_notes_click)
 
+        # === Category settings (only for categories that have any) ===
+        self._cat_settings_bg = COLORS["bg_card"]
+        self._cat_settings_btn = tk.Frame(parent, bg=self._cat_settings_bg, cursor="hand2")
+        tk.Frame(self._cat_settings_btn, bg=COLORS["text_secondary"], width=4).pack(side=tk.LEFT, fill=tk.Y)
+        cat_settings_content = tk.Frame(self._cat_settings_btn, bg=self._cat_settings_bg)
+        cat_settings_content.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=10, pady=8)
+        cat_settings_icon = tk.Label(cat_settings_content, text="⚙️",
+                                     font=font.Font(family="Segoe UI Emoji", size=12),
+                                     fg=COLORS["text_primary"], bg=self._cat_settings_bg)
+        cat_settings_icon.pack(side=tk.LEFT)
+        self._cat_settings_label = tk.Label(cat_settings_content, text="Settings",
+                                            font=font.Font(family="Segoe UI", size=9),
+                                            fg=COLORS["text_primary"], bg=self._cat_settings_bg, anchor="w")
+        self._cat_settings_label.pack(side=tk.LEFT, padx=(6, 0), fill=tk.X, expand=True)
+        cat_settings_widgets = [self._cat_settings_btn, cat_settings_content,
+                                cat_settings_icon, self._cat_settings_label]
+
+        def on_cat_settings_hover(bg):
+            for w in cat_settings_widgets:
+                w.configure(bg=bg)
+
+        def on_cat_settings_click(e):
+            if self._notes_category:
+                self.open_category_settings(self._notes_category)
+
+        for widget in cat_settings_widgets:
+            widget.bind("<Enter>", lambda e: on_cat_settings_hover(COLORS["bg_hover"]))
+            widget.bind("<Leave>", lambda e: on_cat_settings_hover(self._cat_settings_bg))
+            widget.bind("<Button-1>", on_cat_settings_click)
+
+    def open_category_settings(self, category_key):
+        """Open the settings window of one category (e.g. Photo Settings)."""
+        if not has_category_settings(category_key):
+            return
+        data = PIPELINE_CATEGORIES.get(category_key, {})
+        name = data.get("name", category_key.title())
+        dialog = CategorySettingsDialog(self.root, self.settings, category_key,
+                                        title=name, icon=data.get("icon", ""))
+        if dialog.show():
+            self.update_status(f"{name} settings saved", "success")
+
     def _update_notes_button(self, category_key):
         """Update the notes and folder buttons for the current category."""
         self._notes_category = category_key
         self._notes_label.configure(text=f"{category_key.title()} Notes")
+        if has_category_settings(category_key):
+            self._cat_settings_label.configure(text=f"{category_key.title()} Settings")
+            self._cat_settings_btn.pack(fill=tk.X, pady=(0, 5), after=self._notes_btn_frame)
+        else:
+            self._cat_settings_btn.pack_forget()
 
         # Update folder button based on category's folder_path
         category_data = PIPELINE_CATEGORIES.get(category_key, {})

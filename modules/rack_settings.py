@@ -345,6 +345,12 @@ class RackSettings:
             "boekhouding_base": "",
             "invoice_db_path": "",
             "soffice_path": ""
+        },
+        # Photo — affinity_template is the master .af copied into a
+        # project's _aff folder by "Edit in Affinity". Empty = derive
+        # <active_base>/_LIBRARY/Templates/Affinity/FD_StandardInsta.af.
+        "photo": {
+            "affinity_template": ""
         }
     }
 
@@ -545,6 +551,13 @@ class RackSettings:
         if "business" in loaded:
             result["business"].update(loaded["business"])
 
+        # Per-category settings sections ("photo", ... - see category_settings.py)
+        from category_settings import CATEGORY_SETTINGS
+        for category in CATEGORY_SETTINGS:
+            section = category.lower()
+            if isinstance(loaded.get(section), dict):
+                result.setdefault(section, {}).update(loaded[section])
+
         # Preserve version from loaded if newer
         if "version" in loaded:
             result["version"] = loaded["version"]
@@ -661,6 +674,38 @@ class RackSettings:
         Empty string means "auto-detect from PATH + common locations".
         """
         return (self.config.get("business") or {}).get("soffice_path", "")
+
+    # ----- Photo ------------------------------------------------------
+
+    # ----- Per-category settings -------------------------------------
+    # Each category keeps its own settings in a config section named after
+    # it in lower case ("photo", "business", ...). The fields a category
+    # offers in its settings window are listed in category_settings.py.
+
+    def get_category_setting(self, category: str, key: str, default: str = "") -> str:
+        """Raw value of a category setting (``default`` when unset)."""
+        return (self.config.get(category.lower()) or {}).get(key, default)
+
+    def set_category_setting(self, category: str, key: str, value: str):
+        """Store a category setting and save. Paths are normalized; an
+        empty value means "use the default"."""
+        value = _normalize_user_path(value or "")
+        section = self.config.get(category.lower())
+        if not isinstance(section, dict):
+            section = self.config[category.lower()] = {}
+        section[key] = value
+        self._save()
+        logger.info(f"{category} setting {key} set to: {value or '(default)'}")
+
+    def default_affinity_template(self) -> str:
+        return join_native_path(self.get_active_base(), "_LIBRARY", "Templates",
+                                "Affinity", "FD_StandardInsta.af")
+
+    def get_affinity_template(self) -> str:
+        """Master Affinity template for "Edit in Affinity": the explicit
+        photo.affinity_template, else the default under _LIBRARY."""
+        return (self.get_category_setting("photo", "affinity_template")
+                or self.default_affinity_template())
 
     # Bases used to build category paths. Off Windows a relative or
     # Windows-shaped value (see _posix_base) is replaced by the platform

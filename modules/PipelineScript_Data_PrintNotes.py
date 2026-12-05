@@ -27,7 +27,10 @@ from shared_colors import (
 from shared_color_button import make_button
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_window_icon import apply_category_icon
-from ui_receipt_preview import ReceiptPreview, print_in_background, printer_picker
+from ui_receipt_preview import (
+    PRINT_COOLDOWN_MS, ReceiptPreview, bind_key_once, print_busy, print_in_background,
+    printer_picker,
+)
 
 logger = get_logger("data_print_notes")
 
@@ -135,7 +138,7 @@ class PrintNotesApp:
         self.tree.tag_configure("checked", foreground=ACCENT)
         self.tree.bind("<ButtonRelease-1>", self._on_click)
         self.tree.bind("<space>", lambda e: self._toggle(self.tree.focus()))
-        self.tree.bind("<Return>", lambda e: self._print())
+        bind_key_once(self.tree, "<Return>", self._print)
         search.bind("<Down>", lambda e: (self.tree.focus_set(), self._focus_first()))
         body.add(left, minsize=320, stretch="always")
 
@@ -165,7 +168,7 @@ class PrintNotesApp:
                                font=("Segoe UI", 9))
         self.status.pack(fill=tk.X, padx=12, pady=(0, 8))
 
-        self.root.bind("<Control-p>", lambda e: self._print())
+        bind_key_once(self.root, "<Control-p>", self._print)
         self.root.bind("<Control-f>", lambda e: (search.focus_set(), search.select_range(0, tk.END)))
         search.focus_set()
 
@@ -351,6 +354,8 @@ class PrintNotesApp:
         self.status.configure(text=text, fg=color)
 
     def _print(self):
+        if print_busy(self.root):
+            return
         receipts = self._receipts()
         if not receipts:
             self._set_status("Tick at least one note first.", WARNING)
@@ -361,11 +366,10 @@ class PrintNotesApp:
             return
         self.settings["printer"] = printer
         rp.save_settings(self.settings)
-        self.print_btn.configure(state=tk.DISABLED)
-        self._set_status(f"Printing {len(receipts)} note(s) on {printer}…")
 
         def done(err):
-            self.print_btn.configure(state=tk.NORMAL)
+            # Stays disabled through the cooldown, so a second click can't reprint.
+            self.root.after(PRINT_COOLDOWN_MS, lambda: self.print_btn.configure(state=tk.NORMAL))
             if err:
                 logger.error(f"Print failed: {err}")
                 self._set_status(f"Print failed: {err}", ERROR)
@@ -373,7 +377,9 @@ class PrintNotesApp:
                 names = ", ".join(r.title for r in receipts)
                 logger.info(f"Printed on {printer}: {names}")
                 self._set_status(f"Sent to {printer}: {names}", SUCCESS)
-        print_in_background(self.root, receipts, self.settings, printer, done)
+        if print_in_background(self.root, receipts, self.settings, printer, done):
+            self.print_btn.configure(state=tk.DISABLED)
+            self._set_status(f"Printing {len(receipts)} note(s) on {printer}…")
 
 
 def main() -> int:

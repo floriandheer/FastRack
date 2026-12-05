@@ -107,4 +107,6 @@ def build(columns: int = rp.DEFAULT_COLUMNS, seed: Optional[int] = None) -> rp.R
     lines.append(Line(""))
     rp._add(lines, "*** Dit is een geldig BTW-kasticket ***", columns, center=True)
     rp._add(lines, "* Als je naam niet Sander is", columns, center=True)
+    lines.append(Line(""))
+    rp._add(lines, "Proficiat met je 30ste verjaardag makker!", columns, center=True)
     return rp.Receipt("Drankenhandel Bontinck", lines)

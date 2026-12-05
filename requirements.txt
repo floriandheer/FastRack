@@ -13,6 +13,9 @@ requests>=2.28.0          # WooCommerce order sync (invoice_manager.wc_bridge / 
 # --- Image metadata ---
 pyexiv2>=2.8.0            # EXIF metadata read/write for image scripts
 
+# --- Affinity documents ---
+zstandard>=0.22.0         # Read/write the compressed streams of .af files (Edit in Affinity)
+
 # --- Invoice pipeline ---
 setuptools<81             # invoice2data needs pkg_resources (removed in Python 3.13+ stdlib)
 pdfplumber>=0.9.0         # PDF text extraction for invoice processing

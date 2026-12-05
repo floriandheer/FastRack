@@ -27,7 +27,10 @@ from shared_colors import (
 from shared_open_path import open_path
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_window_icon import apply_category_icon
-from ui_receipt_preview import ReceiptPreview, print_in_background, printer_picker
+from ui_receipt_preview import (
+    PRINT_COOLDOWN_MS, ReceiptPreview, bind_key_once, print_busy, print_in_background,
+    printer_picker,
+)
 
 logger = get_logger("sandbox_receipts")
 
@@ -141,7 +144,7 @@ class ReceiptLauncher:
 
         self.root.bind("<Up>", lambda e: self._move(-1))
         self.root.bind("<Down>", lambda e: self._move(1))
-        self.root.bind("<Return>", lambda e: self._print())
+        bind_key_once(self.root, "<Return>", self._print)
         self.root.bind("<Key-r>", lambda e: self._rebuild())
         self.root.bind("<Key-o>", lambda e: self._open_folder())
         self.root.bind("<F5>", lambda e: self._refresh())
@@ -227,7 +230,7 @@ class ReceiptLauncher:
         self.status.configure(text=text, fg=color)
 
     def _print(self):
-        if not self.receipt:
+        if not self.receipt or print_busy(self.root):
             return
         printer = self.printer.var.get()
         if not printer:
@@ -241,12 +244,11 @@ class ReceiptLauncher:
             return
         self.settings["printer"] = printer
         rp.save_settings(self.settings)
-        self.print_btn.configure(state=tk.DISABLED)
-        self._set_status(f"Printing {self.receipt.title} on {printer}…")
         receipt = self.receipt
 
         def done(err):
-            self.print_btn.configure(state=tk.NORMAL)
+            # Stays disabled through the cooldown, so a second click can't reprint.
+            self.root.after(PRINT_COOLDOWN_MS, lambda: self.print_btn.configure(state=tk.NORMAL))
             if err:
                 logger.error(f"Print failed: {err}")
                 self._set_status(f"Print failed: {err}", ERROR)
@@ -254,8 +256,10 @@ class ReceiptLauncher:
                 logger.info(f"Printed {receipt.title} on {printer}")
                 self._set_status(f"Sent {receipt.title} to {printer}", SUCCESS)
         # One receipt per job: always cut at the end.
-        print_in_background(self.root, [receipt], dict(self.settings, cut_between=True),
-                            printer, done)
+        if print_in_background(self.root, [receipt], dict(self.settings, cut_between=True),
+                               printer, done):
+            self.print_btn.configure(state=tk.DISABLED)
+            self._set_status(f"Printing {receipt.title} on {printer}…")
 
 
 def main() -> int:

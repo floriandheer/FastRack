@@ -442,6 +442,14 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "context": "project",
             },
             {
+                "key": "edit_in_affinity",
+                "name": "Edit in Affinity",
+                "module": "PipelineScript_Photo_EditInAffinity",
+                "description": "Put chosen pictures into the FD_StandardInsta Affinity template (one copy per picture in _aff) and open them; click Update in the Resource Manager, rescale, export",
+                "icon": "🎨",
+                "context": "project",
+            },
+            {
                 "key": "raw_cleanup",
                 "name": "RAW Cleanup",
                 "module": "PipelineScript_Photo_RawCleanup",
@@ -681,6 +689,13 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "module": "PipelineScript_Global_SoftwareLauncher",
                 "description": "Download, update, and launch portable software tools from GitHub releases",
                 "icon": "🚀",
+            },
+            {
+                "key": "display_profiles",
+                "name": "Display Profiles",
+                "module": "PipelineScript_Global_DisplayProfiles",
+                "description": "See each monitor's calibration profile and age, save new Spyder calibrations under dated names, and switch back to older ones",
+                "icon": "🖥",
             },
         ],
         # The software whose data runs through the sync pipeline. This only
