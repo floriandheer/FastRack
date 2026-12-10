@@ -396,11 +396,11 @@ class StemsUI:
                     self.root.after(0, lambda: messagebox.showinfo(APP_NAME, message))
             except (CleanupError, DriverError, ValueError, OSError) as e:
                 self._log(f"\nERROR: {e}")
-                self.root.after(0, lambda: messagebox.showerror(APP_NAME, f"{failed}:\n{e}"))
+                self.root.after(0, lambda e=e: messagebox.showerror(APP_NAME, f"{failed}:\n{e}"))
             except Exception as e:
                 logger.exception(failed)
                 self._log(f"\nERROR: {e}")
-                self.root.after(0, lambda: messagebox.showerror(APP_NAME, f"{failed}:\n{e}"))
+                self.root.after(0, lambda e=e: messagebox.showerror(APP_NAME, f"{failed}:\n{e}"))
             finally:
                 self._set_busy(False)
                 self.root.after(0, self._refresh_status)

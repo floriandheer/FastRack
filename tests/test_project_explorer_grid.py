@@ -142,11 +142,21 @@ def test_a_rebuild_asked_for_during_a_rebuild_runs_afterwards_not_inside(app, tk
     assert len(app.grid_cards) == PROJECTS
 
 
+def _has_touchpad_scroll(window):
+    """Only binding a handler tells: Tk 8.6 happily answers a query for an event type it does not know."""
+    probe = tk.Frame(window)
+    try:
+        probe.bind("<TouchpadScroll>", lambda event: None)
+        return True
+    except tk.TclError:
+        return False
+    finally:
+        probe.destroy()
+
+
 def test_a_trackpad_swipe_scrolls_the_grid(app, tk_window):
     """Tk 9 sends a two-finger swipe as <TouchpadScroll>, not <MouseWheel>; the grid used to ignore it."""
-    try:
-        app.grid_canvas.bind_all("<TouchpadScroll>")
-    except tk.TclError:
+    if not _has_touchpad_scroll(tk_window):
         pytest.skip("this Tk predates TIP 684 and has no <TouchpadScroll>")
     tk_window.geometry("700x300")
     tk_window.deiconify()
@@ -170,9 +180,7 @@ def test_the_trackpad_still_scrolls_the_grid_after_the_left_column_was_used(app,
     """Embedded in the hub, the grid shares one Tk interpreter with the left column's ScrollableFrame, which
     unbinds the global scroll bindings whenever the pointer leaves it (e.g. after clicking a category)."""
     from shared_scrollable_frame import ScrollableFrame
-    try:
-        app.grid_canvas.bind_all("<TouchpadScroll>")
-    except tk.TclError:
+    if not _has_touchpad_scroll(tk_window):
         pytest.skip("this Tk predates TIP 684 and has no <TouchpadScroll>")
     tk_window.geometry("700x300+300+200")               # away from the screen's (0, 0) corner
     tk_window.deiconify()

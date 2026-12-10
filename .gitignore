@@ -91,6 +91,8 @@ tools/platform-tools/*
 *_OLD.py
 *_OLD_*.py
 *_BACKUP.py
+# ...but not the real MusicBee Backup module (Windows matches the rule above case-insensitively)
+!modules/PipelineScript_Audio_Backup.py
 
 # Configuration files that may contain secrets
 *.conf

@@ -1282,7 +1282,7 @@ class ProjectTrackerApp:
         self.view_state = "PROJECT_LIST"  # "PROJECT_LIST", "SUBTYPE_SELECTION", "CREATION_FORM"
         self.creation_panel = None  # Frame for creation panel
         self.active_creator = None  # Current embedded creator instance
-        self.fab_button = None  # Floating action button
+        self.fab_button = None  # Floating action button (green "+")
 
         # Subtype selection state (for keyboard navigation)
         self.subtype_buttons = []
@@ -1623,8 +1623,19 @@ class ProjectTrackerApp:
         # count that used to fill it now lives under the project list).
         controls_frame.columnconfigure(4, weight=1)
 
-        # Physical subtype filter pills (row 2, hidden by default)
-        self.physical_subtype_frame = tk.Frame(controls_frame, bg="#0d1117")
+        # Middle: Project list header ("Projects" ... size + view toggle).
+        # Created here so the Physical pills below can live in it; packed
+        # after the controls further down.
+        list_header = tk.Frame(right_frame, bg="#0d1117")
+        list_label = tk.Label(list_header, text="Projects", bg="#0d1117", fg="white",
+                            font=("Arial", 10, "bold"))
+        list_label.pack(side=tk.LEFT)
+        self._projects_label = list_label
+
+        # Physical subtype filter pills: next to the "Projects" label rather
+        # than on an extra row, so the header keeps the same height in every
+        # category (hidden unless Physical is selected).
+        self.physical_subtype_frame = tk.Frame(list_header, bg="#0d1117")
         self.filter_physical_subtype = tk.StringVar(value="all")
         self.physical_subtype_buttons = {}
 
@@ -1680,13 +1691,7 @@ class ProjectTrackerApp:
         self._controls_parts = (controls_frame, search_label, scope_frame, filter_frame)
         controls_frame.bind("<Configure>", self._reflow_controls, add="+")
 
-        # Middle: Project list header with view toggle
-        list_header = tk.Frame(right_frame, bg="#0d1117")
         list_header.pack(fill=tk.X, padx=10, pady=(5, 5))
-
-        list_label = tk.Label(list_header, text="Projects", bg="#0d1117", fg="white",
-                            font=("Arial", 10, "bold"))
-        list_label.pack(side=tk.LEFT)
 
         # View toggle buttons
         self.view_mode = tk.StringVar(value="list")
@@ -1774,6 +1779,7 @@ class ProjectTrackerApp:
 
         scrollbar = ttk.Scrollbar(tree_wrapper)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self._list_scrollbar = scrollbar
 
         # Treeview styling - dark theme to match container
         self.tree_style = ttk.Style()
@@ -1864,6 +1870,7 @@ class ProjectTrackerApp:
 
         self.grid_canvas.configure(yscrollcommand=grid_scrollbar.set)
         grid_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+        self._grid_scrollbar = grid_scrollbar
         self.grid_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         self.grid_window = self.grid_canvas.create_window((0, 0), window=self.grid_inner, anchor="nw")
@@ -1889,23 +1896,22 @@ class ProjectTrackerApp:
         # Show list view by default
         self.list_frame.pack(fill=tk.BOTH, expand=True)
 
-        # Project count: bottom-left of the list. Packed right after
-        # view_container, so every place that hides/re-shows that one must
-        # handle this bar too.
+        # Footer row under the list: project count on the left, "+ New
+        # Project" on the right. Every place that hides/re-shows
+        # view_container must handle this bar too. Fixed
+        # height, so the list doesn't change size when the button hides.
         self.count_bar = tk.Frame(right_frame, bg="#0d1117", highlightthickness=0, bd=0)
-        self.count_bar.pack(fill=tk.X, padx=10)
-        self.count_label = tk.Label(self.count_bar, text="0", bg="#0d1117", fg="#8b949e",
-                                    font=("Arial", 13, "bold"))
-        self.count_label.pack(side=tk.LEFT, padx=(4, 0), pady=(0, 2))
+        self.count_bar.pack(before=self.view_container, **self.FOOTER_PACK)
+        self.count_label = tk.Label(self.count_bar, text="", bg="#0d1117", fg="#8b949e",
+                                    font=("Arial", 9))
+        self.count_label.pack(side=tk.LEFT, padx=(2, 0))
 
-        # The list column: creation panels are packed into it and the FAB
-        # floats over its view_container.
+        # The list column: creation panels are packed into it.
         self.right_frame = right_frame
 
         # Selected Project side panel (right of the list)
         self._build_details_panel()
 
-        # Create the Floating Action Button (FAB) - positioned over view_container
         self._create_fab_button()
 
     def _reflow_controls(self, event=None):
@@ -2333,10 +2339,18 @@ class ProjectTrackerApp:
         """Re-pack the side panel after it was hidden for a creation form."""
         self.details_frame.pack(before=self.right_frame, **self._details_pack())
 
+    # Footer row under the project list (same paddings as the header rows).
+    # Packed at the bottom *before* the list, so a list that asks for more
+    # height than fits can never squeeze the footer away.
+    FOOTER_PACK = dict(side=tk.BOTTOM, fill=tk.X, padx=10, pady=(0, 8))
+
+    FAB_SIZE = 44      # the green "+" square
+    FAB_MARGIN = 16    # its distance from the list's bottom and the scrollbar
+
     def _create_fab_button(self):
         """Create the floating action button for project creation."""
         # Create FAB as a fixed-size frame with label for precise control
-        fab_size = 44  # Square size in pixels
+        fab_size = self.FAB_SIZE  # Square size in pixels
 
         self.fab_button = tk.Frame(
             self.view_container,
@@ -2380,11 +2394,36 @@ class ProjectTrackerApp:
         self.fab_label.bind("<Enter>", on_enter)
         self.fab_label.bind("<Leave>", on_leave)
 
-        # Position in bottom-right corner of view_container
-        self.fab_button.place(relx=0.97, rely=0.97, anchor="se")
+        # Fixed footer height (that of a header button), whatever it holds.
+        sizer = tk.Label(self.count_bar, text="+", font=("Arial", 9, "bold"), padx=12, pady=4)
+        self.count_bar.configure(height=sizer.winfo_reqheight())
+        sizer.destroy()
+        self.count_bar.pack_propagate(False)
 
-        # Update FAB visibility based on current category
+        # Update FAB visibility (and place it) based on current category
         self._update_fab_visibility()
+
+    def _place_fab(self):
+        """Bottom-right of the list/grid, a fixed distance in from its edges
+        and always left of the scrollbar (a relative 97%/97% position used to
+        drift with the window size and overlap the scrollbar)."""
+        grid = getattr(self, "view_mode", None) is not None and self.view_mode.get() == "grid"
+        scrollbar = getattr(self, "_grid_scrollbar" if grid else "_list_scrollbar", None)
+        bar = scrollbar.winfo_reqwidth() if scrollbar is not None else 0
+        self.fab_button.place(relx=1.0, rely=1.0, anchor="se",
+                              x=-(bar + self.FAB_MARGIN), y=-self.FAB_MARGIN)
+
+    def _can_create_project(self) -> bool:
+        """New projects can be made: one creative category, no form open."""
+        return self.view_state == "PROJECT_LIST" and self._sole_creative_category() is not None
+
+    def _set_count(self, selected: int, total: int):
+        """Footer text: "58 projects", or "3 of 58 selected"."""
+        if selected > 0:
+            text = f"{selected} of {total} selected"
+        else:
+            text = f"{total} project" + ("" if total == 1 else "s")
+        self.count_label.config(text=text)
 
     def _sole_creative_category(self):
         """Return the single selected creative category, or None if not exactly one."""
@@ -2398,14 +2437,10 @@ class ProjectTrackerApp:
         if self.fab_button is None:
             return
 
-        # Hide FAB when in creation mode
-        if self.view_state != "PROJECT_LIST":
-            self.fab_button.place_forget()
-            return
-
-        # Show FAB only when exactly one creative category is selected.
-        if self._sole_creative_category() is not None:
-            self.fab_button.place(relx=0.97, rely=0.97, anchor="se")
+        # Only with exactly one creative category selected, and not while a
+        # creation form is open.
+        if self._can_create_project():
+            self._place_fab()
             self.fab_button.lift()  # Ensure FAB stays on top
             self.fab_label.lift()   # Also lift the label
         else:
@@ -2695,7 +2730,7 @@ class ProjectTrackerApp:
 
         # Show the view container, count bar and details panel again (in correct order)
         self.view_container.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
-        self.count_bar.pack(fill=tk.X, padx=10)
+        self.count_bar.pack(before=self.view_container, **self.FOOTER_PACK)
         self._show_details_panel()
 
         # Update FAB visibility
@@ -3005,10 +3040,7 @@ class ProjectTrackerApp:
         # Update count label (total and selected)
         count = len(category_projects)
         selected = len(self.project_tree.selection())
-        if selected > 0:
-            self.count_label.config(text=f"{selected}/{count}")
-        else:
-            self.count_label.config(text=f"{count}")
+        self._set_count(selected, count)
 
         if self.selected_categories:
             cat_label = ", ".join(sorted(self.selected_categories))
@@ -3032,6 +3064,8 @@ class ProjectTrackerApp:
         if hasattr(self, "_view_mode_buttons"):
             for mode, btn in self._view_mode_buttons.items():
                 btn.configure(fg="white" if mode == view else "#8b949e")
+
+        self._update_fab_visibility()
 
         if view == "list":
             self.grid_frame.pack_forget()
@@ -3235,7 +3269,11 @@ class ProjectTrackerApp:
             self.grid_projects.append(project)
 
         rows = (len(projects) + self.grid_cols - 1) // self.grid_cols
-        self.grid_canvas.configure(scrollregion=(0, 0, max(1, canvas_width), rows * (card_size + padding)))
+        # Extra room under the last row while the "+" button floats there,
+        # so the bottom-right card can always be scrolled clear of it.
+        room = self.FAB_SIZE + self.FAB_MARGIN if self._can_create_project() else 0
+        self.grid_canvas.configure(
+            scrollregion=(0, 0, max(1, canvas_width), rows * (card_size + padding) + room))
 
         # Restore selection if valid, otherwise select first
         if self.grid_selected_index >= len(self.grid_projects):
@@ -3251,6 +3289,7 @@ class ProjectTrackerApp:
         if self.fab_button and self.view_state == "PROJECT_LIST":
             self.fab_button.lift()
             self.fab_label.lift()
+
 
     def _grid_font(self, size: int, bold: bool = False):
         """Shared Font objects for the grid cards (one per size/weight)."""
@@ -3455,10 +3494,7 @@ class ProjectTrackerApp:
         """Update count label based on grid selection."""
         total = len(self.grid_projects)
         selected = len(self.grid_selected_indices)
-        if selected > 0:
-            self.count_label.config(text=f"{selected}/{total}")
-        else:
-            self.count_label.config(text=f"{total}")
+        self._set_count(selected, total)
 
     def _style_grid_card(self, card, selected: bool):
         """Paint one card as selected or not."""
@@ -3654,9 +3690,9 @@ class ProjectTrackerApp:
         is_work_or_all = "client" in self.filter_scopes
 
         if is_physical and is_work_or_all:
-            self.physical_subtype_frame.grid(row=2, column=0, columnspan=5, sticky=tk.W, pady=(2, 0))
+            self.physical_subtype_frame.pack(side=tk.LEFT, padx=(15, 0), after=self._projects_label)
         else:
-            self.physical_subtype_frame.grid_forget()
+            self.physical_subtype_frame.pack_forget()
             # Reset filter when hidden so it doesn't silently filter
             if self.filter_physical_subtype.get() != "all":
                 self.filter_physical_subtype.set("all")
@@ -3803,10 +3839,7 @@ class ProjectTrackerApp:
         # Update selection count in count label
         total = len(self.tree_item_to_project)
         selected = len(selection)
-        if selected > 0:
-            self.count_label.config(text=f"{selected}/{total}")
-        else:
-            self.count_label.config(text=f"{total}")
+        self._set_count(selected, total)
 
         if not selection:
             self.selected_project = None
@@ -4493,7 +4526,7 @@ class ProjectTrackerApp:
                 path = fetch_fn(project, db=self.db)
             except Exception as e:
                 logger.error(f"Failed to resolve {title.lower()}: {e}")
-                self.root.after(0, lambda: on_done(error=str(e)))
+                self.root.after(0, lambda e=e: on_done(error=str(e)))
                 return
             self.root.after(0, lambda: on_done(path=path))
 

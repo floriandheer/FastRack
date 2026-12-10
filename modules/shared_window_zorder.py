@@ -28,6 +28,10 @@ _SWP_NOSIZE = 0x0001
 _SWP_NOACTIVATE = 0x0010
 _KEEP_FLAGS = _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE
 
+# Whether a borderless-fullscreen hub is pushed to the bottom. Off: doing so
+# makes the taskbar show over it (see install_keep_on_bottom).
+_SINK_FULLSCREEN = False
+
 
 def install_keep_on_bottom(root: tk.Tk) -> Optional[callable]:
     """Pin ``root`` to the bottom of the Windows z-order while it is
@@ -45,10 +49,14 @@ def install_keep_on_bottom(root: tk.Tk) -> Optional[callable]:
     bar to another monitor without other apps sitting over it. Call
     ``on_fullscreen_changed(root)`` after toggling fullscreen.
 
-    Known trade-off: Windows hides the taskbar for an active fullscreen
-    window by moving the taskbar beneath it, so sinking the fullscreen
-    hub to ``HWND_BOTTOM`` lets the taskbar show over its bottom edge.
-    The user chose this over a fullscreen hub that comes to the front.
+    Not applied for now (``_SINK_FULLSCREEN``): Windows hides the taskbar
+    for an active fullscreen window by moving the taskbar beneath it, so
+    sinking the fullscreen hub to ``HWND_BOTTOM`` lets the taskbar show
+    over its bottom edge - and the ``<FocusIn>`` binding re-sank it every
+    time keyboard navigation moved focus. A hidden taskbar won over a
+    fullscreen hub that stays behind other apps when clicked. (Windows
+    does not let us tuck its taskbar back under the hub ourselves:
+    Explorer undoes that.)
 
     Caveat: there is an unavoidable brief flash where Windows
     activates the window before we can react. The flash is short
@@ -69,6 +77,14 @@ def install_keep_on_bottom(root: tk.Tk) -> Optional[callable]:
     def to_back(event=None):
         try:
             if not root.attributes("-fullscreen"):
+                return
+            # Borderless fullscreen is not sunk either (Dec 2026): Windows
+            # hides the taskbar by putting it right beneath the active
+            # fullscreen window, so every sink - on each <FocusIn>, i.e.
+            # every time keyboard navigation moved focus - let the taskbar
+            # show over the hub. A hidden taskbar was preferred over a hub
+            # that stays behind other apps when clicked.
+            if not _SINK_FULLSCREEN:
                 return
             # winfo_id() gives the Tk widget id; on Windows top-levels,
             # the actual HWND is its parent (Tk wraps the window).

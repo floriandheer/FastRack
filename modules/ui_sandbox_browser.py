@@ -215,94 +215,124 @@ class SandboxBrowserPanel(tk.Frame):
         self.details_frame.pack_propagate(False)
         self.details_frame.pack(side=tk.RIGHT, fill=tk.Y)
 
-        main = tk.Frame(self, bg=COLORS["bg_primary"])
+        main = tk.Frame(self, bg=_BG)
         main.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        main.columnconfigure(0, weight=1)
-        main.rowconfigure(2, weight=1)
 
-        # --- Header ---
-        header = tk.Frame(main, bg=COLORS["bg_primary"])
-        header.grid(row=0, column=0, sticky="ew", padx=15, pady=(15, 10))
-        header.columnconfigure(1, weight=1)
+        # The two header rows copy the project tracker's exactly (same
+        # paddings, fonts and widget sizes) so the cards start at the same
+        # height whichever category is selected in the hub:
+        #   row 1  Search: [entry]  actions        (tracker: scope/status toggles)
+        #   row 2  breadcrumb ......  Size  ≡ ⊞    (tracker: "Projects" ... Size ≡ ⊞)
+        controls = tk.Frame(main, bg=_BG)
+        controls.pack(fill=tk.X, padx=10, pady=10)
 
-        tk.Label(
-            header, text="Sandbox", font=font.Font(family="Segoe UI", size=14, weight="bold"),
-            fg=COLORS["text_primary"], bg=COLORS["bg_primary"]
-        ).grid(row=0, column=0, sticky="w")
-
-        tk.Label(
-            header, text=self.root_path, font=font.Font(family="Segoe UI", size=9),
-            fg=COLORS["text_secondary"], bg=COLORS["bg_primary"]
-        ).grid(row=1, column=0, sticky="w", columnspan=2)
-
-        # --- Top bar: filter / refresh / open in explorer / size / view ---
-        top_bar = tk.Frame(main, bg=COLORS["bg_primary"])
-        top_bar.grid(row=1, column=0, sticky="ew", padx=15, pady=(0, 10))
-        top_bar.columnconfigure(0, weight=1)
+        search_label = tk.Label(controls, text="Search:", bg=_BG, fg="white", font=("Arial", 9))
+        search_label.grid(row=0, column=0, sticky=tk.W, pady=5)
 
         self.filter_var = tk.StringVar()
         self.filter_var.trace_add("write", lambda *a: self._schedule_filter())
         filter_entry = tk.Entry(
-            top_bar, textvariable=self.filter_var,
-            bg=COLORS["bg_secondary"], fg=COLORS["text_primary"],
-            insertbackground=COLORS["text_primary"], relief=tk.FLAT
+            controls, textvariable=self.filter_var, bg=_CARD_BG, fg="white",
+            insertbackground="white", font=("Arial", 10), width=30,
         )
-        filter_entry.grid(row=0, column=0, sticky="ew", ipady=4)
+        filter_entry.grid(row=0, column=1, sticky=tk.W, padx=(5, 15), pady=5)
         self.filter_entry = filter_entry
-        self._set_placeholder(filter_entry, "Filter by name or tag...")
+        self._set_placeholder(filter_entry, "name or tag...")
 
-        refresh_btn = make_button(
-            top_bar, text="Refresh", command=self.refresh,
-            bg=COLORS["bg_secondary"], fg=COLORS["text_primary"],
-            activebackground=COLORS["bg_hover"], relief=tk.FLAT, cursor="hand2"
-        )
-        refresh_btn.grid(row=0, column=1, padx=(8, 0))
+        actions = tk.Frame(controls, bg=_BG)
+        actions.grid(row=0, column=2, sticky=tk.W, padx=(15, 0), pady=5)
+        self._header_action(actions, "Refresh", self.refresh, "Re-read the Sandbox folder")
+        self._header_action(actions, "Open in Explorer", self._open_in_explorer,
+                            f"Open {self.root_path}")
 
-        explorer_btn = make_button(
-            top_bar, text="Open in Explorer", command=self._open_in_explorer,
-            bg=COLORS["bg_secondary"], fg=COLORS["text_primary"],
-            activebackground=COLORS["bg_hover"], relief=tk.FLAT, cursor="hand2"
-        )
-        explorer_btn.grid(row=0, column=2, padx=(8, 0))
+        # --- Second row: where you are, size, view ---
+        list_header = tk.Frame(main, bg=_BG)
+        list_header.pack(fill=tk.X, padx=10, pady=(5, 5))
+
+        self.view_mode = tk.StringVar(value="list")
+        self._view_mode_buttons = {}
+        # Packed right-to-left, so on screen: Size  ≡  ⊞ (as in the tracker)
+        for mode, glyph in (("grid", "⊞"), ("list", "≡")):
+            btn = make_toggle_button(
+                list_header, text=glyph, variable=self.view_mode, value=mode,
+                bg=_CARD_BG, fg=_MUTED, selectcolor=_ACCENT,
+                activebackground=_CARD_BG_SELECTED, activeforeground="white",
+                indicatoron=False, padx=10, pady=3, font=("Arial", 12, "bold"),
+                borderwidth=0, highlightthickness=0, command=self._switch_view,
+            )
+            btn.pack(side=tk.RIGHT, padx=2)
+            self._view_mode_buttons[mode] = btn
 
         # One size slider that serves whichever view is active (each view
         # keeps its own remembered value), same look as the project explorer.
-        scale_frame = tk.Frame(top_bar, bg=COLORS["bg_primary"])
-        scale_frame.grid(row=0, column=3, padx=(14, 0))
-        tk.Label(scale_frame, text="Size:", bg=COLORS["bg_primary"], fg=_MUTED,
+        scale_frame = tk.Frame(list_header, bg=_BG)
+        scale_frame.pack(side=tk.RIGHT, padx=(10, 2))
+        tk.Label(scale_frame, text="Size:", bg=_BG, fg=_MUTED,
                  font=("Arial", 8)).pack(side=tk.LEFT, padx=(0, 2))
         self.scale_var = tk.IntVar(value=100)
         self._scale_applying = False
         self.scale_slider = tk.Scale(
             scale_frame, from_=50, to=150, orient=tk.HORIZONTAL, variable=self.scale_var,
-            command=self._on_scale_changed, bg=COLORS["bg_primary"], fg="white",
+            command=self._on_scale_changed, bg=_BG, fg="white",
             highlightthickness=0, troughcolor=_CARD_BG, activebackground=_ACCENT,
             length=80, showvalue=False, sliderlength=15,
         )
         self.scale_slider.pack(side=tk.LEFT)
 
-        self.view_mode = tk.StringVar(value="list")
-        toggle = tk.Frame(top_bar, bg=COLORS["bg_primary"])
-        toggle.grid(row=0, column=4, padx=(10, 0))
-        self._view_mode_buttons = {}
-        for mode, glyph in (("list", "≡"), ("grid", "⊞")):
-            btn = make_toggle_button(
-                toggle, text=glyph, variable=self.view_mode, value=mode,
-                bg=_CARD_BG, fg=_MUTED, selectcolor=_ACCENT,
-                activebackground=_CARD_BG_SELECTED, activeforeground="white",
-                indicatoron=False, padx=10, pady=2, font=("Arial", 12, "bold"),
-                borderwidth=0, highlightthickness=0, command=self._switch_view,
-            )
-            btn.pack(side=tk.LEFT, padx=(0, 2))
-            self._view_mode_buttons[mode] = btn
+        # Breadcrumb (grid view) / "Sandbox" (list view) in place of the
+        # tracker's "Projects" label.
+        self.crumb_bar = tk.Frame(list_header, bg=_BG)
+        self.crumb_bar.pack(side=tk.LEFT, fill=tk.X, expand=True)
+
+        # --- Footer: item count, same row as the tracker's project count /
+        # "+ New Project" (same paddings and fixed height). Packed at the
+        # bottom before the view so a tall view can't squeeze it away. ---
+        self.footer = tk.Frame(main, bg=_BG, highlightthickness=0, bd=0)
+        self.footer.pack(side=tk.BOTTOM, fill=tk.X, padx=10, pady=(0, 8))
+        sizer = tk.Label(self.footer, text="+", font=("Arial", 9, "bold"), padx=12, pady=4)
+        self.footer.configure(height=sizer.winfo_reqheight())
+        sizer.destroy()
+        self.footer.pack_propagate(False)
+        self.count_label = tk.Label(self.footer, text="", bg=_BG, fg=_MUTED, font=("Arial", 9))
+        self.count_label.pack(side=tk.LEFT, padx=(2, 0))
+        self._list_count_text = ""
 
         # --- View (list/grid) ---
         self.view_container = tk.Frame(main, bg=_BG, highlightthickness=0, bd=0)
-        self.view_container.grid(row=2, column=0, sticky="nsew", padx=15, pady=(0, 15))
+        self.view_container.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
 
         self._build_list_view()
         self._build_grid_view()
         self._build_details_panel()
+
+    @staticmethod
+    def _count_text(count: int, filtered: bool) -> str:
+        if filtered:
+            return f"{count} match" + ("" if count == 1 else "es")
+        return f"{count} item" + ("" if count == 1 else "s")
+
+    def _header_action(self, parent, text: str, command, hint: str = ""):
+        """A flat header button shaped like the tracker's Active/Archive
+        toggles (same font and padding), so both header rows are the same
+        height in every category."""
+        btn = tk.Label(parent, text=text, font=("Arial", 9), fg="white", bg=_CARD_BG,
+                       padx=12, pady=4, cursor="hand2")
+        btn.pack(side=tk.LEFT, padx=(0, 2))
+        btn.bind("<Button-1>", lambda _e: command())
+
+        def on_enter(_e):
+            btn.configure(bg=_CARD_BG_SELECTED)
+            if self.hint_callback and hint:
+                self.hint_callback(hint)
+
+        def on_leave(_e):
+            btn.configure(bg=_CARD_BG)
+            if self.hint_callback and hint:
+                self.hint_callback("")
+
+        btn.bind("<Enter>", on_enter)
+        btn.bind("<Leave>", on_leave)
+        return btn
 
     # ----- Selected Item side panel (same shape as the tracker's) -----
 
@@ -432,9 +462,6 @@ class SandboxBrowserPanel(tk.Frame):
 
     def _build_grid_view(self):
         self.grid_frame = tk.Frame(self.view_container, bg=_BG, highlightthickness=0, bd=0)
-
-        self.crumb_bar = tk.Frame(self.grid_frame, bg=_BG)
-        self.crumb_bar.pack(fill=tk.X, pady=(0, 6))
 
         body = tk.Frame(self.grid_frame, bg=_BG)
         body.pack(fill=tk.BOTH, expand=True)
@@ -739,6 +766,8 @@ class SandboxBrowserPanel(tk.Frame):
         if view == "list":
             self.grid_frame.pack_forget()
             self.list_frame.pack(fill=tk.BOTH, expand=True)
+            self._render_breadcrumb("", None)
+            self.count_label.config(text=self._list_count_text)
             if not initial and self._selected:
                 self._reveal_in_tree(self._selected)
             if not initial:
@@ -777,9 +806,13 @@ class SandboxBrowserPanel(tk.Frame):
 
         filter_text = self._active_filter()
         if filter_text:
-            self._render_filtered(filter_text)
+            shown = self._render_filtered(filter_text)
         else:
             self._render_lazy_root()
+            shown = sum(1 for iid in self.tree.get_children("") if iid in self._iid_paths)
+        self._list_count_text = self._count_text(shown, bool(filter_text))
+        if self.view_mode.get() != "grid":
+            self.count_label.config(text=self._list_count_text)
 
         if self.view_mode.get() == "grid":
             if not os.path.isdir(self._grid_dir) or not self._is_inside_root(self._grid_dir):
@@ -922,10 +955,11 @@ class SandboxBrowserPanel(tk.Frame):
         return sorted(matches)
 
     def _render_filtered(self, filter_text: str):
+        """Fill the tree with the matches; returns how many there are."""
         found = self._find_matches(filter_text)
         if not found:
             self.tree.insert("", "end", text="(no matches)")
-            return
+            return 0
         version_counts = dict(found)
         matches = [path for path, _count in found]
 
@@ -956,6 +990,7 @@ class SandboxBrowserPanel(tk.Frame):
                 values=(self._version_cell(match, version_counts.get(match, 1)), tags),
             )
             self._iid_paths[iid] = match
+        return len(matches)
 
     # ------------------------------------------------------------------
     # Grid view
@@ -1021,16 +1056,20 @@ class SandboxBrowserPanel(tk.Frame):
             w.destroy()
 
         def crumb(text, path=None, bold=False):
+            # Arial 10 like the tracker's "Projects" label in the same row
             lbl = tk.Label(self.crumb_bar, text=text, bg=_BG,
                            fg="white" if bold or path is None else _ACCENT,
-                           font=("Arial", 9, "bold" if bold else "normal"),
+                           font=("Arial", 10, "bold" if bold else "normal"),
                            cursor="hand2" if path else "")
             if path:
                 lbl.bind("<Button-1>", lambda e, p=path: self._grid_open_dir(p))
             lbl.pack(side=tk.LEFT)
 
-        if filter_text:
+        if filter_text and total is not None:
             crumb(f"Search results for “{filter_text}” ({total})", bold=True)
+            return
+        if self.view_mode.get() != "grid":
+            crumb("Sandbox", bold=True)       # the list view always shows the whole tree
             return
 
         up = tk.Label(self.crumb_bar, text="↑ Up", bg=_CARD_BG, fg=_MUTED, padx=8, pady=1,
@@ -1063,6 +1102,7 @@ class SandboxBrowserPanel(tk.Frame):
         entries, total = self._grid_listing()
         self._grid_entries = entries
         self._render_breadcrumb(filter_text, total)
+        self.count_label.config(text=self._count_text(total, bool(filter_text)))
 
         if not entries:
             tk.Label(self.grid_inner, text="No matches" if filter_text else "This folder is empty",

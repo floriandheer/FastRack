@@ -321,6 +321,8 @@ def no_real_detection(monkeypatch):
     the one it wants to exercise."""
     monkeypatch.setattr(wa.shutil, "which", lambda exe: None)
     monkeypatch.setattr(wa, "installed_programs", lambda: set())
+    monkeypatch.setattr(wa, "_installed_entries", lambda: [])     # registry-derived exe paths
+    monkeypatch.setattr(wa, "_mac_app_bundle_present", lambda app: False)
     yield
 
 
@@ -439,9 +441,9 @@ def test_invalidate_program_cache_forces_rescan(isolated_paths, monkeypatch):
 
     def fake_read():
         calls.append(1)
-        return {"foo"}
+        return [{"display_name": "Foo", "display_icon": "", "install_location": ""}]
 
-    monkeypatch.setattr(wa, "_read_uninstall_display_names", fake_read)
+    monkeypatch.setattr(wa, "_read_uninstall_entries", fake_read)
     wa.invalidate_program_cache()
     wa.installed_programs()
     wa.installed_programs()

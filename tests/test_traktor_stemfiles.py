@@ -14,12 +14,26 @@ import shared_traktor_stemfiles as files  # noqa: E402
 import shared_traktor_stems as stems  # noqa: E402
 
 
+def _can_symlink() -> bool:
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        try:
+            os.symlink(os.path.join(d, "target"), os.path.join(d, "link"))
+        except (OSError, NotImplementedError):
+            return False                    # Windows without Developer Mode / admin
+    return True
+
+
+needs_symlinks = pytest.mark.skipif(not _can_symlink(), reason="creating symlinks needs Developer Mode or admin on Windows")
+
+
 def make(path: Path, size: int = 10) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"x" * size)
     return path
 
 
+@needs_symlinks
 def test_find_only_returns_stem_files_of_the_exact_shape(tmp_path):
     store, temp = tmp_path / "Stems", tmp_path / "Temp"
     wanted = [make(store / "012" / "A.stem.mp4", 5), make(store / "013" / "B.stem.mp4", 7), make(temp / "Song.stem.mp4", 3)]
@@ -39,6 +53,7 @@ def test_find_only_returns_stem_files_of_the_exact_shape(tmp_path):
 
 def test_default_roots_use_the_usual_places_and_whatever_the_log_says(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))                  # what ~ means on Windows
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
     (tmp_path / "Music" / "Traktor" / "Stems").mkdir(parents=True)
     (tmp_path / "Library" / "Application Support" / "Native Instruments" / "Traktor" / "StemFilesTempDir").mkdir(parents=True)
@@ -70,6 +85,7 @@ def test_permanent_delete_removes_only_the_listed_stem_files_and_empty_numbered_
     assert store.exists()
 
 
+@needs_symlinks
 def test_delete_never_touches_anything_that_is_not_a_plain_stem_file(tmp_path):
     victim = make(tmp_path / "important.mp4")
     linked = tmp_path / "link.stem.mp4"
@@ -179,6 +195,7 @@ def test_remove_only_the_broken_links(tmp_path):
 
 def test_collection_status_reports_links_files_and_size(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))                  # what ~ means on Windows
     monkeypatch.setenv("APPDATA", str(tmp_path / "AppData"))
     docs = tmp_path / "Native Instruments"
     nml = docs / "Traktor 4.5.1" / "collection.nml"

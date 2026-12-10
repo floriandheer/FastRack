@@ -327,6 +327,17 @@ def detect_profile_from_sample(entry_index: Dict[str, ET.Element], sample_filena
     return None
 
 
+def detect_profile_from_nml_file(nml_path: str, sample_filename: str) -> Optional[Tuple[str, str]]:
+    """Same as detect_profile_from_sample, but against a standalone NML file
+    (e.g. a copy of the other machine's collection.nml carried over once)."""
+    tree = load_nml(nml_path)
+    root = tree.getroot()
+    collection = get_collection_element(root)
+    if collection is None:
+        return None
+    index = build_entry_index(collection)
+    return detect_profile_from_sample(index, sample_filename)
+
 # ----------------------------------------------------------------------
 # Export: build a standalone fragment, this machine's own raw paths
 # ----------------------------------------------------------------------
@@ -793,6 +804,61 @@ def running_traktor_processes() -> List[str]:
             if basename not in found:
                 found.append(basename)
     return found
+
+
+# ============================================================================
+# SMALL REUSABLE DIALOG: filter + pick one string from a list
+# ============================================================================
+
+def pick_from_list(parent, title: str, items: List[str]) -> Optional[str]:
+    """Modal filterable picker. Returns the chosen string, or None if cancelled."""
+    result: Dict[str, Optional[str]] = {"value": None}
+
+    win = tk.Toplevel(parent)
+    win.title(title)
+    win.geometry("420x420")
+    win.transient(parent)
+    win.grab_set()
+
+    ttk.Label(win, text="Filter:").pack(anchor="w", padx=10, pady=(10, 0))
+    filter_var = tk.StringVar()
+    ttk.Entry(win, textvariable=filter_var).pack(fill=tk.X, padx=10, pady=(0, 5))
+
+    list_frame = ttk.Frame(win)
+    list_frame.pack(fill=tk.BOTH, expand=True, padx=10, pady=5)
+    listbox = tk.Listbox(list_frame, activestyle="dotbox")
+    scroll = ttk.Scrollbar(list_frame, orient="vertical", command=listbox.yview)
+    listbox.config(yscrollcommand=scroll.set)
+    listbox.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+    scroll.pack(side=tk.RIGHT, fill=tk.Y)
+
+    sorted_items = sorted(items, key=str.lower)
+
+    def refresh(*_args):
+        listbox.delete(0, tk.END)
+        needle = filter_var.get().lower()
+        for item in sorted_items:
+            if not needle or needle in item.lower():
+                listbox.insert(tk.END, item)
+
+    filter_var.trace_add("write", refresh)
+    refresh()
+
+    def confirm(*_args):
+        selection = listbox.curselection()
+        if selection:
+            result["value"] = listbox.get(selection[0])
+        win.destroy()
+
+    listbox.bind("<Double-Button-1>", confirm)
+
+    btn_frame = ttk.Frame(win)
+    btn_frame.pack(fill=tk.X, padx=10, pady=10)
+    ttk.Button(btn_frame, text="Cancel", command=win.destroy).pack(side=tk.RIGHT, padx=(5, 0))
+    ttk.Button(btn_frame, text="Select", command=confirm).pack(side=tk.RIGHT)
+
+    win.wait_window()
+    return result["value"]
 
 
 # ============================================================================

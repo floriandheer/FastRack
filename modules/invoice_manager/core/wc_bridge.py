@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
+from pathlib import Path
 from typing import Dict, List, Optional
 
 from shared_logging import get_logger
@@ -144,7 +145,7 @@ class WooCommerceBridge:
             logger.error(f"Failed to create WC order: {e}")
             return None
 
-    def download_invoice_pdf(self, order_id: int, save_path: "Path") -> bool:
+    def download_invoice_pdf(self, order_id: int, save_path: Path) -> bool:
         """Download invoice PDF via the pipeline_get_invoice WordPress AJAX endpoint.
 
         Requires monitor_secret_key to be set in the credentials dict passed to __init__.

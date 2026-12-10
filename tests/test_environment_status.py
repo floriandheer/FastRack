@@ -504,6 +504,7 @@ def run_setup(monkeypatch, capsys):
     monkeypatch.setattr(setup_environment, "step_startup", lambda *a: ran.append("startup") or True)
     monkeypatch.setattr(es, "synology_client_installed", lambda: False)
     monkeypatch.setattr(setup_environment, "synology_client_installed", lambda: False)
+    monkeypatch.setattr("builtins.input", lambda *a: "")             # Windows "Press Enter to exit..." pause
 
     def run(*args):
         monkeypatch.setattr(sys, "argv", ["setup_environment.py", *args])

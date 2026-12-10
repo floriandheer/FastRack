@@ -444,7 +444,7 @@ class DriveSyncUI:
         except Exception as e:
             logger.exception("Export failed")
             self._log(f"\nERROR: {e}")
-            self.root.after(0, lambda: messagebox.showerror("Export failed", str(e)))
+            self.root.after(0, lambda e=e: messagebox.showerror("Export failed", str(e)))
         finally:
             self._set_busy(False)
 
@@ -473,7 +473,7 @@ class DriveSyncUI:
         except Exception as e:
             logger.exception("Import failed")
             self._log(f"\nERROR: {e}")
-            self.root.after(0, lambda: messagebox.showerror("Import failed", str(e)))
+            self.root.after(0, lambda e=e: messagebox.showerror("Import failed", str(e)))
         finally:
             self._set_busy(False)
 
