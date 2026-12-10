@@ -105,6 +105,67 @@ _TASK_EMOJI = {
 }
 
 
+# Checkboxes and list bullets the way a markdown viewer draws them. WPC1252
+# has none of these, so they're sent to the printer as user-defined
+# characters (ESC &): 12 x 24 dot bitmaps in the Font A cell. Each entry is
+# (first row, rows from the top); '#' is a printed dot, rows not listed stay
+# blank. The preview shows the Unicode character itself.
+BOX_OPEN, BOX_DONE, BOX_CANCELLED = "☐", "☑", "☒"
+BULLETS = ("•", "◦", "▪")   # disc, circle, square - by nesting depth
+
+_GLYPH_ART = {
+    BOX_OPEN: (8, [".##########."] + [".#........#."] * 8 + [".##########."]),
+    BOX_DONE: (8, [                 # filled box with a white check, like Obsidian
+        ".##########.",
+        ".##########.",
+        ".#######..#.",
+        ".######..##.",
+        ".#..##..###.",
+        ".##....####.",
+        ".###..#####.",
+        ".##########.",
+        ".##########.",
+        ".##########.",
+    ]),
+    BOX_CANCELLED: (8, [
+        ".##########.",
+        ".##......##.",
+        ".#.#....#.#.",
+        ".#..#..#..#.",
+        ".#...##...#.",
+        ".#...##...#.",
+        ".#..#..#..#.",
+        ".#.#....#.#.",
+        ".##......##.",
+        ".##########.",
+    ]),
+    "•": (10, ["....####....", "...######...", "...######...",
+               "...######...", "...######...", "....####...."]),
+    "◦": (10, ["....####....", "...#....#...", "...#....#...",
+               "...#....#...", "...#....#...", "....####...."]),
+    "▪": (10, ["....#####..."] * 5),
+}
+_GLYPH_CODES = {ch: 0x41 + i for i, ch in enumerate(_GLYPH_ART)}   # 'A', 'B', ...
+
+
+def _glyph_bitmap(top: int, art: Sequence[str]) -> bytes:
+    """One user-defined character: width, then per column 3 bytes top to
+    bottom, most significant bit on top."""
+    grid = [[False] * 12 for _ in range(24)]
+    for r, row in enumerate(art):
+        for c, ch in enumerate(row[:12]):
+            grid[top + r][c] = ch == "#"
+    out = bytearray([12])
+    for c in range(12):
+        for band in range(3):
+            byte = 0
+            for bit in range(8):
+                if grid[band * 8 + bit][c]:
+                    byte |= 0x80 >> bit
+            out.append(byte)
+    return bytes(out)
+
+
 def printable(text: str) -> str:
     """Reduce text to what the printer's WPC1252 code page can print:
     accents stay (é, ë, ß), emoji go, other symbols fall back to their
@@ -113,15 +174,15 @@ def printable(text: str) -> str:
         text = text.replace(emoji, word)
     out = []
     for ch in text:
+        if ch in _GLYPH_CODES:
+            out.append(ch)
+            continue
         try:
             ch.encode("cp1252")
             out.append(ch)
             continue
         except UnicodeEncodeError:
             pass
-        if ch in "☐☑☒":  # ballot boxes
-            out.append("[ ]" if ch == "☐" else "[x]")
-            continue
         base = unicodedata.normalize("NFKD", ch).encode("cp1252", "ignore").decode("cp1252")
         out.append(base)
     # Dropped emoji often leave double spaces behind.
@@ -178,20 +239,34 @@ def _blank(lines: List[Line]) -> None:
 
 _FRONTMATTER = re.compile(r"\A---\s*\n.*?\n---\s*(\n|\Z)", re.S)
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
-_TASK = re.compile(r"^(\s*)[-*+]\s+\[(.)\]\s?(.*)$")
-_BULLET = re.compile(r"^(\s*)[-*+]\s+(.*)$")
-_NUMBERED = re.compile(r"^(\s*)(\d+[.)])\s+(.*)$")
+_TASK = re.compile(r"^(\s*)(?:[-*+]|\d{1,9}[.)])\s+\[(.)\](?=\s|$)")
+# A list item: indent, marker (- * + or 1. / 1)), optional [ ] box, text.
+_ITEM = re.compile(r"^(\s*)([-*+]|\d{1,9}[.)])(?:\s+|$)(?:\[(.)\](?:\s+|$))?(.*)$")
 _RULE = re.compile(r"^\s*([-*_])(\s*\1){2,}\s*$")
 _TABLE_SEP = re.compile(r"^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$")
 _CALLOUT = re.compile(r"^\[!(\w+)\][+-]?\s*(.*)$")
 _DONE_MARKS = {"x", "X", "-"}
 
 
-def _indent_level(ws: str) -> int:
-    """Nesting depth of a list item: tabs and 4-space indents count 4 per
-    level, 2-space indents 2 per level."""
-    n = len(ws.replace("\t", "    "))
-    return n // 4 if n % 4 == 0 else n // 2
+def _indent(raw: str) -> int:
+    """Leading whitespace in columns, a tab counting as 4."""
+    ws = raw[: len(raw) - len(raw.lstrip())]
+    return len(ws.replace("\t", "    "))
+
+
+def _box(mark: str) -> str:
+    if mark == " ":
+        return BOX_OPEN
+    return BOX_CANCELLED if mark == "-" else BOX_DONE
+
+
+@dataclass
+class _ListLevel:
+    indent: int        # source indent of the items at this level
+    pad: int           # receipt column the markers start at
+    ordered: bool
+    number: int = 1    # next number, for ordered lists
+    text_col: int = 0  # column the last item's text starts at (children nest there)
 
 
 def count_tasks(text: str) -> Dict[str, int]:
@@ -205,19 +280,26 @@ def count_tasks(text: str) -> Dict[str, int]:
 
 
 def render_markdown(text: str, columns: int = DEFAULT_COLUMNS, hide_done: bool = False) -> List[Line]:
-    """Markdown body -> receipt lines. Tasks print as [ ] / [x] with a
-    hanging indent; ``hide_done`` drops finished (and cancelled) tasks
-    together with anything nested under them."""
+    """Markdown body -> receipt lines, laid out the way a markdown viewer
+    shows them: bullets become • / ◦ / ▪ by depth, numbered lists are
+    renumbered (1. 1. 1. reads 1. 2. 3.), tasks lose their bullet and get a
+    checkbox, and nested items hang under their parent's text.
+    ``hide_done`` drops finished (and cancelled) tasks together with
+    anything nested under them."""
     text = _FRONTMATTER.sub("", text.replace("\r\n", "\n"), count=1)
     lines: List[Line] = []
     in_code = False
     skip_deeper_than: Optional[int] = None
+    stack: List[_ListLevel] = []     # open lists, outermost first
+    stack_quoted = False             # whether those lists live inside a > quote
+    after_blank = False
 
     for raw in text.split("\n"):
         stripped = raw.strip()
 
         if stripped.startswith("```") or stripped.startswith("~~~"):
             in_code = not in_code
+            stack.clear()
             continue
         if in_code:
             _add(lines, printable(raw.rstrip()), columns, first="  ", rest="  ")
@@ -225,18 +307,23 @@ def render_markdown(text: str, columns: int = DEFAULT_COLUMNS, hide_done: bool =
 
         # Children of a skipped (done) task go with it.
         if skip_deeper_than is not None:
-            if stripped and len(raw) - len(raw.lstrip()) > skip_deeper_than:
+            if stripped and _indent(raw) > skip_deeper_than:
                 continue
             skip_deeper_than = None
 
         if not stripped:
             _blank(lines)
+            after_blank = True
             continue
+        was_blank, after_blank = after_blank, False
 
         quote = False
         while stripped.startswith(">"):
             quote = True
             stripped = stripped[1:].lstrip()
+        if quote != stack_quoted:
+            stack.clear()
+            stack_quoted = quote
         if quote:
             callout = _CALLOUT.match(stripped)
             if callout:
@@ -249,6 +336,7 @@ def render_markdown(text: str, columns: int = DEFAULT_COLUMNS, hide_done: bool =
 
         heading = _HEADING.match(stripped)
         if heading and not quote:
+            stack.clear()
             level = len(heading.group(1))
             _blank(lines)
             text_h = clean_inline(heading.group(2))
@@ -261,44 +349,64 @@ def render_markdown(text: str, columns: int = DEFAULT_COLUMNS, hide_done: bool =
             continue
 
         if _RULE.match(stripped):
+            stack.clear()
             lines.append(Line("-" * columns))
             continue
 
         prefix = "| " if quote else ""
 
-        task = _TASK.match(raw)
-        if task:
-            ws, mark, body = task.groups()
-            done = mark in _DONE_MARKS
-            if done and hide_done:
-                skip_deeper_than = len(ws)
+        item = _ITEM.match(raw)
+        if item:
+            ws, marker, mark, body = item.groups()
+            indent = _indent(ws)
+            if mark is not None and mark in _DONE_MARKS and hide_done:
+                skip_deeper_than = indent
                 continue
-            pad = prefix + "  " * _indent_level(ws)
-            box = "[x] " if mark in ("x", "X") else "[-] " if mark == "-" else \
-                  "[ ] " if mark == " " else f"[{mark}] "
-            _add(lines, clean_inline(body), columns, first=pad + box, rest=pad + "    ")
+            ordered = marker[0].isdigit()
+
+            while stack and stack[-1].indent > indent:
+                stack.pop()
+            if stack and stack[-1].indent == indent and stack[-1].ordered != ordered:
+                stack.pop()      # 1. after - at the same depth starts a new list
+            if not stack or stack[-1].indent < indent:
+                pad = stack[-1].text_col if stack else 0
+                stack.append(_ListLevel(indent, pad, ordered,
+                                        int(marker[:-1]) if ordered else 1))
+            level = stack[-1]
+
+            if ordered:
+                lead = f"{level.number}{marker[-1]} "
+                level.number += 1
+            else:
+                lead = ""
+            if mark is not None:
+                lead += _box(mark) + " "
+            elif not ordered:
+                lead = BULLETS[min(len(stack) - 1, len(BULLETS) - 1)] + " "
+            level.text_col = level.pad + len(lead)
+            pad = prefix + " " * level.pad
+            _add(lines, clean_inline(body), columns, first=pad + lead,
+                 rest=prefix + " " * level.text_col)
             continue
+
+        # Text under a list item (indented, or straight after it) hangs
+        # under that item's text; anything else closes the lists.
+        if stack:
+            indent = _indent(raw)
+            owner = next((lv for lv in reversed(stack) if lv.indent < indent), None)
+            if owner is None and not was_blank:
+                owner = stack[-1]          # lazy continuation line
+            if owner is not None:
+                col = prefix + " " * owner.text_col
+                _add(lines, clean_inline(stripped), columns, first=col, rest=col)
+                continue
+            stack.clear()
 
         if stripped.startswith("|"):
             if _TABLE_SEP.match(stripped):
                 continue
             cells = [clean_inline(c.strip()) for c in stripped.strip("|").split("|")]
             _add(lines, " | ".join(cells), columns, first=prefix, rest=prefix + "  ")
-            continue
-
-        bullet = _BULLET.match(raw)
-        if bullet:
-            ws, body = bullet.groups()
-            pad = prefix + "  " * _indent_level(ws)
-            _add(lines, clean_inline(body), columns, first=pad + "- ", rest=pad + "  ")
-            continue
-
-        numbered = _NUMBERED.match(raw)
-        if numbered:
-            ws, num, body = numbered.groups()
-            pad = prefix + "  " * _indent_level(ws)
-            _add(lines, clean_inline(body), columns, first=f"{pad}{num} ",
-                 rest=pad + " " * (len(num) + 1))
             continue
 
         _add(lines, clean_inline(stripped), columns, first=prefix, rest=prefix)
@@ -416,6 +524,23 @@ ESC, GS = b"\x1b", b"\x1d"
 _INIT = ESC + b"@" + ESC + b"t\x10"          # reset, code page 16 = WPC1252
 _CUT = GS + b"V" + bytes([66, 0])            # feed to the cutter, partial cut
 _FLIP_ON, _FLIP_OFF = ESC + b"{\x01", ESC + b"{\x00"   # 180-degree rotated characters
+# Define the checkbox/bullet glyphs (ESC & 3 = 24 dots tall), after _INIT
+# since ESC @ wipes them.
+_DEFINE_GLYPHS = (ESC + b"&\x03" + bytes([min(_GLYPH_CODES.values()), max(_GLYPH_CODES.values())])
+                  + b"".join(_glyph_bitmap(*_GLYPH_ART[ch]) for ch in _GLYPH_CODES))
+
+
+def _encode(text: str) -> bytes:
+    """Line text -> printer bytes; glyph characters switch to the
+    user-defined set (ESC % 1) just for themselves."""
+    out = bytearray()
+    for ch in text:
+        code = _GLYPH_CODES.get(ch)
+        if code is None:
+            out += ch.encode("cp1252", "replace")
+        else:
+            out += ESC + b"%\x01" + bytes([code]) + ESC + b"%\x00"
+    return bytes(out)
 
 
 def _mode(line: Line) -> bytes:
@@ -436,11 +561,11 @@ def to_escpos(receipts: Iterable[Receipt], columns: int = DEFAULT_COLUMNS,
     and only the end is cut. ``upside_down`` rotates the characters 180
     degrees and sends each receipt's lines last-to-first, so the paper reads
     right way up when the printer faces you."""
-    out = bytearray(_INIT + (_FLIP_ON if upside_down else b""))
+    out = bytearray(_INIT + _DEFINE_GLYPHS + (_FLIP_ON if upside_down else b""))
     receipts = list(receipts)
     for i, receipt in enumerate(receipts):
         for line in (reversed(receipt.lines) if upside_down else receipt.lines):
-            out += _mode(line) + line.text.encode("cp1252", "replace") + b"\n"
+            out += _mode(line) + _encode(line.text) + b"\n"
         out += _mode(Line())
         last = i == len(receipts) - 1
         if cut_between or last:

@@ -4,8 +4,9 @@
 PipelineScript_Data_PrintNotes.py
 Author: Florian Dheer
 Description: Pick one or more notes from the Obsidian vault and print them on
-the receipt printer (Epson TM-T70II). Made for to-do lists: open tasks print
-as [ ] boxes, finished ones can be left off, and each note is cut separately.
+the receipt printer (Epson TM-T70II). Made for to-do lists: lists and tasks
+print the way Obsidian shows them (bullets, renumbered lists, checkboxes),
+finished tasks can be left off, and each note is cut separately.
 
 Click a note (or Space) to tick it, click a folder to tick everything in it.
 "Recent" lists the last-edited notes, so today's to-do list is one click away.

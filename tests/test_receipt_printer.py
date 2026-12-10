@@ -33,11 +33,11 @@ def texts(lines):
 
 def test_tasks_and_inline_cleanup():
     out = texts(rp.render_markdown(NOTE, 48))
-    assert "[ ] Melk halfvol" in out
-    assert "[x] Brood" in out
-    assert "  [ ] child of done" in out
-    assert "[ ] Bel Jan over de offerte due 2026-12-05" in out
-    assert "  [ ] subtask" in out
+    assert "☐ Melk halfvol" in out
+    assert "☑ Brood" in out
+    assert "  ☐ child of done" in out
+    assert "☐ Bel Jan over de offerte due 2026-12-05" in out
+    assert "  ☐ subtask" in out
     assert "1. eerste" in out
     assert "| Onthouden" in out and "| skiën" in out
     assert "1 | 2" in out and not any("---|" in t for t in out)
@@ -46,9 +46,9 @@ def test_tasks_and_inline_cleanup():
 
 def test_hide_done_drops_children_too():
     out = texts(rp.render_markdown(NOTE, 48, hide_done=True))
-    assert "[x] Brood" not in out
+    assert "☑ Brood" not in out
     assert not any("child of done" in t for t in out)
-    assert "[ ] Melk halfvol" in out
+    assert "☐ Melk halfvol" in out
 
 
 def test_headings_styles_and_wrapping():
@@ -56,7 +56,7 @@ def test_headings_styles_and_wrapping():
     big = [l for l in lines if l.size == rp.BIG]
     assert big and all(len(l.text) <= 24 for l in big)
     task = [l.text for l in lines if l.size == rp.NORMAL and l.text]
-    assert task[0].startswith("[ ] ") and task[1].startswith("    ")
+    assert task[0].startswith("☐ ") and task[1].startswith("  ") and task[1][2] != " "
     assert all(len(t) <= 48 for t in task)
 
 
@@ -74,7 +74,8 @@ def test_escpos_job_structure():
     data = rp.to_escpos([r1, r2], 48, cut_between=True)
     assert data.startswith(b"\x1b@\x1bt\x10")
     assert data.count(b"\x1dVB\x00") == 2
-    assert "[ ] één".encode("cp1252") in data
+    assert b"\x1b%\x01A\x1b%\x00 " + "één".encode("cp1252") in data
+    assert data.count(b"\x1b&\x03") == 1
     single_cut = rp.to_escpos([r1, r2], 48, cut_between=False)
     assert single_cut.count(b"\x1dVB\x00") == 1
 
@@ -88,7 +89,7 @@ def test_project_receipt():
     assert any(t.startswith("Type:") for t in out) and not any(t.startswith("Order:") for t in out)
     heading = next(l for l in r.lines if l.text == "PROJECT SPECIFICATIONS")
     assert heading.bold
-    assert "[ ] render" in out
+    assert "☐ render" in out
 
 
 def test_settings_roundtrip(tmp_path, monkeypatch):
@@ -109,7 +110,48 @@ def test_upside_down_rotates_and_reverses_lines():
     normal = rp.to_escpos([receipt])
     flipped = rp.to_escpos([receipt], upside_down=True)
     assert b"\x1b{\x01" not in normal
-    assert flipped.startswith(b"\x1b@\x1bt\x10\x1b{\x01")
+    assert flipped.startswith(b"\x1b@\x1bt\x10\x1b&") and b"\x1b{\x01" in flipped
     assert flipped.endswith(b"\x1b{\x00")
     assert flipped.index(b"TWEEDE") < flipped.index(b"EERSTE")
     assert normal.index(b"EERSTE") < normal.index(b"TWEEDE")
+
+
+LISTS = """1. een
+1. twee
+   - sub
+     - subsub
+       - deeper
+   - [ ] taak
+3. drie
+   vervolg
+10. tien
+
+5. vijf
+6) zes
+- [-] geannuleerd
+- [x] klaar
+- los
+  - genest
+
+paragraaf
+"""
+
+
+def test_lists_render_like_a_viewer():
+    out = texts(rp.render_markdown(LISTS, 42))
+    assert out[:3] == ["1. een", "2. twee", "   ◦ sub"]
+    assert "     ▪ subsub" in out and "       ▪ deeper" in out
+    assert "   ☐ taak" in out
+    assert "3. drie" in out and "   vervolg" in out
+    assert "4. tien" in out and "5. vijf" in out
+    assert "6) zes" in out
+    assert "☒ geannuleerd" in out and "☑ klaar" in out
+    assert "• los" in out and "  ◦ genest" in out
+    assert "paragraaf" in out
+
+
+def test_glyph_bitmaps_are_12_by_24():
+    for ch, (top, art) in rp._GLYPH_ART.items():
+        assert all(len(row) == 12 for row in art), ch
+        assert top + len(art) <= 24
+        assert len(rp._glyph_bitmap(top, art)) == 1 + 12 * 3
