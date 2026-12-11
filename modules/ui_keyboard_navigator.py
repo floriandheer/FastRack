@@ -163,7 +163,7 @@ class KeyboardNavigatorMixin:
         means the Sandbox browser instead of the hidden project tracker."""
         sandbox = getattr(self, 'sandbox_browser', None)
         panel = getattr(self, 'sandbox_browser_panel', None)
-        if sandbox is not None and panel is not None and panel.winfo_ismapped():
+        if sandbox is not None and panel is not None and self.right_panel_showing("sandbox"):
             return sandbox
         return None
 
@@ -577,10 +577,7 @@ class KeyboardNavigatorMixin:
         """True while the Invoice Manager fills the right-hand slot. It has no
         keyboard-navigable content, so it never shows the focus indicator."""
         panel = getattr(self, "invoice_manager_panel", None)
-        try:
-            return panel is not None and bool(panel.winfo_manager())
-        except tk.TclError:
-            return False
+        return panel is not None and self.right_panel_showing("invoice")
 
     def _update_panel_indicator(self):
         """Show the accent bar beside whichever panel has keyboard focus.

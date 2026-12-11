@@ -17,6 +17,7 @@ import datetime
 import time
 import threading
 import ctypes
+from collections import OrderedDict
 
 # Windows taskbar identity — must be set before any Tk window is created so
 # pinned shortcut and running window share the same taskbar slot.
@@ -112,6 +113,12 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self.root = root
         self.root.title(f"{APP_NAME} v{APP_VERSION}")
 
+        # Status-log queue (see update_status); set up first because panels
+        # built during layout may already report status.
+        self._status_lock = threading.Lock()
+        self._status_pending = []
+        self._status_flush_scheduled = False
+
         if sys.platform == "darwin":
             # The .app launcher exec()s into Python, so the Dock shows
             # Python's own rocket icon unless we set ours at runtime.
@@ -188,6 +195,8 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self.operations_focus_index = 0    # 0-1 for BUSINESS, DATA
         self.tools_focus_index = 0         # Index in current tools+actions list
         self.tool_buttons = []             # References to tool buttons for navigation
+        self._tools_pages = OrderedDict()  # category-selection tuple -> built tools page (LRU)
+        self._tools_page = None            # tools page currently packed
 
         # Layout constants for keyboard navigation
         self.CATEGORY_ORDER = ["SANDBOX", "VISUAL", "REALTIME", "AUDIO", "PHYSICAL", "PHOTO", "WEB"]
@@ -741,14 +750,18 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         )
         self.tools_header.pack(anchor="w", padx=10, pady=(10, 5))
 
-        # Scrollable tools list. The canvas asks for exactly its content's
-        # height, so the panel hugs a short list; when the sidebar runs out
-        # of room, pack gives the panel less than that and the scrollbar
-        # appears inside it.
+        # Scrollable tools list. The panel fills the sidebar down to the
+        # bottom whatever the list's length, and the canvas asks for a
+        # constant (token) height: switching category then only swaps the
+        # rows inside the canvas. When the panel hugged its list, every
+        # switch to a list of another length re-laid out the whole Tools
+        # panel and moved the Directory/Notes buttons (~30-60 ms on
+        # Windows). A list taller than the room it gets scrolls inside it.
         self.tools_section = tk.Frame(self.category_panel, bg=COLORS["bg_secondary"])
         self.tools_section.pack(fill=tk.BOTH, expand=True, padx=10, pady=(0, 5))
         self.tools_scroll = ScrollableFrame(self.tools_section, bg=COLORS["bg_secondary"])
         self.tools_scroll.pack(fill=tk.BOTH, expand=True)
+        self.tools_scroll.canvas.configure(height=1)
         self.tools_container = self.tools_scroll.get_frame()
         self._tools_scrollbar_shown = True
         self.tools_container.bind("<Configure>", self._sync_tools_scroll, add="+")
@@ -767,12 +780,30 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # RIGHT PANEL: Project Tracker (creative categories) OR
         #              Invoice Manager (Business category)
         # ═══════════════════════════════════════════════════════════
-        # Both share the same slot — only one is packed at a time;
-        # `_apply_categories` swaps based on the active selection.
-        self._right_panel_parent = main_container
+        # All panels share one slot: they are stacked on top of each other
+        # in `right_stack` and the active one is raised (_raise_right_panel).
+        # Raising only changes the stacking order, whereas unpacking and
+        # re-packing a panel made Tk lay out and map its whole widget tree
+        # again on every switch (Business/Sandbox/Data took 150-350 ms).
+        # `_apply_categories` picks the panel from the active selection.
+        self.right_stack = tk.Frame(main_container, bg=COLORS["bg_primary"])
+        self.right_stack.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
+        self._right_panel_parent = self.right_stack
+        self._right_panels = {}
+        self._right_panel = None
 
-        self.tracker_panel = tk.Frame(main_container, bg=COLORS["bg_primary"])
-        self.tracker_panel.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
+        def stacked_panel(name):
+            panel = tk.Frame(self.right_stack, bg=COLORS["bg_primary"])
+            panel.place(x=0, y=0, relwidth=1, relheight=1)
+            self._right_panels[name] = panel
+            return panel
+
+        # Shown when no panel applies (operations-only selection, or the
+        # Invoice Manager popped out into its own window).
+        stacked_panel("blank")
+
+        self.tracker_panel = stacked_panel("tracker")
+        self._raise_right_panel("tracker")
 
         # Embed the Project Tracker with status and hint callbacks. Pass
         # the shared session so scope state stays in lockstep.
@@ -791,9 +822,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # Invoice Manager panel — created here but built lazily on
         # first Business selection so launch stays fast for users who
         # never visit Business.
-        self.invoice_manager_panel = tk.Frame(
-            main_container, bg=COLORS["bg_primary"]
-        )
+        self.invoice_manager_panel = stacked_panel("invoice")
         self.invoice_manager = None  # populated by _ensure_invoice_manager
         # Sticky: once construction fails (bad config etc.) we show a
         # placeholder and stop retrying on every tab switch.
@@ -807,23 +836,80 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
 
         # Sandbox Browser panel — created here but built lazily on first
         # Sandbox selection, same reasoning as the Invoice Manager above.
-        self.sandbox_browser_panel = tk.Frame(
-            main_container, bg=COLORS["bg_primary"]
-        )
+        self.sandbox_browser_panel = stacked_panel("sandbox")
         self.sandbox_browser = None  # populated by _ensure_sandbox_browser
 
         # Data Manager panel - the editable data map, built lazily on
         # first Data Manager selection.
-        self.data_apps_panel = tk.Frame(
-            main_container, bg=COLORS["bg_primary"]
-        )
+        self.data_apps_panel = stacked_panel("data")
         self.data_apps = None  # populated by _ensure_data_apps
+        # Panels placed later sit on top: put the tracker back in front.
+        self.tracker_panel.tkraise()
 
         # Restore state from last session (run once at startup)
         self._restore_session_state()
 
         if self.config_manager.config.get("left_panel_collapsed"):
             self._set_left_panel_collapsed(True, save=False)
+
+        # While the user is idle, build what a first visit would otherwise
+        # have to build on the spot: every category's Tools list, then the
+        # Sandbox and Data panels (behind the visible panel). The Invoice
+        # Manager stays lazy: building it starts the WooCommerce monitor and
+        # a scan of the invoice folders.
+        self._last_input = time.monotonic()
+        for seq in ("<KeyPress>", "<ButtonPress>"):
+            self.root.bind_all(seq, self._note_user_input, add="+")
+        self.root.after(self.PRELOAD_IDLE_MS, self._preload_step)
+
+    # Preloading waits until there has been no key or mouse press for this
+    # long, so it never runs between the presses of someone navigating.
+    PRELOAD_IDLE_MS = 1500
+    PRELOAD_GAP_MS = 60       # between steps, so input gets handled in between
+
+    def _note_user_input(self, _event=None):
+        self._last_input = time.monotonic()
+
+    def _preload_steps(self):
+        """(label, done?, build) for everything worth building ahead."""
+        steps = []
+        for key in list(self.CATEGORY_ORDER) + list(self.OPERATIONS_ORDER):
+            if key in PIPELINE_CATEGORIES:
+                steps.append((f"{key} tools",
+                              lambda k=key: ((k,) in self._tools_pages
+                                             or len(self._tools_pages) >= self.TOOLS_PAGE_CACHE_SIZE),
+                              lambda k=key: self._prebuild_tools_page(k)))
+        steps.append(("sandbox panel", lambda: self.sandbox_browser is not None,
+                      lambda: self._ensure_sandbox_browser(quiet=True)))
+        steps.append(("data panel", lambda: self.data_apps is not None, self._ensure_data_apps))
+        return steps
+
+    def _preload_step(self):
+        """Build the next not-yet-built item if the user is idle, then
+        schedule the next step. Each step is one panel or one Tools list."""
+        idle_ms = (time.monotonic() - self._last_input) * 1000
+        if idle_ms < self.PRELOAD_IDLE_MS:
+            self.root.after(int(self.PRELOAD_IDLE_MS - idle_ms) + 20, self._preload_step)
+            return
+        for label, done, build in self._preload_steps():
+            if done():
+                continue
+            try:
+                build()
+            except Exception:
+                logger.exception("Preloading %s failed", label)
+                return
+            # Built behind what is on screen: nothing visible changes.
+            self.root.after(self.PRELOAD_GAP_MS, self._preload_step)
+            return
+
+    def _prebuild_tools_page(self, key):
+        """Build (not show) the Tools list for a single category. Only
+        called while the cache has room (see _preload_steps), so it never
+        pushes out a page the user has actually visited."""
+        self._tools_pages[(key,)] = self._build_tools_page([key])
+        # Least recently used: real visits stay ahead of it.
+        self._tools_pages.move_to_end((key,), last=False)
 
     # ----- collapsible panels ----------------------------------------
 
@@ -866,12 +952,11 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             self.config_manager._save_config()
 
     def _sync_tools_scroll(self, _event=None):
-        """Size the tools canvas to its content and show the Tools panel's
-        scrollbar only while the list is taller than the room it got."""
+        """Show the Tools panel's scrollbar only while the list is taller
+        than the room it got. (The canvas is never sized to its content:
+        see the tools list setup.)"""
         scroll = self.tools_scroll
         content_height = self.tools_container.winfo_reqheight()
-        if int(scroll.canvas.cget("height")) != content_height:
-            scroll.canvas.configure(height=content_height)
         if scroll.scrollbar is None:
             return
         view_height = scroll.canvas.winfo_height()
@@ -895,9 +980,14 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         """Height of the Tools list down to the bottom of its
         MIN_VISIBLE_TOOLS-th tool button (group headers included)."""
         height, rows = 0, 0
-        for child in self.tools_container.pack_slaves():
+        page = self._tools_page
+        rows_parent = page["frame"] if page is not None else self.tools_container
+        for child in rows_parent.pack_slaves():
+            # pack_info gives pady as an int (symmetric) or a tuple like
+            # (8, 2) (asymmetric), not as Tcl's "8 2" string.
             pady = child.pack_info().get("pady", 0)
-            pads = [int(p) for p in str(pady).split()] or [0]
+            pads = pady if isinstance(pady, (tuple, list)) else str(pady).split()
+            pads = [int(p) for p in pads] or [0]
             height += child.winfo_reqheight() + pads[0] + pads[-1]
             if isinstance(child, tk.Frame):  # tool rows are frames, headers labels
                 rows += 1
@@ -923,8 +1013,10 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             natural = self.left_panel.winfo_reqheight()
             minimum = natural
             if self.category_panel_outer.winfo_ismapped():
+                # The tools canvas asks only for a token height; below this
+                # minimum the first MIN_VISIBLE_TOOLS rows would not fit.
                 tools_h = int(self.tools_scroll.canvas.cget("height"))
-                minimum = natural - tools_h + min(tools_h, self._min_tools_height())
+                minimum = natural - tools_h + self._min_tools_height()
             needed = view_h < minimum
             if needed != self._left_scrollbar_shown:
                 self._left_scrollbar_shown = needed
@@ -1046,11 +1138,11 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         Selected Project panel, the Sandbox browser's Selected Item panel,
         or the Data Manager's Selected Dataset panel."""
         tracker = getattr(self, "project_tracker", None)
-        if tracker is not None and self.tracker_panel.winfo_manager():
+        if tracker is not None and self._right_panel == "tracker":
             tracker.toggle_details_panel()
-        elif self.sandbox_browser is not None and self.sandbox_browser_panel.winfo_manager():
+        elif self.sandbox_browser is not None and self._right_panel == "sandbox":
             run_without_flicker(self.root, self.sandbox_browser.toggle_details_panel)
-        elif self.data_apps is not None and self.data_apps_panel.winfo_manager():
+        elif self.data_apps is not None and self._right_panel == "data":
             run_without_flicker(self.root, self.data_apps.toggle_details_panel)
 
     def _expand_left_panel_if_focused(self):
@@ -1121,13 +1213,15 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             wraplength=600, anchor="w", justify="left",
         ).pack(fill=tk.X)
 
-    def _ensure_sandbox_browser(self):
-        """Lazy-create the embedded Sandbox Browser on first Sandbox select."""
+    def _ensure_sandbox_browser(self, quiet=False):
+        """Lazy-create the embedded Sandbox Browser on first Sandbox select
+        (or preload). quiet: don't log its initial "Sandbox refreshed"."""
         if self.sandbox_browser is not None:
             return
         root_path = join_native_path(get_rack_settings().get_work_drive(), "_Sandbox")
         self.sandbox_browser = SandboxBrowserPanel(
-            self.sandbox_browser_panel, root_path, status_callback=self.update_status,
+            self.sandbox_browser_panel, root_path,
+            status_callback=None if quiet else self.update_status,
             hint_callback=self._show_hint,
             # One folded state for every category's side panel: the
             # tracker's setting is the source of truth.
@@ -1135,6 +1229,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             on_details_collapsed=self._set_shared_details_collapsed,
         )
         self.sandbox_browser.pack(fill=tk.BOTH, expand=True)
+        self.sandbox_browser.status_callback = self.update_status
 
     def _ensure_data_apps(self):
         """Lazy-create the Data Manager's data map."""
@@ -1190,10 +1285,9 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
 
     def _show_data_apps_panel(self):
         """Swap the right-hand slot to the Data Manager's data map."""
-        self._hide_right_panels()
         self._ensure_data_apps()
         self.data_apps.sync_details_collapsed(self._shared_details_collapsed())
-        self.data_apps_panel.pack(side=tk.RIGHT, fill=tk.BOTH, expand=True)
+        self._raise_right_panel("data")
 
     def _shared_details_collapsed(self):
         tracker = getattr(self, "project_tracker", None)
@@ -1208,19 +1302,23 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
 
     def _show_sandbox_browser_panel(self):
         """Swap the right-hand slot to the Sandbox Browser."""
-        if hasattr(self, 'tracker_panel'):
-            self.tracker_panel.pack_forget()
-        if hasattr(self, 'invoice_manager_panel'):
-            self.invoice_manager_panel.pack_forget()
-        if hasattr(self, 'data_apps_panel'):
-            self.data_apps_panel.pack_forget()
+        just_created = self.sandbox_browser is None
         self._ensure_sandbox_browser()
-        if not self.sandbox_browser_panel.winfo_ismapped():
-            self.sandbox_browser_panel.pack(
-                side=tk.RIGHT, fill=tk.BOTH, expand=True,
-            )
-        if self.sandbox_browser is not None:
-            self.sandbox_browser.sync_details_collapsed(self._shared_details_collapsed())
+        self.sandbox_browser.sync_details_collapsed(self._shared_details_collapsed())
+        self._raise_right_panel("sandbox")
+        if just_created:
+            return  # it read the folder while being built
+        # Re-read the folder from disk shortly after the panel is on screen,
+        # not before: the switch itself stays instant, and flicking past
+        # Sandbox with the keyboard skips the disk read altogether.
+        job = getattr(self, "_sandbox_refresh_job", None)
+        if job is not None:
+            self.root.after_cancel(job)
+        self._sandbox_refresh_job = self.root.after(60, self._refresh_sandbox_if_showing)
+
+    def _refresh_sandbox_if_showing(self):
+        self._sandbox_refresh_job = None
+        if self.sandbox_browser is not None and self.right_panel_showing("sandbox"):
             self.sandbox_browser.refresh()
 
     def _show_invoice_manager_panel(self):
@@ -1230,24 +1328,15 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         floating window, raise that instead of re-embedding — we never
         want two copies running with separate AppState/monitors.
         """
-        if hasattr(self, 'tracker_panel'):
-            self.tracker_panel.pack_forget()
-        if hasattr(self, 'sandbox_browser_panel'):
-            self.sandbox_browser_panel.pack_forget()
-        if hasattr(self, 'data_apps_panel'):
-            self.data_apps_panel.pack_forget()
         if self._detached_invoice_window is not None \
                 and self._detached_invoice_window.winfo_exists():
-            self.invoice_manager_panel.pack_forget()
+            self._raise_right_panel("blank")
             self._detached_invoice_window.deiconify()
             self._detached_invoice_window.lift()
             self._detached_invoice_window.focus_set()
             return
         self._ensure_invoice_manager()
-        if not self.invoice_manager_panel.winfo_ismapped():
-            self.invoice_manager_panel.pack(
-                side=tk.RIGHT, fill=tk.BOTH, expand=True,
-            )
+        self._raise_right_panel("invoice")
 
     def _detach_invoice_manager(self):
         """Pop the embedded Invoice Manager out into its own Toplevel.
@@ -1268,7 +1357,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # Destroy embedded widgets and hide the slot.
         for w in self.invoice_manager_panel.winfo_children():
             w.destroy()
-        self.invoice_manager_panel.pack_forget()
+        self._raise_right_panel("blank")
         self.invoice_manager = None
 
         # Reopen as a floating Toplevel — standalone path applies its
@@ -1305,27 +1394,33 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
 
     def _show_tracker_panel(self):
         """Swap the right-hand slot back to the Project Tracker."""
-        if hasattr(self, 'invoice_manager_panel'):
-            self.invoice_manager_panel.pack_forget()
-        if hasattr(self, 'sandbox_browser_panel'):
-            self.sandbox_browser_panel.pack_forget()
-        if hasattr(self, 'data_apps_panel'):
-            self.data_apps_panel.pack_forget()
-        if not self.tracker_panel.winfo_ismapped():
-            self.tracker_panel.pack(
-                side=tk.RIGHT, fill=tk.BOTH, expand=True,
-            )
+        self._raise_right_panel("tracker")
 
     def _hide_right_panels(self):
         """Hide all right-hand slots (operations-only selection)."""
-        if hasattr(self, 'tracker_panel'):
-            self.tracker_panel.pack_forget()
-        if hasattr(self, 'invoice_manager_panel'):
-            self.invoice_manager_panel.pack_forget()
-        if hasattr(self, 'sandbox_browser_panel'):
-            self.sandbox_browser_panel.pack_forget()
-        if hasattr(self, 'data_apps_panel'):
-            self.data_apps_panel.pack_forget()
+        self._raise_right_panel("blank")
+
+    def _raise_right_panel(self, name):
+        """Bring one stacked right-hand panel to the front."""
+        if self._right_panel == name:
+            return
+        previous = self._right_panels.get(self._right_panel)
+        self._right_panel = name
+        self._right_panels[name].tkraise()
+        # Keyboard focus must not stay on a widget that is now hidden behind
+        # the new panel (keys and the Windows wheel go to the focus widget).
+        if previous is not None:
+            try:
+                focused = self.root.focus_get()
+            except (tk.TclError, KeyError):
+                focused = None
+            if focused is not None and str(focused).startswith(str(previous) + "."):
+                self.root.focus_set()
+
+    def right_panel_showing(self, name):
+        """True while the stacked right-hand panel `name` ("tracker",
+        "invoice", "sandbox", "data" or "blank") is the one in front."""
+        return self._right_panel == name
 
     def _restore_session_state(self):
         """Restore saved state from last session (category, scope, etc.).
@@ -1694,6 +1789,12 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
                 # Unselected state
                 btn.configure(bg=COLORS["bg_secondary"], fg="white")
 
+    # How many tools pages (one per category selection) stay built. Switching
+    # back to a cached page only re-packs one frame instead of destroying and
+    # recreating every row (~100 ms per switch on Windows, where each widget
+    # is a native window).
+    TOOLS_PAGE_CACHE_SIZE = 12
+
     def _update_tools_panel(self, category_keys):
         """Update the tools panel to show tools for all selected categories.
 
@@ -1704,25 +1805,85 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         if isinstance(category_keys, str):
             category_keys = [category_keys]
 
-        # Reset tool buttons list for keyboard navigation
-        self.tool_buttons = []
         self.tools_focus_index = 0
-
-        # Clear current tools from scrollable container
-        for widget in self.tools_container.winfo_children():
-            widget.destroy()
 
         valid_keys = [k for k in category_keys if k in PIPELINE_CATEGORIES]
         if not valid_keys:
+            self.tool_buttons = []
+            self._show_tools_page(None)
             self.category_panel_outer.pack_forget()
             return
 
         # Show the category panel in the left panel (full height)
-        self.category_panel_outer.pack(fill=tk.X, padx=15, pady=(15, 15))
+        self.category_panel_outer.pack(fill=tk.BOTH, expand=True, padx=15, pady=(15, 15))
+
+        key = tuple(valid_keys)
+        page = self._tools_pages.pop(key, None)
+        if page is None:
+            page = self._build_tools_page(valid_keys)
+        else:
+            # A Traktor tool's out/in mode (or its lock) can be changed from
+            # the tool's own window while this page was hidden.
+            for tool in page["tools"]:
+                if tool.get("refresh_mode"):
+                    tool["refresh_mode"]()
+        self._tools_pages[key] = page  # most recently used goes last
+        while len(self._tools_pages) > self.TOOLS_PAGE_CACHE_SIZE:
+            _old_key, old = self._tools_pages.popitem(last=False)
+            old["frame"].destroy()
+
+        self._show_tools_page(page)
+        self.tool_buttons = page["tools"]
         self.tools_scroll.canvas.yview_moveto(0)
         # If the whole panel scrolls, bring the new tools into view.
         self._reveal_tools()
 
+        # Notes/folder buttons target the primary (last-clicked) category only.
+        primary = valid_keys[-1]
+        if primary == "DATA":
+            self.notes_button_container.pack_forget()
+        else:
+            # Packed before the tools list so it keeps its space when the
+            # list has to shrink and scroll.
+            self.notes_button_container.pack(fill=tk.X, side=tk.BOTTOM, padx=10, pady=(5, 10),
+                                             before=self.tools_section)
+            self._update_notes_button(primary)
+
+    def _show_tools_page(self, page):
+        """Swap the visible tools page (None hides the current one)."""
+        current = self._tools_page
+        if current is page:
+            return
+        if current is not None and current["frame"].winfo_exists():
+            current["frame"].pack_forget()
+        if page is not None:
+            page["frame"].pack(fill=tk.X)
+        self._tools_page = page
+
+    def _clear_tools_pages(self):
+        """Drop every cached tools page (tool definitions or settings changed);
+        the current selection is rebuilt from scratch."""
+        for page in self._tools_pages.values():
+            page["frame"].destroy()
+        self._tools_pages.clear()
+        self._tools_page = None
+        self.tool_buttons = []
+        if getattr(self, "selected_categories", None):
+            self._update_tools_panel(self.selected_categories)
+
+    def _build_tools_page(self, valid_keys):
+        """Build the tool rows for one category selection into a new frame.
+        Returns {"frame": frame, "tools": [tool_button dicts]}."""
+        frame = tk.Frame(self.tools_container, bg=COLORS["bg_secondary"])
+        saved_tools, self.tool_buttons = self.tool_buttons, []
+        try:
+            self._fill_tools_page(frame, valid_keys)
+            tools = self.tool_buttons
+        finally:
+            self.tool_buttons = saved_tools
+        return {"frame": frame, "tools": tools}
+
+    def _fill_tools_page(self, parent, valid_keys):
         # Collect tools from every selected category. Each tool is tagged with
         # its source category so it keeps the right color accent. Project-
         # context scripts are surfaced in the project detail Actions section
@@ -1751,7 +1912,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
 
         if not all_tools:
             placeholder = tk.Label(
-                self.tools_container,
+                parent,
                 text="No tools available\nfor this category",
                 font=font.Font(family="Segoe UI", size=10),
                 fg=COLORS["text_secondary"],
@@ -1759,55 +1920,45 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
                 justify="center"
             )
             placeholder.pack(expand=True)
-        else:
-            # Sort by priority within category, then keep categories in selection order.
-            cat_order = {k: i for i, k in enumerate(valid_keys)}
-            # Subcategories flagged tools_header (e.g. Business > Inventory)
-            # sort after the category's other tools, grouped under a header.
-            def headed_group(t):
-                if not t[2]:
-                    return ""
-                sub = PIPELINE_CATEGORIES[t[0]]["subcategories"].get(t[2], {})
-                return t[2] if sub.get("tools_header") else ""
+            return
 
-            all_tools.sort(key=lambda t: (
-                cat_order[t[0]],
-                headed_group(t),
-                self._get_script_priority(t[1], t[3].get("name", ""))
-            ))
+        # Sort by priority within category, then keep categories in selection order.
+        cat_order = {k: i for i, k in enumerate(valid_keys)}
+        # Subcategories flagged tools_header (e.g. Business > Inventory)
+        # sort after the category's other tools, grouped under a header.
+        def headed_group(t):
+            if not t[2]:
+                return ""
+            sub = PIPELINE_CATEGORIES[t[0]]["subcategories"].get(t[2], {})
+            return t[2] if sub.get("tools_header") else ""
 
-            current_group = None
-            for category_key, script_key, subcat_key, script_data in all_tools:
-                group = (category_key, headed_group((category_key, script_key, subcat_key)))
-                if group[1] and group != current_group:
-                    sub = PIPELINE_CATEGORIES[category_key]["subcategories"][group[1]]
-                    tk.Label(
-                        self.tools_container,
-                        text=f"{sub.get('icon', '')} {sub.get('name', group[1])}".strip().upper(),
-                        font=font.Font(family="Segoe UI", size=8, weight="bold"),
-                        fg=COLORS["text_secondary"],
-                        bg=COLORS["bg_secondary"],
-                        anchor="w",
-                    ).pack(fill=tk.X, pady=(8, 2))
-                current_group = group
-                self._create_tool_button(
-                    self.tools_container,
-                    category_key,
-                    script_key,
-                    subcat_key,
-                    script_data
-                )
+        all_tools.sort(key=lambda t: (
+            cat_order[t[0]],
+            headed_group(t),
+            self._get_script_priority(t[1], t[3].get("name", ""))
+        ))
 
-        # Notes/folder buttons target the primary (last-clicked) category only.
-        primary = valid_keys[-1]
-        if primary == "DATA":
-            self.notes_button_container.pack_forget()
-        else:
-            # Packed before the tools list so it keeps its space when the
-            # list has to shrink and scroll.
-            self.notes_button_container.pack(fill=tk.X, side=tk.BOTTOM, padx=10, pady=(5, 10),
-                                             before=self.tools_section)
-            self._update_notes_button(primary)
+        current_group = None
+        for category_key, script_key, subcat_key, script_data in all_tools:
+            group = (category_key, headed_group((category_key, script_key, subcat_key)))
+            if group[1] and group != current_group:
+                sub = PIPELINE_CATEGORIES[category_key]["subcategories"][group[1]]
+                tk.Label(
+                    parent,
+                    text=f"{sub.get('icon', '')} {sub.get('name', group[1])}".strip().upper(),
+                    font=font.Font(family="Segoe UI", size=8, weight="bold"),
+                    fg=COLORS["text_secondary"],
+                    bg=COLORS["bg_secondary"],
+                    anchor="w",
+                ).pack(fill=tk.X, pady=(8, 2))
+            current_group = group
+            self._create_tool_button(
+                parent,
+                category_key,
+                script_key,
+                subcat_key,
+                script_data
+            )
 
     def _get_traktor_mode(self, module_name):
         """Which mode (export/import) direct-run will replay for a Traktor
@@ -1903,6 +2054,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         refresh(self._get_traktor_mode(module_name))
         out_label.bind("<Button-1>", lambda e: select("export"))
         in_label.bind("<Button-1>", lambda e: select("import"))
+        return lambda: refresh(self._get_traktor_mode(module_name))
 
     def _create_tool_button(self, parent, category_key, script_key, subcat_key, script_data):
         """Create a professional tool button: an optional settings-gear chip
@@ -1945,8 +2097,9 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             spacer = tk.Frame(content, bg=COLORS["bg_secondary"], width=8)
             spacer.pack(side=tk.LEFT, fill=tk.Y)
 
+        refresh_mode = None
         if script_data.get("mode_switch"):
-            self._create_mode_switch(content, script_data.get("module", ""))
+            refresh_mode = self._create_mode_switch(content, script_data.get("module", ""))
 
             spacer2 = tk.Frame(content, bg=COLORS["bg_secondary"], width=8)
             spacer2.pack(side=tk.LEFT, fill=tk.Y)
@@ -2016,7 +2169,8 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             "category_key": category_key,
             "script_key": script_key,
             "subcat_key": subcat_key,
-            "color": color
+            "color": color,
+            "refresh_mode": refresh_mode,
         })
 
     def _create_persistent_notes_button(self):
@@ -2215,6 +2369,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
                                         title=name, icon=data.get("icon", ""))
         if dialog.show():
             self.update_status(f"{name} settings saved", "success")
+            self._clear_tools_pages()
 
     def _update_notes_button(self, category_key):
         """Update the notes and folder buttons for the current category."""
@@ -2381,6 +2536,8 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             self.update_status("Settings saved", "success")
             # Reload path config to reflect changes
             self.settings = get_rack_settings()
+            # Cached tool rows may reflect the old settings.
+            self._clear_tools_pages()
             # Apply always-on-bottom change without restart
             new_on_bottom = self.settings.get_always_on_bottom()
             if new_on_bottom != prev_on_bottom:
@@ -3021,15 +3178,66 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self.config_manager.config["status_log_expanded"] = self.status_expanded
         self.config_manager._save_config()
 
+    # The status log keeps this many lines; older ones are dropped so a
+    # chatty script can't make every insert slower over a long session.
+    STATUS_MAX_LINES = 5000
+    # Lines from worker threads are written in batches at most this often.
+    STATUS_FLUSH_MS = 100
+
     def update_status(self, message, status_type="info"):
-        """Update the status text widget."""
-        timestamp = datetime.datetime.now().strftime("%H:%M:%S")
+        """Append a line to the status log.
 
-        self.status_text.insert(tk.END, f"[{timestamp}] ", "timestamp")
-        self.status_text.insert(tk.END, f"{message}\n", status_type)
-        self.status_text.see(tk.END)
+        Safe to call from worker threads (script runners stream every output
+        line through here). Their lines are queued and written by the Tk
+        thread in one batch per STATUS_FLUSH_MS, instead of each line
+        touching the Text widget from the worker thread and forcing a redraw
+        of the whole window. Calls from the Tk thread are written at once, as
+        before, so a message shows up before a blocking operation starts.
+        """
+        entry = (datetime.datetime.now().strftime("%H:%M:%S"), str(message), status_type)
+        with self._status_lock:
+            self._status_pending.append(entry)
+            if threading.current_thread() is not threading.main_thread():
+                if self._status_flush_scheduled:
+                    return
+                self._status_flush_scheduled = True
+                schedule = True
+            else:
+                schedule = False
+        if schedule:
+            try:
+                self.root.after(self.STATUS_FLUSH_MS, self._flush_status)
+            except (RuntimeError, tk.TclError):
+                # Tk is gone or not running; the next Tk-thread call flushes.
+                with self._status_lock:
+                    self._status_flush_scheduled = False
+            return
+        if self._flush_status():
+            self.root.update_idletasks()
 
-        self.root.update_idletasks()
+    def _flush_status(self):
+        """Write all queued status lines (Tk thread only). Returns True if
+        anything was written."""
+        with self._status_lock:
+            entries, self._status_pending = self._status_pending, []
+            self._status_flush_scheduled = False
+        if not entries:
+            return False
+        text = getattr(self, "status_text", None)
+        if text is None:
+            # Status bar not built yet (early callbacks during layout):
+            # keep the lines for the next flush.
+            with self._status_lock:
+                self._status_pending[:0] = entries
+            return False
+        for timestamp, message, status_type in entries:
+            text.insert(tk.END, f"[{timestamp}] ", "timestamp")
+            text.insert(tk.END, f"{message}\n", status_type)
+        lines = int(text.index("end-1c").split(".")[0])
+        if lines > self.STATUS_MAX_LINES + 500:  # trim in chunks, not per line
+            text.delete("1.0", f"{lines - self.STATUS_MAX_LINES}.0")
+        text.see(tk.END)
+        return True
 
     def select_category_by_name(self, category_name):
         """Select a category or operation by name (for backwards compatibility)."""
