@@ -44,6 +44,10 @@ def app(tk_window, tmp_path, monkeypatch):
 
     tracker = fpe.ProjectTrackerApp(tk_window, embedded=True)
     tracker.refresh_and_import(silent=True)
+    deadline = time.time() + 10
+    while getattr(tracker, "_sync_running", False) and time.time() < deadline:
+        tk_window.update()          # the sync scans on a worker thread
+        time.sleep(0.01)
     tracker.view_mode.set("grid")
     tracker._switch_view()
     tk_window.update()

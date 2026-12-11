@@ -116,6 +116,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `requirements.txt` when present.
 
 ### Fixed
+- **Refresh (F5) no longer deletes the project database** — it used to delete the database and
+  import every project again, losing project notes, order links and archive history, and leaving an
+  empty list if the scan failed. It now syncs: new folders are added, a project whose folder was
+  moved (archived or restored in Explorer) keeps its row, and a project is only removed when its
+  folder is really gone from a folder that could be read, so an unmounted drive or a sleeping NAS
+  never empties the list. The scan runs on a worker thread, so the window no longer freezes.
+- **Enter on a tool does what clicking its name does** — tools that can run directly now run on
+  Enter, as they do on a click; Shift+Enter opens the tool's window, like the gear.
+- **Key 3 selects all scopes**, as the shortcut docs said; it did nothing before.
+- **SHORTCUTS.md matches the app** — 4/5/6 toggle Active/Sandbox/Archive, the scope is Personal/Work,
+  Enter and Shift+Enter on tools, F5 per page, and the Sandbox row in the panel diagram.
 - **Two-finger trackpad scrolling now works everywhere, not just in the left column** — with
   Tk 9 (as in the Python 3.14 install on the Mac) a trackpad swipe is no longer sent as
   `<MouseWheel>`, so every scrollable area that only listened for the mouse wheel ignored it: the
@@ -196,6 +207,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tk.Button` is added again.
 
 ### Changed
+- **The project list keeps itself up to date** — it syncs with the project folders shortly after
+  startup and whenever the FastRack window comes back to the front (at most every 5 seconds), so a
+  folder made, renamed or moved in Explorer or on another machine shows up without pressing F5.
+- **Refresh (F5) refreshes the page you are on** — Projects sync with disk, Sandbox re-reads its
+  folder, Business reloads the open section and Data re-reads the data map.
+- **Faster switching between categories and panels** — the right-hand panels are built once and
+  raised instead of rebuilt; each category's Tools list is kept (up to 12) and built ahead of time
+  while the app is idle; the Tools box has a fixed height, so switching only swaps its rows; status
+  lines from tools are written in batches.
 - Renamed the project from FastRak to **FastRack** throughout code, docs,
   and file names — `fastrak_hub.py` → `fastrack_hub.py`,
   `fastrak_project_explorer.py` → `fastrack_project_explorer.py`,

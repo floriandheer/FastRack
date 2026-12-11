@@ -37,8 +37,8 @@ The FastRack keyboard navigation system is designed around these core principles
 - Consistent mental model: "Escape closes dialogs"
 
 #### 6. **Non-Destructive by Default**
-- Navigation and selection are separate from execution
-- Enter/Space activates, arrows just move focus
+- Moving through categories only changes what you see (arrows select straight away)
+- Running something — a tool, a folder, a project — always takes Enter or a click
 - You can explore freely without triggering actions
 
 ---
@@ -48,7 +48,7 @@ The FastRack keyboard navigation system is designed around these core principles
 ```
 Layer 1: Global Filters (always work)
 ├── 1/2/3 = Scope (Personal/Work/All)
-├── 4/5/6 = Status (Active/Archive/All)
+├── 4/5/6 = Toggle Active/Sandbox/Archive
 └── Shift+Letter = Category quick select
 
 Layer 2: Panel Navigation (WASD)
@@ -57,7 +57,8 @@ Layer 2: Panel Navigation (WASD)
 
 Layer 3: Item Navigation (Arrows + Enter)
 ├── Arrows = Navigate within current panel
-└── Enter = Activate/select current item
+├── Enter = Activate current item (on a tool: same as clicking its name)
+└── Shift+Enter = Open a tool's window (same as its gear)
 
 Layer 4: Quick Actions (context-sensitive)
 ├── Ctrl+N = New project (requires selected category)
@@ -79,7 +80,7 @@ Layer 4: Quick Actions (context-sensitive)
 | Keys | Action |
 |------|--------|
 | **F1** | Open this help documentation |
-| **F5** | Refresh projects (reimport all) |
+| **F5** | Refresh what's on screen: projects are synced with the folders on disk (nothing is deleted), Sandbox re-reads its folder, Business reloads the open section, Data re-reads the data map |
 | **F11** | Toggle fullscreen |
 | **Ctrl+N** | New project (requires selected category) |
 | **Ctrl+,** | Open settings |
@@ -96,17 +97,19 @@ Layer 4: Quick Actions (context-sensitive)
 | Keys | Action |
 |------|--------|
 | **1** | Personal projects only |
-| **2** | Work/Client projects only |
+| **2** | Work projects only |
 | **3** | All projects |
 | **`** | Cycle through scopes |
 
 ### Status Filters (affects project list)
 
+Each key toggles one filter button on or off; several can be on at once.
+
 | Keys | Action |
 |------|--------|
-| **4** | Active projects only |
-| **5** | Archived projects only |
-| **6** | All projects |
+| **4** | Toggle Active |
+| **5** | Toggle Sandbox |
+| **6** | Toggle Archive |
 
 ### Panel Navigation (WASD)
 
@@ -123,9 +126,9 @@ Layer 4: Quick Actions (context-sensitive)
 
 | Panel | Up/Down | Left/Right | Enter |
 |-------|---------|------------|-------|
-| **Categories** | Move by row (±2) | Move by 1 | Auto-selects |
-| **Operations** | - | Move by 1 | Auto-selects |
-| **Tools** | Move through list | - | Run tool |
+| **Categories** | Move by row (±2) | Move by 1 | — (arrows select) |
+| **Operations** | - | Move by 1 | — (arrows select) |
+| **Tools** | Move through list | - | Run tool (as clicking its name); **Shift+Enter** opens its window |
 | **Tracker (grid)** | Move by row | Move by 1 | Open project folder |
 | **Tracker (list)** | Move 1 row | — | Open project folder |
 
@@ -159,7 +162,7 @@ Layer 4: Quick Actions (context-sensitive)
 Left Panel (W/S cycle):        Right Panel:
 ┌─────────────────────┐       ┌─────────────────────┐
 │ [1] CATEGORIES      │  ←A─  │                     │
-│     (2x3 grid)      │  ─D→  │  [4] PROJECT        │
+│     Sandbox + 2x3   │  ─D→  │  [4] PROJECT        │
 ├─────────────────────┤       │      TRACKER        │
 │ [2] OPERATIONS      │       │                     │
 │     (2x1 grid)      │       │                     │
@@ -170,6 +173,8 @@ Left Panel (W/S cycle):        Right Panel:
 ```
 
 Note: Scope (1/2/3) and Status (4/5/6) filters are **not** in WASD navigation - they're direct access via number keys.
+
+The project list also syncs itself with the folders on disk shortly after startup and whenever the FastRack window comes back to the front, so a folder made, renamed or moved in Explorer shows up without pressing F5.
 
 ---
 

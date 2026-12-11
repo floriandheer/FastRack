@@ -301,8 +301,12 @@ class KeyboardNavigatorMixin:
             ops_key = self.OPERATIONS_ORDER[self.operations_focus_index]
             self._select_category(ops_key)
 
-    def _on_enter_key(self):
-        """Handle Enter key to activate focused item."""
+    def _on_enter_key(self, open_window=False):
+        """Handle Enter key to activate focused item.
+
+        On a tool, Enter does what clicking its name does (run directly when
+        the tool can); Shift+Enter (open_window) opens its window, like the gear.
+        """
         if not self._should_handle_keyboard():
             return
         if self.focused_panel == "categories":
@@ -313,9 +317,9 @@ class KeyboardNavigatorMixin:
             pass
         elif self.focused_panel == "tools":
             if 0 <= self.tools_focus_index < len(self.tool_buttons):
-                # Run the focused tool
                 tool = self.tool_buttons[self.tools_focus_index]
-                self.run_script(tool["category_key"], tool["script_key"], tool["subcat_key"])
+                self.run_script(tool["category_key"], tool["script_key"], tool["subcat_key"],
+                                direct_run=False if open_window else tool.get("direct_run", False))
             elif self.tools_focus_index == len(self.tool_buttons):
                 # Open folder
                 self._quick_open_folder()

@@ -682,141 +682,232 @@ class ProjectImporter:
         return active, archive
 
     @classmethod
-    def scan_and_import(cls, db: ProjectDatabase, status_callback=None) -> Dict:
+    def collect_folders(cls, status_callback=None):
+        """Scan the active and archive project folders without touching the
+        database (safe to run on a worker thread).
+
+        Returns (folders, scanned_roots): every parseable project folder, and
+        the scan roots that were listed completely. A root that is missing or
+        could not be read (drive not mounted, NAS asleep) is not in
+        scanned_roots, so a sync never removes the projects under it.
         """
-        Scan filesystem and import existing projects from both active and archive.
-
-        Args:
-            db: ProjectDatabase instance
-            status_callback: Optional callback function for status updates
-
-        Returns:
-            Dictionary with import statistics
-        """
-        stats = {"scanned": 0, "imported": 0, "skipped": 0, "errors": 0}
-
-        # Get path config for converting active paths to work drive
         try:
             settings = get_rack_settings()
         except Exception:
             settings = None
 
-        # First, collect all folders to import
-        folders_to_process = []
-
-        # Build scan directories from settings
+        folders = []
+        scanned_roots = []
         scan_dirs_active, scan_dirs_archive = cls._build_scan_directories()
 
-        # Scan active directories
-        for category, base_dir in scan_dirs_active.items():
-            if not base_dir.exists():
-                continue
-
-            is_sandbox_dir = "_Sandbox" in category
-
-            if status_callback:
-                label = "sandbox" if is_sandbox_dir else "active"
-                status_callback(f"Scanning {label} {category}...")
-
-            try:
-                for item in base_dir.iterdir():
-                    if not item.is_dir():
-                        continue
-                    if item.name.startswith('_') or item.name.startswith('.'):
-                        continue
-
-                    parsed = cls._parse_folder_name(item.name, category)
-                    if parsed:
-                        # Convert to work drive path for active projects
+        for status, scan_dirs in (("active", scan_dirs_active), ("archived", scan_dirs_archive)):
+            for category, base_dir in scan_dirs.items():
+                if not base_dir.exists():
+                    continue
+                is_sandbox_dir = "_Sandbox" in category
+                if status_callback:
+                    label = "archive" if status == "archived" else ("sandbox" if is_sandbox_dir else "active")
+                    status_callback(f"Scanning {label} {category}...")
+                found = []
+                try:
+                    for item in base_dir.iterdir():
+                        if not item.is_dir():
+                            continue
+                        if item.name.startswith('_') or item.name.startswith('.'):
+                            continue
+                        parsed = cls._parse_folder_name(item.name, category)
+                        if not parsed:
+                            continue
                         stored_path = str(item)
                         stored_base = str(base_dir)
-                        if settings:
+                        # Active projects are stored with the work drive path
+                        if status == "active" and settings:
                             stored_path = settings.convert_to_work_drive_path(stored_path)
                             stored_base = settings.convert_to_work_drive_path(stored_base)
-
-                        folders_to_process.append({
+                        found.append({
                             "path": stored_path,
                             "base_dir": stored_base,
-                            "scanned_path": str(item),  # Keep original for duplicate check
+                            "scanned_path": str(item),  # original, for the duplicate check
                             "parsed": parsed,
-                            "status": "active",
+                            "status": status,
                             "is_sandbox_origin": is_sandbox_dir,
                         })
-            except Exception:
-                pass
+                except Exception:
+                    folders.extend(found)  # keep what was read, but this root
+                    continue               # wasn't scanned completely
+                folders.extend(found)
+                scanned_roots.append(str(base_dir))
+                if status == "active" and settings:
+                    scanned_roots.append(settings.convert_to_work_drive_path(str(base_dir)))
 
-        # Scan archive directories
-        for category, base_dir in scan_dirs_archive.items():
-            if not base_dir.exists():
-                continue
+        return folders, scanned_roots
 
-            if status_callback:
-                status_callback(f"Scanning archive {category}...")
+    @staticmethod
+    def _register_folder(db: ProjectDatabase, folder_info: Dict) -> str:
+        parsed = folder_info["parsed"]
+        return db.register_project({
+            "client_name": parsed["client"],
+            "project_name": parsed["project"],
+            "project_type": parsed["type"],
+            "date_created": parsed["date"],
+            "path": folder_info["path"],
+            "base_directory": folder_info["base_dir"],
+            "status": folder_info.get("status", "active"),
+            "notes": "",
+            "metadata": {
+                "is_personal": parsed.get("is_personal", False),
+                "is_sandbox": folder_info.get("is_sandbox_origin", False),
+                "location": parsed.get("location", ""),
+                "physical_subtype": parsed.get("physical_subtype", ""),
+                "physical_kind": parsed.get("physical_kind", ""),
+                "woo_order_number": parsed.get("woo_order_number", ""),
+            }
+        }, auto_save=False)
 
-            try:
-                for item in base_dir.iterdir():
-                    if not item.is_dir():
-                        continue
-                    if item.name.startswith('_') or item.name.startswith('.'):
-                        continue
+    @classmethod
+    def scan_and_import(cls, db: ProjectDatabase, status_callback=None) -> Dict:
+        """
+        Scan filesystem and import new projects from both active and archive.
+        Projects already in the database are left as they are.
 
-                    parsed = cls._parse_folder_name(item.name, category)
-                    if parsed:
-                        folders_to_process.append({
-                            "path": str(item),
-                            "base_dir": str(base_dir),
-                            "parsed": parsed,
-                            "status": "archived",
-                            "is_sandbox_origin": "_Sandbox" in category
-                        })
-            except Exception:
-                pass
+        Returns:
+            Dictionary with import statistics
+        """
+        stats = {"scanned": 0, "imported": 0, "skipped": 0, "errors": 0}
+        folders, _roots = cls.collect_folders(status_callback)
 
-        # Now process collected folders
         if status_callback:
-            status_callback(f"Importing {len(folders_to_process)} projects...")
+            status_callback(f"Importing {len(folders)} projects...")
 
-        for folder_info in folders_to_process:
+        for folder_info in folders:
             stats["scanned"] += 1
-
             try:
-                # Check if already exists (check both stored path and original scanned path)
                 stored_path = folder_info["path"]
                 scanned_path = folder_info.get("scanned_path", stored_path)
-
                 if db.get_project_by_path(stored_path) or db.get_project_by_path(scanned_path):
                     stats["skipped"] += 1
                     continue
-
-                # Register new project (don't save yet - batch at end)
-                parsed = folder_info["parsed"]
-                db.register_project({
-                    "client_name": parsed["client"],
-                    "project_name": parsed["project"],
-                    "project_type": parsed["type"],
-                    "date_created": parsed["date"],
-                    "path": stored_path,
-                    "base_directory": folder_info["base_dir"],
-                    "status": folder_info.get("status", "active"),
-                    "notes": "",
-                    "metadata": {
-                        "is_personal": parsed.get("is_personal", False),
-                        "is_sandbox": folder_info.get("is_sandbox_origin", False),
-                        "location": parsed.get("location", ""),
-                        "physical_subtype": parsed.get("physical_subtype", ""),
-                        "physical_kind": parsed.get("physical_kind", ""),
-                        "woo_order_number": parsed.get("woo_order_number", ""),
-                    }
-                }, auto_save=False)
+                cls._register_folder(db, folder_info)
                 stats["imported"] += 1
-
             except Exception:
                 stats["errors"] += 1
 
-        # Save once at the end
         if stats["imported"] > 0:
             db.save()
 
+        return stats
+
+    @staticmethod
+    def _path_key(db: ProjectDatabase, path: str) -> str:
+        return db.normalize_path(path or "").rstrip("\\/").casefold()
+
+    @classmethod
+    def plan_sync(cls, db: ProjectDatabase, snapshot: List[Dict], collected=None) -> Dict:
+        """Work out what a sync would change, without changing anything.
+
+        snapshot: copies of the database rows ({id, path, base_directory}).
+        Safe to run on a worker thread when given a snapshot.
+
+        Returns {"add": [folder_info], "move": [(project_id, folder_info)],
+        "remove": [project_id]}:
+          add    - folders on disk that are not in the database
+          move   - a project whose folder vanished while a folder with the
+                   same name appeared elsewhere (archived/restored/moved in
+                   Explorer): the row keeps its id, notes and links
+          remove - projects whose folder is gone from a root that was scanned
+                   completely, and that no longer exist on disk
+        """
+        folders, roots = collected if collected is not None else cls.collect_folders()
+        key = lambda p: cls._path_key(db, p)
+
+        known = {key(row.get("path")) for row in snapshot}
+        found_keys = set()
+        new_folders = []
+        for f in folders:
+            k1, k2 = key(f["path"]), key(f.get("scanned_path", f["path"]))
+            found_keys.update((k1, k2))
+            if k1 not in known and k2 not in known:
+                new_folders.append(f)
+
+        root_keys = {key(r) for r in roots}
+        gone = []
+        for row in snapshot:
+            if key(row.get("path")) in found_keys:
+                continue
+            if key(row.get("base_directory")) not in root_keys:
+                continue  # not under a scanned root: leave it alone
+            try:
+                if _get_platform_path(row.get("path", "")).exists():
+                    continue  # still there (e.g. a name the scan doesn't parse)
+            except OSError:
+                continue
+            gone.append(row)
+
+        # Pair a vanished project with a new folder of the same name
+        def name_of(path):
+            return re.split(r"[\\/]", (path or "").rstrip("\\/"))[-1].casefold()
+        new_by_name = {}
+        for f in new_folders:
+            new_by_name.setdefault(name_of(f["path"]), []).append(f)
+        gone_by_name = {}
+        for row in gone:
+            gone_by_name.setdefault(name_of(row.get("path")), []).append(row)
+
+        moves = []
+        for name, rows in gone_by_name.items():
+            cands = new_by_name.get(name, [])
+            if len(rows) == 1 and len(cands) == 1:
+                moves.append((rows[0]["id"], cands[0]))
+        moved_ids = {pid for pid, _f in moves}
+        moved_folders = {id(f) for _pid, f in moves}
+
+        return {
+            "add": [f for f in new_folders if id(f) not in moved_folders],
+            "move": moves,
+            "remove": [row["id"] for row in gone if row["id"] not in moved_ids],
+        }
+
+    @classmethod
+    def apply_sync(cls, db: ProjectDatabase, plan: Dict) -> Dict:
+        """Apply a plan from plan_sync. Re-checks every change against the
+        database as it is now, so a plan made from an older snapshot is safe."""
+        stats = {"added": 0, "moved": 0, "removed": 0}
+        projects = db.data["projects"]
+        now = datetime.now().isoformat()
+
+        for folder_info in plan.get("add", []):
+            if db.get_project_by_path(folder_info["path"]) or \
+                    db.get_project_by_path(folder_info.get("scanned_path", folder_info["path"])):
+                continue
+            try:
+                cls._register_folder(db, folder_info)
+                stats["added"] += 1
+            except Exception as e:
+                logger.warning(f"Sync: could not add {folder_info.get('path')}: {e}")
+
+        for project_id, folder_info in plan.get("move", []):
+            row = db.get_project_by_id(project_id)
+            if row is None or db.get_project_by_path(folder_info["path"]):
+                continue
+            old_status = row.get("status")
+            row["path"] = db.normalize_path(folder_info["path"])
+            row["base_directory"] = db.normalize_path(folder_info["base_dir"])
+            new_status = folder_info.get("status", old_status)
+            if new_status != old_status:
+                row["status"] = new_status
+                row["archived_date"] = now if new_status == "archived" else None
+            row.setdefault("metadata", {})["is_sandbox"] = folder_info.get("is_sandbox_origin", False)
+            row["updated_at"] = now
+            stats["moved"] += 1
+
+        remove = set(plan.get("remove", []))
+        if remove:
+            before = len(projects)
+            projects[:] = [p for p in projects if p.get("id") not in remove]
+            stats["removed"] = before - len(projects)
+
+        if any(stats.values()):
+            db.save()
         return stats
 
     @classmethod
@@ -4728,57 +4819,92 @@ class ProjectTrackerApp:
             messagebox.showerror("Error", f"Failed to save notes:\n{str(e)}")
 
     def refresh_and_import(self, silent: bool = False):
-        """
-        Delete database and perform fresh import of all projects.
+        """Sync the database with the project folders (F5 / Import).
+
+        Non-destructive: new folders are added, moved ones (archived,
+        restored, moved in Explorer) keep their row, and only projects whose
+        folder is really gone are removed. Notes and links are kept.
 
         Args:
-            silent: If True, skip confirmation/result dialogs (used for F5 refresh)
+            silent: If True, skip the result dialog (used for F5 refresh)
         """
-        if not silent:
-            response = messagebox.askyesno(
-                "Import Projects",
-                "This will delete the existing database and perform a fresh import\n"
-                "of all projects from your project directories.\n\n"
-                "Continue?"
-            )
-            if not response:
+        self._update_status("Syncing projects...")
+
+        def done(stats):
+            if stats is None:
+                if not silent:
+                    messagebox.showerror("Sync Failed", "Could not scan the project folders.\nSee the log for details.")
                 return
-
-        self._update_status("Refreshing projects...")
-        self.root.update_idletasks()
-
-        try:
-            # Delete existing database file
-            if self.db.db_path.exists():
-                os.remove(self.db.db_path)
-                logger.info(f"Deleted old database: {self.db.db_path}")
-
-            # Reinitialize database (creates fresh empty database)
-            self.db = ProjectDatabase()
-
-            # Run fresh import
-            stats = ProjectImporter.scan_and_import(self.db, None)
-
-            # Refresh list
-            self.refresh_project_list()
-            self._update_status(f"Imported {stats['imported']} projects", "success")
-
-            # Show results dialog only if not silent
             if not silent:
                 messagebox.showinfo(
-                    "Import Complete",
-                    f"Fresh import completed:\n\n"
-                    f"Scanned: {stats['scanned']} folders\n"
-                    f"Imported: {stats['imported']} projects\n"
-                    f"Errors: {stats['errors']}"
+                    "Projects Synced",
+                    f"Added: {stats['added']}\nMoved: {stats['moved']}\nRemoved: {stats['removed']}"
                 )
 
-        except Exception as e:
-            logger.error(f"Failed to import projects: {e}")
-            if not silent:
-                messagebox.showerror("Import Failed", f"Failed to import projects:\n{str(e)}")
+        self.sync_projects(on_done=done, report=True, force_refresh=True)
+
+    def sync_projects(self, on_done=None, report: bool = False, force_refresh: bool = False):
+        """Scan the project folders on a worker thread, then apply the changes
+        here. The list is redrawn only when something changed (or force_refresh).
+        A sync already running makes this call a no-op."""
+        if getattr(self, "_sync_running", False):
+            return False
+        self._sync_running = True
+        snapshot = [
+            {"id": p.get("id"), "path": p.get("path", ""), "base_directory": p.get("base_directory", "")}
+            for p in self.db.data.get("projects", [])
+        ]
+        result = {}
+
+        def work():
+            try:
+                result["plan"] = ProjectImporter.plan_sync(self.db, snapshot)
+            except Exception as e:
+                result["error"] = e
+            result["done"] = True
+
+        # Tk is only touched from this thread: poll for the worker's result.
+        def poll():
+            if not result.get("done"):
+                try:
+                    self.root.after(30, poll)
+                except tk.TclError:
+                    self._sync_running = False  # window closed meanwhile
+                return
+            finish()
+
+        def finish():
+            self._sync_running = False
+            stats = None
+            if "error" in result:
+                logger.error(f"Project sync failed: {result['error']}")
+                self._update_status("Project sync failed", "error")
             else:
-                self._update_status(f"Import failed: {str(e)}", "error")
+                plan = result["plan"]
+                stats = {"added": 0, "moved": 0, "removed": 0}
+                if any(plan.values()):
+                    try:
+                        self.db.reload()  # pick up rows other windows saved
+                        stats = ProjectImporter.apply_sync(self.db, plan)
+                    except Exception as e:
+                        logger.error(f"Applying project sync failed: {e}")
+                        stats = None
+                changed = bool(stats) and any(stats.values())
+                if changed:
+                    logger.info(f"Project sync: {stats}")
+                if changed or force_refresh:
+                    self.refresh_project_list()
+                if stats is not None and (report or changed):
+                    parts = [f"{label} {stats[k]}" for k, label in
+                             (("added", "added"), ("moved", "moved"), ("removed", "removed")) if stats[k]]
+                    self._update_status("Projects: " + (", ".join(parts) if parts else "up to date"),
+                                        "success")
+            if on_done:
+                on_done(stats)
+
+        threading.Thread(target=work, name="project-sync", daemon=True).start()
+        self.root.after(30, poll)
+        return True
 
     def _import_projects(self):
         """Import existing projects from filesystem (with dialogs)."""

@@ -134,6 +134,11 @@ class DataMapPanel(tk.Frame):
 
     # ----------------------------------------------------------- refresh
 
+    def reload(self):
+        """Re-read the data map file (edited elsewhere) and redraw."""
+        self.data = dm.load(self._map_file)
+        self.refresh()
+
     def refresh(self):
         for child in self._content.winfo_children():
             child.destroy()

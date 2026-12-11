@@ -862,6 +862,34 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             self.root.bind_all(seq, self._note_user_input, add="+")
         self.root.after(self.PRELOAD_IDLE_MS, self._preload_step)
 
+        # Keep the project list in step with the folders on disk: sync once
+        # after startup and whenever the window comes back to the front (a
+        # folder made or moved in Explorer, or by another machine).
+        self._last_project_sync = 0.0
+        self.root.after(self.AUTO_SYNC_DELAY_MS, self._auto_sync_projects)
+        self.root.bind("<Activate>", self._on_window_activate, add="+")
+
+    AUTO_SYNC_DELAY_MS = 1000
+    AUTO_SYNC_MIN_GAP_S = 5.0
+
+    def _on_window_activate(self, event=None):
+        if event is not None and event.widget is not self.root:
+            return  # <Activate> reaches every child through the root's tag
+        self._auto_sync_projects()
+
+    def _auto_sync_projects(self):
+        """Background project sync, at most every AUTO_SYNC_MIN_GAP_S."""
+        tracker = getattr(self, "project_tracker", None)
+        if tracker is None or not hasattr(tracker, "sync_projects"):
+            return
+        now = time.monotonic()
+        if now - self._last_project_sync < self.AUTO_SYNC_MIN_GAP_S:
+            return
+        if getattr(tracker, "view_state", "PROJECT_LIST") != "PROJECT_LIST":
+            return  # don't redraw under the creation form
+        self._last_project_sync = now
+        tracker.sync_projects()
+
     # Preloading waits until there has been no key or mouse press for this
     # long, so it never runs between the presses of someone navigating.
     PRELOAD_IDLE_MS = 1500
@@ -2171,6 +2199,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             "subcat_key": subcat_key,
             "color": color,
             "refresh_mode": refresh_mode,
+            "direct_run": script_data.get("direct_run", False),
         })
 
     def _create_persistent_notes_button(self):
@@ -2560,8 +2589,24 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             self.update_status(f"Error opening shortcuts: {e}", "error")
 
     def refresh_projects(self):
-        """Delete database and perform fresh import of all projects (F5)."""
-        if hasattr(self, 'project_tracker') and self.project_tracker:
+        """Refresh what is on screen (F5 / header Refresh).
+
+        Projects: sync with the folders on disk (non-destructive).
+        Sandbox: re-read the folder. Business: reload the open section.
+        Data: re-read the data map file.
+        """
+        panel = getattr(self, "_right_panel", "tracker")
+        if panel == "sandbox" and self.sandbox_browser is not None:
+            self.sandbox_browser.refresh()
+            self.update_status("Sandbox refreshed", "success")
+        elif panel == "invoice" and self.invoice_manager is not None:
+            self.invoice_manager._reload_active()
+            self.update_status("Business refreshed", "success")
+        elif panel == "data" and getattr(self, "data_apps", None) is not None:
+            self.data_apps.reload()
+            self.update_status("Data map reloaded", "success")
+        elif getattr(self, "project_tracker", None):
+            self._last_project_sync = time.monotonic()
             self.project_tracker.refresh_and_import(silent=True)
         else:
             self.update_status("Project Tracker not available", "error")
@@ -3415,9 +3460,10 @@ def main():
     # FASTRACK KEYBOARD NAVIGATION BINDINGS
     # ====================================
 
-    # Number keys - Global filters (scope 1/2, status 4/5/6)
+    # Number keys - Global filters (scope 1/2/3, status toggles 4/5/6)
     root.bind('1', lambda e: app._set_scope("personal") if app._should_handle_keyboard() else None)
     root.bind('2', lambda e: app._set_scope("client") if app._should_handle_keyboard() else None)
+    root.bind('3', lambda e: app.session.set_scopes({"personal", "client"}) if app._should_handle_keyboard() else None)
     root.bind('4', lambda e: app._toggle_status_filter("active"))
     root.bind('5', lambda e: app._toggle_status_filter("sandbox"))
     root.bind('6', lambda e: app._toggle_status_filter("archived"))
@@ -3438,6 +3484,7 @@ def main():
     root.bind('<Left>', lambda e: app._nav_item_left())
     root.bind('<Right>', lambda e: app._nav_item_right())
     root.bind('<Return>', lambda e: app._on_enter_key())
+    root.bind('<Shift-Return>', lambda e: app._on_enter_key(open_window=True))
 
     # Quick actions
     root.bind('g', lambda e: app._quick_open_folder())
