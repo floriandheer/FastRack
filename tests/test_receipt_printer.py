@@ -155,3 +155,27 @@ def test_glyph_bitmaps_are_12_by_24():
         assert all(len(row) == 12 for row in art), ch
         assert top + len(art) <= 24
         assert len(rp._glyph_bitmap(top, art)) == 1 + 12 * 3
+
+
+def test_print_notes_cli_preview(tmp_path, monkeypatch, capsys):
+    """The headless --print path the Obsidian plugin calls."""
+    import io
+    import PipelineScript_Data_PrintNotes as pn
+
+    monkeypatch.setattr(rp, "settings_path", lambda: tmp_path / "receipt_printer.json")
+    vault = tmp_path / "vault"
+    (vault / "Inbox").mkdir(parents=True)
+    note = vault / "Inbox" / "Lijst.md"
+    note.write_text("- [ ] Melk\n- [x] Brood\n", encoding="utf-8")
+
+    assert pn.cli(["--print", str(note), "--vault", str(vault), "--preview", "--hide-done"]) == 0
+    out = capsys.readouterr().out
+    assert "Lijst" in out and "Inbox" in out and "Melk" in out and "Brood" not in out
+
+    # --stdin prints the editor's text (unsaved edits) under the note's title.
+    monkeypatch.setattr("sys.stdin", io.TextIOWrapper(io.BytesIO("Café ☐\n".encode("utf-8"))))
+    assert pn.cli(["--print", str(note), "--stdin", "--preview"]) == 0
+    out = capsys.readouterr().out
+    assert "Lijst" in out and "Café" in out and "Melk" not in out
+
+    assert pn.cli(["--print", str(tmp_path / "missing.md"), "--preview"]) == 2

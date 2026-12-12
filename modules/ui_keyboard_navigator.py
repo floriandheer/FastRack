@@ -20,8 +20,7 @@ class KeyboardNavigatorMixin:
         - self.focused_panel: str
         - self.last_left_panel: str
         - self.panel_before_creation: str
-        - self.category_focus_index: int
-        - self.operations_focus_index: int
+        - self.category_focus_index: int (index into NAV_ORDER)
         - self.tools_focus_index: int
         - self.tool_buttons: list
         - self.CATEGORY_ORDER: list
@@ -30,7 +29,7 @@ class KeyboardNavigatorMixin:
         - self.STATUS_ORDER: list
         - self.LEFT_PANEL_ORDER: list
         - self.selected_categories: list[str] (ordered; last = primary)
-        - self.cat_grid, self.ops_grid: tk.Frame
+        - self.selection_section: tk.Frame (categories + operations, one focus panel)
         - self.tools_section: tk.Frame
         - self.tracker_panel: tk.Frame
         - self.right_focus_strip: tk.Frame (optional; layout slot lit while the
@@ -53,12 +52,24 @@ class KeyboardNavigatorMixin:
     # they sit in CATEGORY_ORDER); everything else fills 2-wide rows.
     _CATEGORY_SOLO_KEYS = ("SANDBOX",)
 
+    @property
+    def NAV_ORDER(self):
+        """Every selectable square of the sidebar, in reading order:
+        categories first, then operations. The arrows move through all of
+        them as one grid; the Operations heading is only a divider."""
+        return list(self.CATEGORY_ORDER) + list(self.OPERATIONS_ORDER)
+
     def _category_grid_rows(self):
-        """Row layout of the categories grid: lists of CATEGORY_ORDER
-        indices, 2 per row, with banner items (Sandbox) on a row alone."""
+        """Row layout of the selection grid: lists of NAV_ORDER indices,
+        2 per row, with banner items (Sandbox) on a row alone, and the
+        operations starting a row of their own."""
         cols = self._CATEGORY_GRID_COLS
         rows, current = [], []
-        for i, key in enumerate(self.CATEGORY_ORDER):
+        first_operation = len(self.CATEGORY_ORDER)
+        for i, key in enumerate(self.NAV_ORDER):
+            if i == first_operation and current:
+                rows.append(current)
+                current = []
             if key in self._CATEGORY_SOLO_KEYS:
                 if current:
                     rows.append(current)
@@ -100,11 +111,9 @@ class KeyboardNavigatorMixin:
             if idx > 0:
                 self.focused_panel = self.LEFT_PANEL_ORDER[idx - 1]
             else:
-                # Wrap to bottom: tools if category selected, otherwise operations
+                # Wrap to the bottom: Tools, when there are any to show
                 if self.selected_categories:
                     self.focused_panel = "tools"
-                else:
-                    self.focused_panel = self.LEFT_PANEL_ORDER[-1]
             self._update_panel_focus()
 
     def _nav_panel_down(self):
@@ -116,8 +125,8 @@ class KeyboardNavigatorMixin:
             if self.selected_categories:
                 self.focused_panel = "tools"
             else:
-                # No category selected, go to operations (Business/Global)
-                self.focused_panel = "operations"
+                # Nothing selected, so no tools: go to the selection grid
+                self.focused_panel = "categories"
             self._update_panel_focus()
             self.root.focus_set()
         elif self.focused_panel in self.LEFT_PANEL_ORDER:
@@ -167,11 +176,23 @@ class KeyboardNavigatorMixin:
             return sandbox
         return None
 
+    def _active_data_map(self):
+        """The Data Manager's data map if it is in front, else None. While it
+        is, Up/Down step through its datasets."""
+        data = getattr(self, 'data_apps', None)
+        if data is not None and self.right_panel_showing("data"):
+            return data
+        return None
+
     def _focus_tracker_widget(self):
         """Give focus to whichever tracker widget matches the active view."""
         sandbox = self._active_sandbox()
         if sandbox is not None:
             sandbox.focus_browser()
+            return
+        data = self._active_data_map()
+        if data is not None:
+            data.focus_map()
             return
         tracker = getattr(self, 'project_tracker', None)
         if tracker is None:
@@ -195,9 +216,6 @@ class KeyboardNavigatorMixin:
                 prev_row = rows[row - 1]
                 self.category_focus_index = prev_row[min(col, len(prev_row) - 1)]
                 self._select_focused_category()
-        elif self.focused_panel == "operations":
-            # 2x1 grid: no up movement (single row)
-            pass
         elif self.focused_panel == "tools":
             # Tools + folder + notes (folder = len(tools), notes = len(tools)+1)
             if self.tools_focus_index > 0:
@@ -206,6 +224,10 @@ class KeyboardNavigatorMixin:
         elif self.focused_panel == "tracker":
             if self._active_sandbox() is not None:
                 return  # the focused Sandbox list/grid moves itself
+            data = self._active_data_map()
+            if data is not None:
+                data.move_selection(-1)
+                return
             tracker = getattr(self, 'project_tracker', None)
             if tracker is not None:
                 if tracker.view_mode.get() == "list":
@@ -226,9 +248,6 @@ class KeyboardNavigatorMixin:
                 next_row = rows[row + 1]
                 self.category_focus_index = next_row[min(col, len(next_row) - 1)]
                 self._select_focused_category()
-        elif self.focused_panel == "operations":
-            # 2x1 grid: no down movement (single row)
-            pass
         elif self.focused_panel == "tools":
             # Tools + folder + notes (folder = len(tools), notes = len(tools)+1)
             max_index = len(self.tool_buttons) + 1  # +2 items (folder, notes), last index = len+1
@@ -237,6 +256,10 @@ class KeyboardNavigatorMixin:
                 self._update_item_focus()
         elif self.focused_panel == "tracker":
             if self._active_sandbox() is not None:
+                return
+            data = self._active_data_map()
+            if data is not None:
+                data.move_selection(1)
                 return
             tracker = getattr(self, 'project_tracker', None)
             if tracker is not None:
@@ -250,18 +273,14 @@ class KeyboardNavigatorMixin:
         if not self._should_handle_keyboard():
             return
         if self.focused_panel == "categories":
-            # Flat order: left moves by 1 (crosses rows, including Sandbox)
+            # Flat order: left moves by 1 (crosses rows, Sandbox and the
+            # operations included)
             if self.category_focus_index > 0:
                 self.category_focus_index -= 1
                 self._select_focused_category()
-        elif self.focused_panel == "operations":
-            # 2x1 grid: left moves by 1
-            if self.operations_focus_index > 0:
-                self.operations_focus_index -= 1
-                self._select_focused_operation()
         elif self.focused_panel == "tracker":
-            if self._active_sandbox() is not None:
-                return
+            if self._active_sandbox() is not None or self._active_data_map() is not None:
+                return  # the data map is a list: only Up/Down move
             tracker = getattr(self, 'project_tracker', None)
             # Left/Right are meaningless in the 1-D list view; only forward
             # to the grid handler when grid view is active.
@@ -273,33 +292,33 @@ class KeyboardNavigatorMixin:
         if not self._should_handle_keyboard():
             return
         if self.focused_panel == "categories":
-            # Flat order: right moves by 1 (crosses rows, including Sandbox)
-            if self.category_focus_index < len(self.CATEGORY_ORDER) - 1:
+            # Flat order: right moves by 1 (crosses rows, Sandbox and the
+            # operations included)
+            if self.category_focus_index < len(self.NAV_ORDER) - 1:
                 self.category_focus_index += 1
                 self._select_focused_category()
-        elif self.focused_panel == "operations":
-            # 2x1 grid: right moves by 1
-            if self.operations_focus_index < len(self.OPERATIONS_ORDER) - 1:
-                self.operations_focus_index += 1
-                self._select_focused_operation()
         elif self.focused_panel == "tracker":
-            if self._active_sandbox() is not None:
+            if self._active_sandbox() is not None or self._active_data_map() is not None:
                 return
             tracker = getattr(self, 'project_tracker', None)
             if tracker is not None and tracker.view_mode.get() != "list":
                 tracker._on_grid_right(None)
 
     def _select_focused_category(self):
-        """Select the currently focused category (auto-select on navigation)."""
-        if 0 <= self.category_focus_index < len(self.CATEGORY_ORDER):
-            category_key = self.CATEGORY_ORDER[self.category_focus_index]
-            self._select_category(category_key)
+        """Select the focused square, category or operation (auto-select on
+        navigation)."""
+        order = self.NAV_ORDER
+        if 0 <= self.category_focus_index < len(order):
+            self._select_category(order[self.category_focus_index])
 
-    def _select_focused_operation(self):
-        """Select the currently focused operation (auto-select on navigation)."""
-        if 0 <= self.operations_focus_index < len(self.OPERATIONS_ORDER):
-            ops_key = self.OPERATIONS_ORDER[self.operations_focus_index]
-            self._select_category(ops_key)
+    def _sync_focus_to_selection(self):
+        """Put the arrow cursor on the selected square (a mouse click, a
+        Shift+letter, the selection restored at startup), so the arrows
+        continue from what is lit rather than from where they last were."""
+        primary = self.selected_categories[-1] if self.selected_categories else None
+        order = self.NAV_ORDER
+        if primary in order:
+            self.category_focus_index = order.index(primary)
 
     def _on_enter_key(self, open_window=False):
         """Handle Enter key to activate focused item.
@@ -310,9 +329,6 @@ class KeyboardNavigatorMixin:
         if not self._should_handle_keyboard():
             return
         if self.focused_panel == "categories":
-            # Already auto-selected, but Enter can confirm
-            pass
-        elif self.focused_panel == "operations":
             # Already auto-selected, but Enter can confirm
             pass
         elif self.focused_panel == "tools":
@@ -330,6 +346,8 @@ class KeyboardNavigatorMixin:
             sandbox = self._active_sandbox()
             if sandbox is not None:
                 sandbox.activate_selected()
+            elif self._active_data_map() is not None:
+                pass  # not the hidden tracker's project
             elif hasattr(self, 'project_tracker'):
                 self.project_tracker._on_enter_key(None)
 
@@ -340,12 +358,9 @@ class KeyboardNavigatorMixin:
         if category_key in PIPELINE_CATEGORIES:
             self._select_category(category_key)
             # Update focus index
-            if category_key in self.CATEGORY_ORDER:
+            if category_key in self.NAV_ORDER:
                 self.focused_panel = "categories"
-                self.category_focus_index = self.CATEGORY_ORDER.index(category_key)
-            elif category_key in self.OPERATIONS_ORDER:
-                self.focused_panel = "operations"
-                self.operations_focus_index = self.OPERATIONS_ORDER.index(category_key)
+                self.category_focus_index = self.NAV_ORDER.index(category_key)
             self._update_panel_focus()
 
     def _quick_open_folder(self):
@@ -568,12 +583,16 @@ class KeyboardNavigatorMixin:
     _INDICATOR_WIDTH = 3
 
     def _left_indicator_hosts(self):
-        """(focus-panel name, host widget, resting colour) for each left-hand
-        panel that carries an overlay bar. The resting colour matches the host's
-        own background so an inactive bar is invisible."""
+        """(focus-panel name, host widget, resting colour, x) for each piece of
+        overlay bar on the left. The resting colour matches the host's own
+        background so an inactive bar is invisible."""
         return [
-            ("categories", getattr(self, "cat_grid", None), COLORS["bg_card"]),
-            ("operations", getattr(self, "ops_grid", None), COLORS["bg_card"]),
+            # Categories and operations: one focus panel, one bar from the
+            # "CATEGORIES" title (fixed header row, bar at the body's x) down
+            # through both grids
+            ("categories", getattr(self, "cat_header_row", None), COLORS["bg_card"],
+             getattr(self, "LEFT_SECTION_PADX", 0)),
+            ("categories", getattr(self, "selection_section", None), COLORS["bg_card"]),
             ("tools", getattr(self, "category_panel_outer", None), COLORS["border"]),
         ]
 
@@ -597,19 +616,20 @@ class KeyboardNavigatorMixin:
         accent = COLORS["accent"]
         bars = self.__dict__.setdefault("_panel_indicators", {})
 
-        for panel, host, resting in self._left_indicator_hosts():
+        for panel, host, resting, *x in self._left_indicator_hosts():
             if host is None:
                 continue
+            key = str(host)
             try:
-                bar = bars.get(panel)
+                bar = bars.get(key)
                 if bar is None or not bar.winfo_exists():
                     bar = tk.Frame(host, width=self._INDICATOR_WIDTH)
-                    bar.place(x=0, y=0, relheight=1.0)
-                    bars[panel] = bar
+                    bar.place(x=x[0] if x else 0, y=0, relheight=1.0)
+                    bars[key] = bar
                 bar.configure(bg=accent if panel == focused else resting)
                 bar.lift()
             except tk.TclError:
-                bars.pop(panel, None)  # host destroyed; rebuilt on next update
+                bars.pop(key, None)  # host destroyed; rebuilt on next update
 
         strip = getattr(self, "right_focus_strip", None)
         if strip is not None:
@@ -643,10 +663,6 @@ class KeyboardNavigatorMixin:
         """Update visual focus indicator for items within panels (darken focused item)."""
         if self.focused_panel == "categories":
             # Categories auto-select, no extra focus needed
-            pass
-
-        elif self.focused_panel == "operations":
-            # Operations auto-select, no extra focus needed
             pass
 
         elif self.focused_panel == "tools":
@@ -694,8 +710,7 @@ class KeyboardNavigatorMixin:
     def _update_keyboard_hint(self):
         """Update status bar with keyboard hints based on focused panel."""
         hints = {
-            "categories": "Arrows: navigate | Shift+Letter: quick select | S: operations | D: tracker",
-            "operations": "Left/Right: navigate | W: categories | S: tools | D: tracker",
+            "categories": "Arrows: navigate | Shift+Letter: quick select | S: tools | D: tracker",
             "tools": "Up/Down: navigate | Enter: run | G: folder | N: notes | W/S: panels",
             "tracker": "Arrows: navigate | Enter: open | T: list/grid | A: left panel | /: search",
         }

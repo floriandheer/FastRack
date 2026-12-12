@@ -107,3 +107,70 @@ def test_panel_builds_and_saves(tk_window, tmp_path):
     saved = json.loads(path.read_text(encoding="utf-8"))
     assert dm.place_at(saved["datasets"][0], "nas")["notes"] == "x"
     panel.destroy()
+
+
+def _panel(tk_window, tmp_path):
+    from ui_data_map_panel import DataMapPanel
+
+    panel = DataMapPanel(tk_window, lambda parent, *a: None, resolve_tool_ref,
+                         map_file=tmp_path / "data_map.json")
+    panel.pack(fill="both", expand=True)
+    panel.update_idletasks()
+    return panel
+
+
+def test_selecting_repaints_rows_without_rebuilding_the_map(tk_window, tmp_path):
+    panel = _panel(tk_window, tmp_path)
+    first, second = (d["key"] for d in panel.data["datasets"][:2])
+    map_widgets = [str(w) for w in panel._content.winfo_children()]
+    rows = {k: str(r["name"]) for k, r in panel._rows.items()}
+
+    panel._select(second)
+    panel.update_idletasks()
+    assert [str(w) for w in panel._content.winfo_children()] == map_widgets
+    assert {k: str(r["name"]) for k, r in panel._rows.items()} == rows
+    assert panel._rows[second]["bar"].winfo_manager() == "pack"
+    assert panel._rows[first]["bar"].winfo_manager() == ""
+    assert panel._rows[second]["name"].cget("bg") != panel._rows[first]["name"].cget("bg")
+    panel.destroy()
+
+
+def test_each_detail_page_is_built_once_and_raised(tk_window, tmp_path):
+    panel = _panel(tk_window, tmp_path)
+    keys = [d["key"] for d in panel.data["datasets"][:3]]
+    for k in keys:
+        panel._select(k)
+    pages = dict(panel._detail_pages)
+    for k in reversed(keys):
+        panel._select(k)
+    assert panel._detail_pages == pages
+    assert panel._shown_page is pages[keys[0]]
+    panel.destroy()
+
+
+def test_up_down_step_through_datasets_and_stop_at_the_ends(tk_window, tmp_path):
+    panel = _panel(tk_window, tmp_path)
+    keys = [d["key"] for d in panel.data["datasets"]]
+    assert len(keys) >= 2
+    panel._select(keys[0])
+    panel.move_selection(-1)
+    assert panel.selected == keys[0]
+    panel.move_selection(1)
+    assert panel.selected == keys[1]
+    for _ in range(len(keys) + 3):
+        panel.move_selection(1)
+    assert panel.selected == keys[-1]
+    panel.destroy()
+
+
+def test_an_edit_rebuilds_with_fresh_pages(tk_window, tmp_path):
+    panel = _panel(tk_window, tmp_path)
+    keys = [d["key"] for d in panel.data["datasets"][:2]]
+    panel._select(keys[1])
+    old_page = panel._detail_pages[keys[1]]
+    panel._save()
+    assert keys[1] in panel._detail_pages and panel._detail_pages[keys[1]] is not old_page
+    assert keys[0] not in panel._detail_pages  # built on first select, not on every save
+    panel._select(keys[0])
+    assert keys[0] in panel._detail_pages
+    panel.destroy()

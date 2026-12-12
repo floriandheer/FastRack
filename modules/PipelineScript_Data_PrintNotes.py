@@ -392,5 +392,63 @@ def main() -> int:
     return 0
 
 
+# ------------------------------------------------------------- command line
+# Headless printing, used by the "FastRack Receipt Printer" Obsidian plugin:
+#   python PipelineScript_Data_PrintNotes.py --print NOTE.md [NOTE2.md ...]
+#   ... --print NOTE.md --stdin     (print the text on stdin, titled after NOTE)
+# Printer, paper width, cut and skip-done come from the same settings as the
+# window; --printer / --show-done / --hide-done override them for one run.
+
+def cli(argv: List[str]) -> int:
+    import argparse
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
+    ap = argparse.ArgumentParser(prog="PipelineScript_Data_PrintNotes",
+                                 description="Print Obsidian notes on the receipt printer.")
+    ap.add_argument("--print", dest="notes", nargs="+", metavar="NOTE", required=True,
+                    help="note(s) to print, one receipt each")
+    ap.add_argument("--stdin", action="store_true",
+                    help="read the note text from stdin (UTF-8) instead of the file")
+    ap.add_argument("--vault", help="vault folder, for the folder line under the title")
+    ap.add_argument("--printer", help="printer name (default: the one FastRack uses)")
+    done = ap.add_mutually_exclusive_group()
+    done.add_argument("--hide-done", dest="hide_done", action="store_true", default=None)
+    done.add_argument("--show-done", dest="hide_done", action="store_false")
+    ap.add_argument("--preview", action="store_true",
+                    help="write the receipt as text to stdout instead of printing")
+    args = ap.parse_args(argv)
+    if args.stdin and len(args.notes) != 1:
+        ap.error("--stdin takes exactly one --print note")
+
+    settings = rp.load_settings()
+    hide_done = settings["hide_done"] if args.hide_done is None else args.hide_done
+    vault = Path(args.vault) if args.vault else rp.default_vault(settings)
+    stdin_text = sys.stdin.buffer.read().decode("utf-8", errors="replace") if args.stdin else None
+
+    receipts = []
+    for note in args.notes:
+        try:
+            receipts.append(rp.note_receipt(Path(note), vault, settings["columns"], hide_done,
+                                            text=stdin_text))
+        except OSError as e:
+            print(f"Could not read {note}: {e}", file=sys.stderr)
+            return 2
+
+    if args.preview:
+        for line in rp.preview(receipts, settings["columns"], settings["cut_between"]):
+            print(line.text)
+        return 0
+    try:
+        printer = rp.print_receipts(receipts, settings, args.printer)
+    except Exception as e:  # PrintError, or a ctypes surprise
+        print(f"Print failed: {e}", file=sys.stderr)
+        return 1
+    print(f"Sent to {printer}: {', '.join(r.title for r in receipts)}")
+    return 0
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli(sys.argv[1:]) if len(sys.argv) > 1 else main())

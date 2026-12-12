@@ -22,7 +22,7 @@ The FastRack keyboard navigation system is designed around these core principles
 
 #### 3. **Context-Sensitive Behavior**
 - Same keys behave appropriately based on current context
-- Arrows in a grid (Categories) = 2D navigation
+- Arrows in a grid (Categories & Operations) = 2D navigation
 - Arrows in a list (Tools) = 1D navigation
 - Arrows in Tracker = Delegated to tracker's own navigation
 
@@ -115,19 +115,18 @@ Each key toggles one filter button on or off; several can be on at once.
 
 | Keys | Action |
 |------|--------|
-| **W** | Move focus up (Tools → Operations → Categories) / From tracker: go to Categories |
-| **S** | Move focus down (Categories → Operations → Tools) / From tracker: go to Tools |
+| **W** | Move focus up (Tools → Categories & Operations) / From tracker: go to Categories & Operations |
+| **S** | Move focus down (Categories & Operations → Tools) / From tracker: go to Tools |
 | **A** | Move focus to last selected left panel (from tracker) |
 | **D** | Move focus to project tracker |
 
-**Note:** When in the Project Tracker: W goes to Categories (top), S goes to Tools (bottom), and A returns to the last selected left panel.
+**Note:** Categories and Operations are one panel: the arrows move through all of their squares, so you never need W/S to get from a category to Business or Data Manager. When in the Project Tracker: W goes to Categories & Operations (top), S goes to Tools (bottom), and A returns to the last selected left panel.
 
 ### In-Panel Navigation (Arrows)
 
 | Panel | Up/Down | Left/Right | Enter |
 |-------|---------|------------|-------|
-| **Categories** | Move by row (±2) | Move by 1 | — (arrows select) |
-| **Operations** | - | Move by 1 | — (arrows select) |
+| **Categories & Operations** | Move by row: Down from Photo/Web reaches Business/Data Manager | Move by 1, across rows | — (arrows select) |
 | **Tools** | Move through list | - | Run tool (as clicking its name); **Shift+Enter** opens its window |
 | **Tracker (grid)** | Move by row | Move by 1 | Open project folder |
 | **Tracker (list)** | Move 1 row | — | Open project folder |
@@ -162,12 +161,12 @@ Each key toggles one filter button on or off; several can be on at once.
 Left Panel (W/S cycle):        Right Panel:
 ┌─────────────────────┐       ┌─────────────────────┐
 │ [1] CATEGORIES      │  ←A─  │                     │
-│     Sandbox + 2x3   │  ─D→  │  [4] PROJECT        │
-├─────────────────────┤       │      TRACKER        │
-│ [2] OPERATIONS      │       │                     │
-│     (2x1 grid)      │       │                     │
+│     Sandbox + 2x3   │  ─D→  │  [3] PROJECT        │
+│     OPERATIONS      │       │      TRACKER        │
+│     (2x1, same      │       │                     │
+│      arrow grid)    │       │                     │
 ├─────────────────────┤       │                     │
-│ [3] TOOLS           │       │                     │
+│ [2] TOOLS           │       │                     │
 │     (vertical list) │       │                     │
 └─────────────────────┘       └─────────────────────┘
 ```
@@ -180,7 +179,7 @@ The project list also syncs itself with the folders on disk shortly after startu
 
 ## Visual Focus Indicators
 
-- **Blue accent bar**: Appears on the left edge of the focused panel (categories grid, operations grid, or tools section)
+- **Blue accent bar**: Appears on the left edge of the focused panel (categories & operations, or tools)
 - **Darkened background**: Focused tool buttons have a slightly darker background
 - **Status bar hints**: Shows available shortcuts when hovering over buttons
 

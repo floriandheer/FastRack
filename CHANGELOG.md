@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Print notes on the receipt printer straight from Obsidian** — new Obsidian plugin in
+  `tools/obsidian-receipt-printer` (copy `main.js` + `manifest.json` to
+  `<vault>/.obsidian/plugins/fastrack-receipt-printer/`). It adds a ribbon button, the commands
+  "Print current note", "Print selection" and "Preview receipt of current note", and "Print on
+  receipt printer" to the note, multi-note and editor right-click menus. It calls Print Notes
+  headlessly (`PipelineScript_Data_PrintNotes.py --print NOTE [--stdin] [--preview]`), so it uses
+  the same printer, paper width, cut and upside-down settings; the editor's text is sent, so
+  unsaved edits print too.
 - **Environment Setup opens the Synology Drive download page** — once the Folders and/or Drives
   steps (or Run All) have finished without errors, `setup_environment.py` opens
   https://www.synology.com/nl-nl/dsm/feature/drive in the browser, on Windows and macOS, so the
@@ -207,6 +215,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `tk.Button` is added again.
 
 ### Changed
+- **Categories and Operations are one keyboard context** — the arrows move through all their
+  squares as one grid (Down from Photo/Web reaches Business/Data Manager, Up goes back, Left/Right
+  run through every square), so W/S is no longer needed to cross between them; W/S now steps
+  between that grid, Tools and the tracker. Both sit in one block with one focus bar; the
+  Operations heading stays as a divider. The arrows also start from what is selected (the
+  selection restored at startup, or the square you clicked) instead of from Sandbox.
+- **The sidebar has one left edge** — "CATEGORIES", "OPERATIONS", every button and the Tools box
+  start on the same line; the « fold handle sits in the gutter left of it (in the folded rail too,
+  so it no longer jumps when folding). Rule for both side panels: text left-aligned on the content
+  edge, fold handles on the outer edge.
+- **"CATEGORIES" is a plain title, and something is always selected** — clicking the title used to
+  clear the selection and show every project, with no visible sign of it; it now does nothing, like
+  "OPERATIONS". Shift+click no longer removes the last selected square, and a first run (or a saved
+  category that no longer exists) starts on Visual, so the sidebar never has nothing selected.
+- **Sandbox's Selected Item panel opens like Selected Project** — with nothing selected, the prompt
+  sits at the same height (the empty name line used to push it down) and the greyed-out
+  "Show in Explorer" button is hidden until something is selected.
+- **Data Map: Up/Down step through the datasets, and selecting no longer flashes** — with the Data
+  page in front, D then Up/Down moves the selection (the arrows and Enter used to go to the project
+  tracker hidden behind it). Selecting used to rebuild the whole map (~0.5 s, a visible flash); it
+  now repaints the two rows and raises the dataset's prebuilt detail page (~10–20 ms).
+- **One width for the right-hand panel on every page** — Selected Project, Selected Item (Sandbox)
+  and Selected Dataset (Data Manager) share one definition (`modules/shared_side_panel.py`); the
+  Data Manager's used to be up to 40 px wider. The folded left sidebar uses the same rail width.
 - **The project list keeps itself up to date** — it syncs with the project folders shortly after
   startup and whenever the FastRack window comes back to the front (at most every 5 seconds), so a
   folder made, renamed or moved in Explorer or on another machine shows up without pressing F5.

@@ -20,6 +20,9 @@ from typing import Dict, List, Optional, Tuple
 
 from shared_appdata import get_appdata_path
 from shared_logging import get_logger
+from shared_side_panel import (
+    SIDE_PANEL_BG, SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_PAD, side_panel_width,
+)
 from ui_theme import COLORS
 from sandbox_tag_store import SandboxTagStore
 import sandbox_versioning as versioning
@@ -45,14 +48,6 @@ _CARD_BG_SELECTED = "#2d333b"
 _ACCENT = "#58a6ff"
 _MUTED = "#8b949e"
 
-# Selected Item side panel: same look and width rules as the project
-# tracker's Selected Project panel (fastrack_project_explorer).
-_DETAILS_BG = "#1c2128"
-_DETAILS_MIN_WIDTH = 280
-_DETAILS_MAX_WIDTH = 400
-_DETAILS_WIDTH_FRACTION = 0.26
-_DETAILS_RAIL_WIDTH = 34
-_DETAILS_PAD = 14
 
 _GRID_BASE_CARD = 120
 _GRID_CARD_PAD = 16
@@ -210,7 +205,7 @@ class SandboxBrowserPanel(tk.Frame):
         # width) and, flush against the right edge, the collapsible Selected
         # Item panel. The panel is packed first so the expanding browser
         # column can't squeeze it.
-        self.details_frame = tk.Frame(self, bg=_DETAILS_BG, width=_DETAILS_MIN_WIDTH,
+        self.details_frame = tk.Frame(self, bg=SIDE_PANEL_BG, width=SIDE_PANEL_MIN_WIDTH,
                                       highlightthickness=0, bd=0)
         self.details_frame.pack_propagate(False)
         self.details_frame.pack(side=tk.RIGHT, fill=tk.Y)
@@ -337,7 +332,7 @@ class SandboxBrowserPanel(tk.Frame):
     # ----- Selected Item side panel (same shape as the tracker's) -----
 
     def _build_details_panel(self):
-        bg = _DETAILS_BG
+        bg = SIDE_PANEL_BG
         if self._initial_details_collapsed is not None:
             self._details_collapsed = bool(self._initial_details_collapsed)
         else:
@@ -371,7 +366,7 @@ class SandboxBrowserPanel(tk.Frame):
         # Expanded
         self.details_content = tk.Frame(self.details_frame, bg=bg)
         header = tk.Frame(self.details_content, bg=bg)
-        header.pack(fill=tk.X, padx=(_DETAILS_PAD, 4), pady=(6, 0))
+        header.pack(fill=tk.X, padx=(SIDE_PANEL_PAD, 4), pady=(6, 0))
         tk.Label(header, text="SELECTED ITEM", bg=bg, fg=_MUTED,
                  font=("Arial", 8, "bold")).pack(side=tk.LEFT)
         collapse_glyph = tk.Label(header, text="\u00bb", bg=bg, fg=_MUTED, font=("Arial", 13), padx=8)
@@ -390,19 +385,15 @@ class SandboxBrowserPanel(tk.Frame):
     def _apply_details_width(self, outer_width=None):
         """Size the panel for the browser's width (or to the collapsed rail)
         and re-wrap its text, using the tracker's width rules."""
-        if self._details_collapsed:
-            width = _DETAILS_RAIL_WIDTH
-        else:
-            if outer_width is None:
-                outer_width = self.winfo_width()
-            width = max(_DETAILS_MIN_WIDTH,
-                        min(_DETAILS_MAX_WIDTH, int(outer_width * _DETAILS_WIDTH_FRACTION)))
+        if outer_width is None:
+            outer_width = self.winfo_width()
+        width = side_panel_width(outer_width, self._details_collapsed)
         if width == self._details_width:
             return
         self._details_width = width
         self.details_frame.configure(width=width)
         if not self._details_collapsed:
-            wrap = width - 2 * _DETAILS_PAD - 8
+            wrap = width - 2 * SIDE_PANEL_PAD - 8
             for label in self._wrap_labels:
                 label.configure(wraplength=wrap)
             self._flow_existing_tags()
@@ -493,7 +484,7 @@ class SandboxBrowserPanel(tk.Frame):
 
     def _build_tag_editor(self, parent):
         editor = tk.Frame(parent, bg=COLORS["bg_card"])
-        editor.pack(fill=tk.BOTH, expand=True, padx=_DETAILS_PAD - 12)
+        editor.pack(fill=tk.BOTH, expand=True, padx=SIDE_PANEL_PAD - 12)
         editor.columnconfigure(0, weight=1)
 
         # Title block: item name with its path underneath (like the
@@ -505,9 +496,11 @@ class SandboxBrowserPanel(tk.Frame):
         )
         name_label.grid(row=0, column=0, sticky="ew", padx=12, pady=(8, 0))
         self._wrap_labels.append(name_label)
+        self._name_label = name_label
 
         sel_header = tk.Frame(editor, bg=COLORS["bg_card"])
         sel_header.grid(row=2, column=0, sticky="ew", padx=12, pady=(8, 0))
+        self._reveal_row = sel_header
         self.reveal_btn = make_button(
             sel_header, text="Show in Explorer", command=self._reveal_selected,
             bg=COLORS["bg_secondary"], fg=COLORS["text_primary"],
@@ -524,6 +517,9 @@ class SandboxBrowserPanel(tk.Frame):
         )
         path_label.grid(row=1, column=0, sticky="ew", padx=12, pady=(2, 0))
         self._wrap_labels.append(path_label)
+        self._path_label = path_label
+        # Nothing selected yet: show just the prompt (see _show_title_block)
+        self._show_title_block(False)
 
         tk.Label(
             editor, text="Tags (comma-separated)", font=font.Font(family="Segoe UI", size=9, weight="bold"),
@@ -557,6 +553,21 @@ class SandboxBrowserPanel(tk.Frame):
         self.existing_tags_frame.grid(row=7, column=0, sticky="ew", padx=12, pady=(0, 12))
 
         self._build_versions_section(editor)
+
+    def _show_title_block(self, selected: bool):
+        """With nothing selected, the panel opens like the tracker's Selected
+        Project panel: just the prompt, at the same height (the empty name
+        line and the disabled Show in Explorer button are hidden, not left
+        blank or greyed out)."""
+        if selected:
+            self._name_label.grid()
+            self._reveal_row.grid()
+            self._path_label.grid_configure(pady=(2, 0))
+        else:
+            self._name_label.grid_remove()
+            self._reveal_row.grid_remove()
+            # Lands on the tracker's prompt: header + 10 px
+            self._path_label.grid_configure(pady=(10, 0))
 
     def _build_versions_section(self, editor):
         editor.rowconfigure(10, weight=1, minsize=96)  # versions list never collapses
@@ -1310,6 +1321,7 @@ class SandboxBrowserPanel(tk.Frame):
             self.tags_entry.config(state=tk.NORMAL)
             self.save_tags_btn.config(state=tk.NORMAL)
             self.reveal_btn.config(state=tk.NORMAL)
+            self._show_title_block(True)
         else:
             self.selected_name_var.set("")
             self.selected_path_var.set("Select a file or folder to see its details.")
@@ -1317,6 +1329,7 @@ class SandboxBrowserPanel(tk.Frame):
             self.tags_entry.config(state=tk.DISABLED)
             self.save_tags_btn.config(state=tk.DISABLED)
             self.reveal_btn.config(state=tk.DISABLED)
+            self._show_title_block(False)
         self._refresh_existing_tags()
         self._refresh_versions()
         self._highlight_grid()
@@ -1608,7 +1621,7 @@ class SandboxBrowserPanel(tk.Frame):
         frame = getattr(self, "existing_tags_frame", None)
         if frame is None or not self._details_width:
             return
-        available = self._details_width - 2 * _DETAILS_PAD - 4
+        available = self._details_width - 2 * SIDE_PANEL_PAD - 4
         row = col = used = 0
         for btn in frame.winfo_children():
             w = btn.winfo_reqwidth() + 4

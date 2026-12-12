@@ -54,6 +54,7 @@ SCRIPTS_DIR = os.path.join(SCRIPT_FILE_DIR, "modules")
 
 sys.path.insert(0, SCRIPTS_DIR)
 from shared_logging import get_logger, setup_logging, LOG_DIR
+from shared_side_panel import SIDE_PANEL_RAIL_WIDTH
 from rack_settings import get_rack_settings, join_native_path
 from shared_open_path import open_path
 from shared_scrollable_frame import ScrollableFrame
@@ -188,11 +189,10 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self.session.add_listener(self._on_session_change)
 
         # Keyboard navigation state
-        self.focused_panel = "categories"  # "categories", "operations", "tools", "tracker"
+        self.focused_panel = "categories"  # "categories" (incl. operations), "tools", "tracker"
         self.last_left_panel = "categories"  # Remember last left panel for A key from tracker
         self.panel_before_creation = "categories"  # Remember panel before project creation
-        self.category_focus_index = 0      # 0-6: Sandbox banner row + 2x3 grid
-        self.operations_focus_index = 0    # 0-1 for BUSINESS, DATA
+        self.category_focus_index = 0      # index into NAV_ORDER: categories, then operations
         self.tools_focus_index = 0         # Index in current tools+actions list
         self.tool_buttons = []             # References to tool buttons for navigation
         self._tools_pages = OrderedDict()  # category-selection tuple -> built tools page (LRU)
@@ -203,15 +203,18 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # Layout constants for keyboard navigation
         self.CATEGORY_ORDER = ["SANDBOX", "VISUAL", "REALTIME", "AUDIO", "PHYSICAL", "PHOTO", "WEB"]
         self.OPERATIONS_ORDER = ["BUSINESS", "DATA"]
+        self.DEFAULT_CATEGORY = "VISUAL"   # selected on a first run
         self.SCOPE_ORDER = ["personal", "client"]
         self.STATUS_ORDER = ["active", "archived", "all"]
 
-        # Panel order for WASD navigation (left panel only)
-        self.LEFT_PANEL_ORDER = ["categories", "operations", "tools"]
+        # Panel order for WASD navigation (left panel only). Categories and
+        # operations are one panel: the arrows move through both.
+        self.LEFT_PANEL_ORDER = ["categories", "tools"]
 
         # Widget references for focus highlighting (set during layout creation)
         self.cat_grid = None
         self.ops_grid = None
+        self.selection_section = None   # categories + operations: one focus panel
         self.action_buttons_frame = None
 
         # Setup custom styles
@@ -506,10 +509,10 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # A row's own reqwidth (above) only covers the row itself. Between
         # left_panel_container's edge and tools_container there's also: the
         # ScrollableFrame's scrollbar (width=16), category_panel_outer's
-        # padx=15*2, category_panel's padx=1*2, and tools_section's
-        # padx=10*2 - none of which the probe row sees. Plus a small margin
-        # for font-metric rounding across platforms.
-        outer_chrome = 16 + 30 + 2 + 20
+        # padx=LEFT_CONTENT_INSET*2, category_panel's padx=1*2, and
+        # tools_section's padx=10*2 - none of which the probe row sees. Plus
+        # a small margin for font-metric rounding across platforms.
+        outer_chrome = 16 + 2 * self.LEFT_CONTENT_INSET + 2 + 20
         width = max(MIN_SIDEBAR_WIDTH, min(440, widest + outer_chrome + 10))
         self.config_manager.config["sidebar_width_cache"] = {"signature": signature, "width": int(width)}
         self.config_manager._save_config()
@@ -533,6 +536,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             name_font.actual(), icon_font.actual(),
             # The row layout lives in code; editing it must invalidate the cache.
             inspect.getsource(self._create_tool_button),
+            self.LEFT_CONTENT_INSET,
         )
         return hashlib.sha1(repr(parts).encode("utf-8")).hexdigest()
 
@@ -558,9 +562,14 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # two side panels' handles sit at the same height.
         glyph_font = ("Arial", 13)
         self.left_rail = tk.Frame(left_panel_container, bg=COLORS["bg_card"])
+        # The handle sits in the same gutter cell as the expanded panel's «
+        # (see below), so it does not move when the sidebar folds.
+        self._left_glyph_pixel = tk.PhotoImage(width=1, height=1)
         expand_glyph = tk.Label(self.left_rail, text="»", bg=COLORS["bg_card"],
-                                fg=COLORS["text_secondary"], font=glyph_font)
-        expand_glyph.pack(fill=tk.X, pady=(6, 0))
+                                fg=COLORS["text_secondary"], font=glyph_font,
+                                image=self._left_glyph_pixel, compound="center",
+                                width=self.LEFT_CONTENT_INSET - 4, padx=0)  # + 2*2 border
+        expand_glyph.pack(anchor="w", pady=(6, 0))
         self._bind_left_panel_toggle(expand_glyph, self.left_rail, expand_glyph)
 
         # Expanded state: a fixed header (like the Selected Project panel's)
@@ -568,18 +577,25 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self.left_content = tk.Frame(left_panel_container, bg=COLORS["bg_card"])
         self.left_content.pack(fill=tk.BOTH, expand=True)
 
-        # Header row: the collapse handle on the LEFT, the side the sidebar
-        # collapses into, in a cell exactly as wide as the rail, so the
-        # handle stays put when toggling. Then "CATEGORIES" (click: show all).
+        # Alignment rule, both side panels: text is left-aligned on the
+        # content edge (the buttons' left edge); controls sit on the outer
+        # edge. So the collapse handle lives in the gutter LEFT of the content
+        # edge (the side the sidebar folds into, mirroring » on the right
+        # panel), and "CATEGORIES" starts exactly where the buttons do, in
+        # line with "OPERATIONS". It is a plain title, like "OPERATIONS".
         cat_header_row = tk.Frame(self.left_content, bg=COLORS["bg_card"])
         cat_header_row.pack(fill=tk.X, pady=(6, 0))
+        # The keyboard-focus bar runs through this row too (see
+        # _left_indicator_hosts), so it covers the title. The gap below the
+        # title is padding inside this row rather than above the body, so
+        # the bar's two pieces meet without a break.
+        self.cat_header_row = cat_header_row
 
-        self._left_glyph_pixel = tk.PhotoImage(width=1, height=1)
         collapse_glyph = tk.Label(cat_header_row, text="«", bg=COLORS["bg_card"],
                                   fg=COLORS["text_secondary"], font=glyph_font,
                                   image=self._left_glyph_pixel, compound="center",
-                                  width=self.LEFT_RAIL_WIDTH, padx=0)
-        collapse_glyph.pack(side=tk.LEFT)
+                                  width=self.LEFT_CONTENT_INSET - 4, padx=0)  # + 2*2 border
+        collapse_glyph.pack(side=tk.LEFT, anchor="n", pady=(0, self.LEFT_HEADER_GAP))
         self._bind_left_panel_toggle(collapse_glyph, collapse_glyph)
 
         cat_header = tk.Label(
@@ -588,12 +604,9 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             font=font.Font(family="Segoe UI", size=9, weight="bold"),
             fg=COLORS["text_secondary"],
             bg=COLORS["bg_card"],
-            cursor="hand2"
+            bd=0, padx=0,   # text starts exactly on the content edge
         )
-        cat_header.pack(side=tk.LEFT)
-        cat_header.bind("<Button-1>", lambda e: self._clear_category_selection())
-        cat_header.bind("<Enter>", lambda e: cat_header.configure(fg=COLORS["accent"]))
-        cat_header.bind("<Leave>", lambda e: cat_header.configure(fg=COLORS["text_secondary"]))
+        cat_header.pack(side=tk.LEFT, anchor="n", pady=(4, 0))
 
         # Keyboard-focus indicator for the right-hand area (project tracker /
         # sandbox browser). A real layout slot between the two columns rather
@@ -632,8 +645,13 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # ═══════════════════════════════════════════════════════════
         # CATEGORIES SECTION (includes scope toggles)
         # ═══════════════════════════════════════════════════════════
-        self.categories_section = tk.Frame(left_panel, bg=COLORS["bg_card"])
-        self.categories_section.pack(fill=tk.X, padx=15, pady=(8, 10))
+        # Categories and Operations sit in one frame: one keyboard context
+        # (the arrows move through both) with one focus bar down its left
+        # edge; the Operations heading is only a divider inside it.
+        self.selection_section = tk.Frame(left_panel, bg=COLORS["bg_card"])
+        self.selection_section.pack(fill=tk.X, padx=self.LEFT_SECTION_PADX, pady=(0, 10))
+        self.categories_section = tk.Frame(self.selection_section, bg=COLORS["bg_card"])
+        self.categories_section.pack(fill=tk.X)
 
         # Scope toggles (Personal / Work) now live in the project tracker's
         # controls row, since they filter projects, not category tools. The
@@ -684,15 +702,11 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self.cat_grid.columnconfigure(0, weight=1)
         self.cat_grid.columnconfigure(1, weight=1)
 
-        # Separator between Categories and Operations
-        separator = tk.Frame(left_panel, bg=COLORS["border"], height=1)
-        separator.pack(fill=tk.X, padx=15, pady=(10, 10))
-
         # ═══════════════════════════════════════════════════════════
         # OPERATIONS SECTION
         # ═══════════════════════════════════════════════════════════
-        self.operations_section = tk.Frame(left_panel, bg=COLORS["bg_card"])
-        self.operations_section.pack(fill=tk.X, padx=15, pady=(0, 10))
+        self.operations_section = tk.Frame(self.selection_section, bg=COLORS["bg_card"])
+        self.operations_section.pack(fill=tk.X, pady=(14, 0))
 
         # Operations header
         ops_header = tk.Label(
@@ -700,9 +714,12 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             text="OPERATIONS",
             font=font.Font(family="Segoe UI", size=9, weight="bold"),
             fg=COLORS["text_secondary"],
-            bg=COLORS["bg_card"]
+            bg=COLORS["bg_card"],
+            bd=0, padx=0,
         )
-        ops_header.pack(anchor="w", pady=(0, 10))
+        # On the content edge (the buttons' left edge), like "CATEGORIES"
+        ops_header.pack(anchor="w", padx=(self.LEFT_CONTENT_INSET - self.LEFT_SECTION_PADX, 0),
+                        pady=(0, 6))
 
         # Operations buttons grid (2 columns)
         self.ops_grid = tk.Frame(self.operations_section, bg=COLORS["bg_card"])
@@ -1007,7 +1024,13 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
 
     # ----- collapsible panels ----------------------------------------
 
-    LEFT_RAIL_WIDTH = 34
+    # Folded sidebar: as wide as a folded right-hand panel
+    LEFT_RAIL_WIDTH = SIDE_PANEL_RAIL_WIDTH
+    # The sidebar's content edge: where the buttons, the Tools box and every
+    # title start. Selection frame padding + the buttons' own grid padx.
+    LEFT_SECTION_PADX = 15
+    LEFT_CONTENT_INSET = LEFT_SECTION_PADX + 4
+    LEFT_HEADER_GAP = 8   # below the "CATEGORIES" row, inside it (focus bar runs through)
 
     def _bind_left_panel_toggle(self, glyph, *widgets):
         """Make `widgets` toggle the sidebar on click; `glyph` lights up on hover."""
@@ -1559,27 +1582,27 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         if saved_list is None:
             legacy = self.config_manager.config.get("last_selected_category")
             saved_list = [legacy] if legacy else []
-        valid = [k for k in saved_list if k in PIPELINE_CATEGORIES]
-        if valid:
-            self.session.set_categories(valid)
-            # The session was seeded with these same values at __init__, so
-            # set_categories no-ops and listeners never fire. Sync the UI
-            # (button styles, tracker filter) explicitly so the saved
-            # selection is visibly restored.
-            self._apply_categories()
-            self._flush_category_apply()
-        else:
-            # Show all by default (no category selected)
-            self._clear_category_selection()
+        # Something is always selected: on a first run (or when the saved
+        # category no longer exists) that is the first category.
+        valid = [k for k in saved_list if k in PIPELINE_CATEGORIES] or [self.DEFAULT_CATEGORY]
+        self.session.set_categories(valid)
+        # The session was seeded with these same values at __init__, so
+        # set_categories may no-op and listeners never fire. Sync the UI
+        # (button styles, tracker filter) explicitly so the saved
+        # selection is visibly restored.
+        self._apply_categories()
+        self._flush_category_apply()
 
         # Restoring the category usually refreshed the tracker already; if it
-        # didn't (Business/Sandbox/none selected), build the list once now.
+        # didn't (Business/Sandbox selected), build the list once now.
         if getattr(self, 'project_tracker', None) is not None:
             self.project_tracker.flush_initial_refresh()
 
-        # Ensure categories panel is focused by default
+        # Ensure categories panel is focused by default, the arrow cursor on
+        # the restored selection
         self.focused_panel = "categories"
         self.category_focus_index = 0
+        self._sync_focus_to_selection()
         self._update_panel_focus()
 
     def _show_hint(self, text):
@@ -1768,6 +1791,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         """Shared-state listener. Sync cached views and re-render."""
         if change == CHANGE_CATEGORIES:
             self.selected_categories = list(self.session.categories)
+            self._sync_focus_to_selection()   # e.g. a click: arrows continue from there
             self._apply_categories()
         elif change == CHANGE_SCOPES:
             self.current_scopes = set(self.session.scopes)
@@ -1854,26 +1878,6 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # keep the keyboard-focus indicator in step with it.
         self._update_panel_indicator()
 
-    def _clear_category_selection(self):
-        """Clear category selection to show all projects.
-
-        Routes state through self.session so the listener updates button
-        styles and the tracker. This method still owns the panel show/hide
-        (a UX-specific behavior distinct from simply having no categories).
-        """
-        self.session.clear_categories()
-        # Apply the (deferred) empty selection first so the panel work
-        # below isn't overridden by it afterwards.
-        self._flush_category_apply()
-
-        # Hide the category panel; re-show the project tracker
-        # unconditionally (clear = "show me all projects", which is a
-        # tracker view, not a Business view).
-        if hasattr(self, 'category_panel_outer'):
-            self.category_panel_outer.pack_forget()
-        self._show_tracker_panel()
-        self._update_panel_indicator()
-
     def _set_scope(self, scope: str):
         """Keyboard/shortcut entry point: select a single scope."""
         self.session.set_scopes({scope})
@@ -1929,7 +1933,9 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             return
 
         # Show the category panel in the left panel (full height)
-        self.category_panel_outer.pack(fill=tk.BOTH, expand=True, padx=15, pady=(15, 15))
+        # Box edges on the content edge, in line with the buttons above
+        self.category_panel_outer.pack(fill=tk.BOTH, expand=True,
+                                       padx=self.LEFT_CONTENT_INSET, pady=(15, 15))
 
         key = tuple(valid_keys)
         if len(key) == 1:
@@ -3393,16 +3399,6 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             text.delete("1.0", f"{lines - self.STATUS_MAX_LINES}.0")
         text.see(tk.END)
         return True
-
-    def select_category_by_name(self, category_name):
-        """Select a category or operation by name (for backwards compatibility)."""
-        # Find the category key by name
-        for key, data in PIPELINE_CATEGORIES.items():
-            if data.get("name", "").lower() == category_name.lower() or key.lower() == category_name.lower():
-                self._select_category(key)
-                return
-        # If not found, clear selection
-        self._clear_category_selection()
 
     def run_script(self, category_key, script_key, subcat_key=None, direct_run=False):
         """Run a script."""

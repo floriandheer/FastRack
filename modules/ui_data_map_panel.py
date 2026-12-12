@@ -20,6 +20,9 @@ from tkinter import font
 from typing import Callable, List, Optional
 
 import shared_data_map as dm
+from shared_side_panel import (
+    SIDE_PANEL_BG, SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_PAD, side_panel_width,
+)
 from shared_scrollable_frame import ScrollableFrame
 from shared_open_path import open_path
 from ui_theme import COLORS
@@ -38,14 +41,6 @@ ROLE_COLORS = {
 _NAME_COL_MIN = 180
 _CELL_MIN = 92
 
-# Selected Dataset side panel: same look and width rules as the tracker's
-# Selected Project and the Sandbox's Selected Item panels.
-_DETAILS_BG = "#1c2128"
-_DETAILS_MIN_WIDTH = 300
-_DETAILS_MAX_WIDTH = 440
-_DETAILS_WIDTH_FRACTION = 0.3
-_DETAILS_RAIL_WIDTH = 34
-_DETAILS_PAD = 14
 
 
 class DataMapPanel(tk.Frame):
@@ -78,6 +73,16 @@ class DataMapPanel(tk.Frame):
         self._on_details_collapsed = on_details_collapsed
         self._hint = hint or (lambda _t: None)
         self._wrap_labels: List[tk.Label] = []
+        # Per dataset row: the widgets a selection change repaints, so
+        # selecting never rebuilds the map (see _select)
+        self._rows = {}
+        # Selected Dataset pages, one per dataset, built once and stacked
+        # with place: switching raises one (no native windows created or
+        # shown, so no flash). See _detail_page.
+        self._detail_pages = {}
+        self._detail_stack = None
+        self._shown_page = None
+        self._building_sync = False
 
         self._f_title = font.Font(family="Segoe UI", size=14, weight="bold")
         self._f_sub = font.Font(family="Segoe UI", size=9)
@@ -91,7 +96,7 @@ class DataMapPanel(tk.Frame):
         self._f_head = font.Font(family="Segoe UI", size=13, weight="bold")
         self._f_emoji = font.Font(family="Segoe UI Emoji", size=14)
 
-        self.details_frame = tk.Frame(self, bg=_DETAILS_BG, width=_DETAILS_MIN_WIDTH)
+        self.details_frame = tk.Frame(self, bg=SIDE_PANEL_BG, width=SIDE_PANEL_MIN_WIDTH)
         self.details_frame.pack(side=tk.RIGHT, fill=tk.Y)
         self.details_frame.pack_propagate(False)
         self._main = tk.Frame(self, bg=COLORS["bg_primary"])
@@ -112,6 +117,7 @@ class DataMapPanel(tk.Frame):
         the panel between key presses."""
         for child in self._content.winfo_children():
             child.destroy()
+        self._rows = {}
         if self.data.get("_load_error"):
             tk.Label(self._content, text=f"⚠ {self.data['_load_error']} — showing defaults; "
                                          "saving will replace the file.",
@@ -121,7 +127,15 @@ class DataMapPanel(tk.Frame):
         yield from self._matrix_steps()
         self._build_legend()
         yield
+        self._reset_detail_pages()
         self._build_detail()
+        # Then every other dataset's page, so the first time each is
+        # selected is as fast as the rest (the preload runs this in slices;
+        # a plain refresh() after an edit skips it, see refresh)
+        if not self._building_sync:
+            for ds in self.data["datasets"]:
+                yield
+                self._detail_page(ds["key"])
 
     # ------------------------------------------------------------ header
 
@@ -160,8 +174,14 @@ class DataMapPanel(tk.Frame):
         self.refresh()
 
     def refresh(self):
-        for _ in self.refresh_steps():
-            pass
+        """Rebuild now. Only the selected dataset's detail page is built; the
+        others are built the first time they are selected."""
+        self._building_sync = True
+        try:
+            for _ in self.refresh_steps():
+                pass
+        finally:
+            self._building_sync = False
 
     def _save(self, message="Data map saved"):
         self.data.pop("_load_error", None)
@@ -241,24 +261,23 @@ class DataMapPanel(tk.Frame):
 
         names = {l["key"]: l["name"] for l in locations}
         for row, ds in enumerate(self.data["datasets"], start=1):
-            selected = ds["key"] == self.selected
-            row_bg = COLORS["bg_hover"] if selected else COLORS["bg_primary"]
+            row_bg = self._row_bg(ds["key"])
             name = tk.Frame(grid, bg=row_bg, cursor="hand2")
             name.grid(row=row, column=0, sticky="nsew", padx=(0, 1), pady=(0, 1))
-            if selected:
-                tk.Frame(name, bg=self._accent, width=3).pack(side=tk.LEFT, fill=tk.Y)
+            bar = tk.Frame(name, bg=self._accent, width=3)  # packed only while selected
             icon = tk.Label(name, text=ds["icon"], font=self._f_emoji, bg=row_bg,
                             fg=COLORS["text_primary"], padx=6)
             icon.pack(side=tk.LEFT)
-            label = tk.Label(name, text=ds["name"], font=self._f_bold if selected else self._f_name,
+            label = tk.Label(name, text=ds["name"], font=self._f_name,
                              bg=row_bg, fg=COLORS["text_primary"], anchor="w")
             label.pack(side=tk.LEFT, fill=tk.X, expand=True, pady=12)
             for w in (name, icon, label):
                 w.bind("<Button-1>", lambda _e, k=ds["key"]: self._select(k))
                 w.bind("<Double-Button-1>", lambda _e, d=ds: self._edit_dataset(d))
+            painted = [name, icon, label]
 
             for col, loc in enumerate(locations, start=1):
-                self._build_cell(grid, row, col, ds, loc, row_bg)
+                painted += self._build_cell(grid, row, col, ds, loc, row_bg)
 
             warnings = dm.warnings_for(ds, names)
             text, fg = ("✓", COLORS["success"]) if not warnings else (f"⚠ {len(warnings)}", COLORS["warning"])
@@ -267,6 +286,10 @@ class DataMapPanel(tk.Frame):
             health.bind("<Button-1>", lambda _e, k=ds["key"]: self._select(k))
             if warnings:
                 self._hover_status(health, " · ".join(warnings))
+            painted.append(health)
+            self._rows[ds["key"]] = {"name": name, "bar": bar, "icon": icon, "label": label,
+                                     "painted": painted}
+            self._paint_row(ds["key"])
             yield
 
     def _build_cell(self, grid, row, col, ds, loc, row_bg):
@@ -305,7 +328,7 @@ class DataMapPanel(tk.Frame):
 
         def leave(_e):
             for w in widgets:
-                w.configure(bg=row_bg)
+                w.configure(bg=self._row_bg(ds["key"]))
             if not place:
                 g.configure(text="·", fg=COLORS["border"])
 
@@ -313,6 +336,25 @@ class DataMapPanel(tk.Frame):
             w.bind("<Enter>", enter)
             w.bind("<Leave>", leave)
             w.bind("<Button-1>", lambda _e: self._edit_place(ds, loc))
+        return widgets
+
+    def _row_bg(self, key):
+        return COLORS["bg_hover"] if key == self.selected else COLORS["bg_primary"]
+
+    def _paint_row(self, key):
+        """Show a row as selected or not: background, accent bar, bold name."""
+        row = self._rows.get(key)
+        if row is None:
+            return
+        bg = self._row_bg(key)
+        for w in row["painted"]:
+            w.configure(bg=bg)
+        if key == self.selected:
+            row["bar"].pack(side=tk.LEFT, fill=tk.Y, before=row["icon"])
+            row["label"].configure(font=self._f_bold)
+        else:
+            row["bar"].pack_forget()
+            row["label"].configure(font=self._f_name)
 
     def _build_legend(self):
         legend = tk.Frame(self._content, bg=COLORS["bg_primary"])
@@ -332,7 +374,7 @@ class DataMapPanel(tk.Frame):
     # ------------------------------------------------- details side panel
 
     def _build_details_panel(self, collapsed):
-        bg = _DETAILS_BG
+        bg = SIDE_PANEL_BG
         self._details_collapsed = collapsed
         self._details_width = None
 
@@ -360,7 +402,7 @@ class DataMapPanel(tk.Frame):
 
         self.details_content = tk.Frame(self.details_frame, bg=bg)
         header = tk.Frame(self.details_content, bg=bg)
-        header.pack(fill=tk.X, padx=(_DETAILS_PAD, 4), pady=(6, 0))
+        header.pack(fill=tk.X, padx=(SIDE_PANEL_PAD, 4), pady=(6, 0))
         tk.Label(header, text="SELECTED DATASET", bg=bg, fg=COLORS["text_secondary"],
                  font=self._f_section).pack(side=tk.LEFT)
         collapse_glyph = tk.Label(header, text="»", bg=bg, fg=COLORS["text_secondary"],
@@ -370,6 +412,7 @@ class DataMapPanel(tk.Frame):
         self._detail_scroll = ScrollableFrame(self.details_content, bg=bg)
         self._detail_scroll.pack(fill=tk.BOTH, expand=True, pady=(4, 8))
         self._detail = self._detail_scroll.scrollable_frame
+        self._detail_scroll.canvas.bind("<Configure>", lambda _e: self._fit_detail_stack(), add="+")
 
         self._apply_details_state()
         self.bind("<Configure>", self._on_resize, add="+")
@@ -379,18 +422,14 @@ class DataMapPanel(tk.Frame):
             self._apply_details_width(event.width)
 
     def _wrap(self):
-        return (self._details_width or _DETAILS_MIN_WIDTH) - 2 * _DETAILS_PAD - 24
+        return (self._details_width or SIDE_PANEL_MIN_WIDTH) - 2 * SIDE_PANEL_PAD - 24
 
     def _apply_details_width(self, outer_width=None):
         """Size the panel for the view's width (or to the collapsed rail),
         using the tracker's width rules, and re-wrap its text."""
-        if self._details_collapsed:
-            width = _DETAILS_RAIL_WIDTH
-        else:
-            if outer_width is None:
-                outer_width = self.winfo_width()
-            width = max(_DETAILS_MIN_WIDTH,
-                        min(_DETAILS_MAX_WIDTH, int(outer_width * _DETAILS_WIDTH_FRACTION)))
+        if outer_width is None:
+            outer_width = self.winfo_width()
+        width = side_panel_width(outer_width, self._details_collapsed)
         if width == self._details_width:
             return
         self._details_width = width
@@ -425,14 +464,61 @@ class DataMapPanel(tk.Frame):
         if self._on_details_collapsed:
             self._on_details_collapsed(self._details_collapsed)
 
-    def _build_detail(self):
+    def _reset_detail_pages(self):
+        """Drop every built page (the data changed)."""
         for child in self._detail.winfo_children():
             child.destroy()
         self._wrap_labels = []
-        bg = _DETAILS_BG
-        ds = dm.find(self.data["datasets"], self.selected) if self.selected else None
-        inner = tk.Frame(self._detail, bg=bg)
-        inner.pack(fill=tk.X, padx=_DETAILS_PAD)
+        self._detail_pages = {}
+        self._shown_page = None
+        # Placed pages don't size their parent: the stack takes the shown
+        # page's height (see _fit_detail_stack)
+        self._detail_stack = tk.Frame(self._detail, bg=SIDE_PANEL_BG, height=1)
+        self._detail_stack.pack(fill=tk.X)
+
+    def _detail_page(self, key):
+        """The Selected Dataset page for one dataset (None = nothing
+        selected), built the first time it is asked for."""
+        page = self._detail_pages.get(key)
+        if page is None:
+            page = tk.Frame(self._detail_stack, bg=SIDE_PANEL_BG)
+            inner = tk.Frame(page, bg=SIDE_PANEL_BG)
+            inner.pack(fill=tk.X, padx=SIDE_PANEL_PAD)
+            self._fill_detail(inner, key)
+            # Full height, so a short page covers a taller one behind it
+            page.place(x=0, y=0, relwidth=1.0, relheight=1.0)
+            page.lower()  # built behind the page on show
+            # The content's size (not the page's) says how tall the stack
+            # must be: it changes on a re-wrap
+            inner.bind("<Configure>", lambda _e, p=page: self._fit_detail_stack(p))
+            self._detail_pages[key] = page
+        return page
+
+    def _fit_detail_stack(self, page=None):
+        """Size the stack for the shown page, but never below the visible
+        area: then switching between pages that fit leaves its height alone
+        (a height change re-lays out every page and the canvas: ~40 ms)."""
+        page = page or self._shown_page
+        if page is None or page is not self._shown_page or self._detail_stack is None:
+            return
+        height = max(1, page.winfo_reqheight(), self._detail_scroll.canvas.winfo_height())
+        if int(self._detail_stack.cget("height")) != height:
+            self._detail_stack.configure(height=height)
+
+    def _build_detail(self):
+        """Show the selected dataset's page: raise it over the others."""
+        if self._detail_stack is None:
+            self._reset_detail_pages()
+        page = self._detail_page(self.selected)
+        page.tkraise()
+        self._shown_page = page
+        self._fit_detail_stack(page)
+        if self._detail_scroll.canvas.yview()[0] > 0:
+            self._detail_scroll.canvas.yview_moveto(0)
+
+    def _fill_detail(self, inner, key):
+        bg = SIDE_PANEL_BG
+        ds = dm.find(self.data["datasets"], key) if key else None
         if ds is None:
             self._wrapped(inner, "Select a dataset in the map.", fg=COLORS["text_secondary"])
             return
@@ -487,7 +573,7 @@ class DataMapPanel(tk.Frame):
                           fg=COLORS["text_secondary"], font=self._f_sub)
 
     def _wrapped(self, parent, text, fg=None, font=None, indent=0):
-        label = tk.Label(parent, text=text, font=font or self._f_body, bg=_DETAILS_BG,
+        label = tk.Label(parent, text=text, font=font or self._f_body, bg=SIDE_PANEL_BG,
                          fg=fg or COLORS["text_primary"], anchor="w", justify="left",
                          wraplength=self._wrap() - indent)
         label.indent = indent
@@ -497,10 +583,10 @@ class DataMapPanel(tk.Frame):
 
     def _section(self, parent, text):
         tk.Label(parent, text=text, font=self._f_section, fg=COLORS["text_secondary"],
-                 bg=_DETAILS_BG, anchor="w").pack(fill=tk.X, pady=(16, 4))
+                 bg=SIDE_PANEL_BG, anchor="w").pack(fill=tk.X, pady=(16, 4))
 
     def _place_row(self, parent, ds, place):
-        bg = _DETAILS_BG
+        bg = SIDE_PANEL_BG
         loc = dm.find(self.data["locations"], place["location"])
         transport = dm.find(self.data["transports"], place["transport"])
         glyph, role_label, _ = dm.ROLES[place["role"]]
@@ -539,8 +625,58 @@ class DataMapPanel(tk.Frame):
     # ------------------------------------------------------------ editing
 
     def _select(self, key):
-        self.selected = key
-        self.refresh()
+        """Select a dataset: repaint the old and new rows and fill the
+        Selected Dataset panel. The map itself is not rebuilt."""
+        if key == self.selected and self._shown_page is not None:
+            return
+        previous, self.selected = self.selected, key
+        if previous is not None:
+            self._paint_row(previous)
+        self._paint_row(key)
+        self._build_detail()
+        self._scroll_into_view(key)
+
+    def _scroll_into_view(self, key):
+        """Scroll the map just enough for the selected row to show."""
+        row = self._rows.get(key)
+        if row is None:
+            return
+        # The map's layout doesn't change on a selection, so its geometry is
+        # already current: no update_idletasks (a full layout pass, slow).
+        canvas = self._scroll.canvas
+        total = self._content.winfo_height()
+        view = canvas.winfo_height()
+        if total <= view or total <= 1:
+            return
+        widget = row["name"]
+        top = widget.winfo_y() + widget.master.winfo_y()   # cell in grid, grid in content
+        bottom = top + widget.winfo_height()
+        shown_top = canvas.canvasy(0)
+        if top < shown_top:
+            canvas.yview_moveto(top / total)
+        elif bottom > shown_top + view:
+            canvas.yview_moveto((bottom - view) / total)
+
+    # --------------------------------------------- hub keyboard navigation
+
+    def focus_map(self):
+        """Take keyboard focus (hub: D into the right-hand panel) and make
+        sure a dataset is selected, so the arrows have a start."""
+        self.focus_set()
+        if self.selected is None and self.data["datasets"]:
+            self._select(self.data["datasets"][0]["key"])
+
+    def move_selection(self, step):
+        """Up/Down: select the previous/next dataset (stops at the ends)."""
+        keys = [ds["key"] for ds in self.data["datasets"]]
+        if not keys:
+            return
+        index = keys.index(self.selected) if self.selected in keys else -1
+        target = max(0, min(len(keys) - 1, index + step))
+        if index == -1:
+            target = 0
+        if keys[target] != self.selected:
+            self._select(keys[target])
 
     def _edit_place(self, ds, loc):
         result = PlaceDialog(self, ds["name"], loc["name"], dm.place_at(ds, loc["key"]),

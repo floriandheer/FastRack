@@ -80,17 +80,14 @@ class SessionState:
     def toggle_category(self, key: str, additive: bool = False) -> None:
         if additive:
             if key in self._categories:
+                if len(self._categories) == 1:
+                    return  # something is always selected
                 self._categories.remove(key)
             else:
                 self._categories.append(key)
         else:
             self._categories = [key]
         self._notify(CHANGE_CATEGORIES)
-
-    def clear_categories(self) -> None:
-        if self._categories:
-            self._categories = []
-            self._notify(CHANGE_CATEGORIES)
 
     def set_scopes(self, scopes: Iterable[str]) -> None:
         new = {s for s in scopes if s in ("personal", "client")}

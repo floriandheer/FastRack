@@ -33,6 +33,9 @@ from shared_project_db import ProjectDatabase
 from shared_wordpress import is_wordpress_project
 from rack_settings import get_rack_settings
 from shared_appdata import get_appdata_path
+from shared_side_panel import (
+    SIDE_PANEL_BG, SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_PAD, side_panel_width,
+)
 from shared_creator_registry import (
     CREATIVE_CATEGORIES,
     get_subtypes_for_category, get_subtype_display_name,
@@ -1527,7 +1530,7 @@ class ProjectTrackerApp:
         # The side panel is created (and packed) before the list column: pack
         # hands out space in packing order, so a fixed-width sibling packed
         # after the expand=True list column would be squeezed to nothing.
-        self.details_frame = tk.Frame(outer, bg=self.DETAILS_BG, width=self.DETAILS_MIN_WIDTH,
+        self.details_frame = tk.Frame(outer, bg=SIDE_PANEL_BG, width=SIDE_PANEL_MIN_WIDTH,
                                       highlightthickness=0, bd=0)
         self.details_frame.pack_propagate(False)
         self.details_frame.pack(**self._details_pack())
@@ -2029,14 +2032,7 @@ class ProjectTrackerApp:
 
     # ----- Selected Project side panel --------------------------------
 
-    DETAILS_BG = "#1c2128"
-    # Panel width follows the tracker's own width (a share of it, clamped),
-    # so it stays readable on a small laptop without eating a wide monitor.
-    DETAILS_MIN_WIDTH = 280
-    DETAILS_MAX_WIDTH = 400
-    DETAILS_WIDTH_FRACTION = 0.26
-    DETAILS_RAIL_WIDTH = 34   # collapsed: just the expand handle
-    _DETAILS_PAD = 14
+    # Size and look: shared_side_panel, the same for every page's panel.
 
     def _details_pack(self):
         """Pack options for the side panel: flush with the tracker's edges
@@ -2053,9 +2049,9 @@ class ProjectTrackerApp:
         don't apply to the selected project are hidden rather than shown
         disabled, and the body scrolls when the window is too short for it.
         """
-        bg = self.DETAILS_BG
+        bg = SIDE_PANEL_BG
         muted = "#8b949e"
-        pad = self._DETAILS_PAD
+        pad = SIDE_PANEL_PAD
 
         self._details_collapsed = bool(self.settings.get("details_collapsed", False))
         self._details_width = None
@@ -2389,13 +2385,9 @@ class ProjectTrackerApp:
     def _apply_details_width(self, outer_width=None):
         """Size the side panel for the tracker's current width (or to the
         collapsed rail) and re-wrap its text to fit."""
-        if self._details_collapsed:
-            width = self.DETAILS_RAIL_WIDTH
-        else:
-            if outer_width is None:
-                outer_width = self.tracker_outer.winfo_width()
-            width = max(self.DETAILS_MIN_WIDTH,
-                        min(self.DETAILS_MAX_WIDTH, int(outer_width * self.DETAILS_WIDTH_FRACTION)))
+        if outer_width is None:
+            outer_width = self.tracker_outer.winfo_width()
+        width = side_panel_width(outer_width, self._details_collapsed)
         if width == self._details_width:
             return
         self._details_width = width
@@ -2403,7 +2395,7 @@ class ProjectTrackerApp:
         if not self._details_collapsed:
             # Room for the side padding and the (sometimes shown) scrollbar,
             # so showing it never re-wraps the text.
-            wrap = width - 2 * self._DETAILS_PAD - 18
+            wrap = width - 2 * SIDE_PANEL_PAD - 18
             for label in self._details_wrap_labels:
                 label.configure(wraplength=wrap)
             for _caption, value_label in self._detail_meta_rows.values():
@@ -3950,7 +3942,7 @@ class ProjectTrackerApp:
     def _clear_details(self):
         """Clear detail panel (nothing selected): just a one-line prompt."""
         self.details_sections.pack_forget()
-        self.details_empty_label.pack(fill=tk.X, padx=self._DETAILS_PAD, pady=(10, self._DETAILS_PAD))
+        self.details_empty_label.pack(fill=tk.X, padx=SIDE_PANEL_PAD, pady=(10, SIDE_PANEL_PAD))
 
         for label in self.detail_labels.values():
             label.config(text="")
