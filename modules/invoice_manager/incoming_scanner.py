@@ -17,27 +17,47 @@ logger = get_logger("invoice_manager.incoming_scanner")
 
 # --- invoice2data optional dependency ----------------------------------------
 
-try:
-    from invoice2data import extract_data as i2d_extract
-    from invoice2data.extract.loader import read_templates as i2d_read_templates
-    INVOICE2DATA_AVAILABLE = True
+# Imported on first use, not with this module: invoice2data pulls in
+# dateparser, which compiles ~800 regexes (~0.6 s), and opening the Business
+# page only needs this module, not a scan.
+import importlib.util
+
+INVOICE2DATA_AVAILABLE = importlib.util.find_spec("invoice2data") is not None
+i2d_extract = None
+i2d_read_templates = None
+i2d_input_module = None
+_i2d_imported = False
+
+
+def _import_i2d() -> bool:
+    """Import invoice2data (once); False when it can't be used."""
+    global i2d_extract, i2d_read_templates, i2d_input_module
+    global INVOICE2DATA_AVAILABLE, _i2d_imported
+    if _i2d_imported:
+        return INVOICE2DATA_AVAILABLE
+    _i2d_imported = True
     try:
-        from invoice2data.input import pdfplumber as i2d_input_module
-    except Exception:
+        from invoice2data import extract_data as i2d_extract
+        from invoice2data.extract.loader import read_templates as i2d_read_templates
+        INVOICE2DATA_AVAILABLE = True
         try:
-            from invoice2data.input import pdfminer as i2d_input_module
+            from invoice2data.input import pdfplumber as i2d_input_module
         except Exception:
-            i2d_input_module = None
-except Exception as e:
-    INVOICE2DATA_AVAILABLE = False
-    i2d_input_module = None
-    logger.debug(f"invoice2data not available: {e}")
+            try:
+                from invoice2data.input import pdfminer as i2d_input_module
+            except Exception:
+                i2d_input_module = None
+    except Exception as e:
+        INVOICE2DATA_AVAILABLE = False
+        i2d_input_module = None
+        logger.debug(f"invoice2data not available: {e}")
+    return INVOICE2DATA_AVAILABLE
 
 
 # --- Template loading ---------------------------------------------------------
 
 def _load_i2d_templates():
-    if not INVOICE2DATA_AVAILABLE:
+    if not _import_i2d():
         return None
     tpl_dir = Path(__file__).resolve().parent.parent.parent / "templates" / "invoice_templates"
     if not tpl_dir.is_dir():

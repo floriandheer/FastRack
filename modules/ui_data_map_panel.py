@@ -61,7 +61,8 @@ class DataMapPanel(tk.Frame):
                  launch_app: Callable = None, app_names: Callable = None,
                  tool_refs: Callable = None, status: Callable = None, accent: str = None,
                  map_file=None, details_collapsed: bool = False,
-                 on_details_collapsed: Callable = None, hint: Callable = None):
+                 on_details_collapsed: Callable = None, hint: Callable = None,
+                 build_now: bool = True):
         super().__init__(parent, bg=COLORS["bg_primary"])
         self._make_tool_row = make_tool_row
         self._resolve_tool = resolve_tool
@@ -101,7 +102,26 @@ class DataMapPanel(tk.Frame):
         self._scroll.pack(fill=tk.BOTH, expand=True, padx=(20, 4), pady=(4, 12))
         self._content = self._scroll.scrollable_frame
         self._build_details_panel(bool(details_collapsed))
-        self.refresh()
+        if build_now:
+            self.refresh()
+        # else: the caller drives refresh_steps() to build it in slices
+
+    def refresh_steps(self):
+        """refresh() in slices: a generator that yields after each part (a
+        transport chip, a matrix row, ...), so a background preload can build
+        the panel between key presses."""
+        for child in self._content.winfo_children():
+            child.destroy()
+        if self.data.get("_load_error"):
+            tk.Label(self._content, text=f"⚠ {self.data['_load_error']} — showing defaults; "
+                                         "saving will replace the file.",
+                     font=self._f_sub, fg=COLORS["warning"], bg=COLORS["bg_primary"], anchor="w",
+                     wraplength=700, justify="left").pack(fill=tk.X, pady=(0, 8))
+        yield from self._transport_strip_steps()
+        yield from self._matrix_steps()
+        self._build_legend()
+        yield
+        self._build_detail()
 
     # ------------------------------------------------------------ header
 
@@ -140,17 +160,8 @@ class DataMapPanel(tk.Frame):
         self.refresh()
 
     def refresh(self):
-        for child in self._content.winfo_children():
-            child.destroy()
-        if self.data.get("_load_error"):
-            tk.Label(self._content, text=f"⚠ {self.data['_load_error']} — showing defaults; "
-                                         "saving will replace the file.",
-                     font=self._f_sub, fg=COLORS["warning"], bg=COLORS["bg_primary"], anchor="w",
-                     wraplength=700, justify="left").pack(fill=tk.X, pady=(0, 8))
-        self._build_transport_strip()
-        self._build_matrix()
-        self._build_legend()
-        self._build_detail()
+        for _ in self.refresh_steps():
+            pass
 
     def _save(self, message="Data map saved"):
         self.data.pop("_load_error", None)
@@ -164,7 +175,7 @@ class DataMapPanel(tk.Frame):
 
     # --------------------------------------------------------- transports
 
-    def _build_transport_strip(self):
+    def _transport_strip_steps(self):
         strip = tk.Frame(self._content, bg=COLORS["bg_primary"])
         strip.pack(fill=tk.X, pady=(0, 10))
         tk.Label(strip, text="MOVED BY", font=self._f_small, fg=COLORS["text_secondary"],
@@ -179,13 +190,14 @@ class DataMapPanel(tk.Frame):
             chip.pack(side=tk.LEFT, padx=(0, 6))
             if t.get("notes"):
                 self._hover_status(chip, f"{t['name']}: {t['notes']}")
+            yield
 
     def _hover_status(self, widget, text):
         widget.bind("<Enter>", lambda _e: self._status(text.replace("\n", "  ·  ")), add="+")
 
     # ------------------------------------------------------------- matrix
 
-    def _build_matrix(self):
+    def _matrix_steps(self):
         locations = self.data["locations"]
         grid = tk.Frame(self._content, bg=COLORS["border"])
         grid.pack(fill=tk.X)
@@ -225,6 +237,7 @@ class DataMapPanel(tk.Frame):
                      fg=COLORS["text_secondary"], bg=COLORS["bg_primary"], pady=20).grid(
                 row=1, column=0, columnspan=health_col + 1, sticky="nsew")
             return
+        yield
 
         names = {l["key"]: l["name"] for l in locations}
         for row, ds in enumerate(self.data["datasets"], start=1):
@@ -254,6 +267,7 @@ class DataMapPanel(tk.Frame):
             health.bind("<Button-1>", lambda _e, k=ds["key"]: self._select(k))
             if warnings:
                 self._hover_status(health, " · ".join(warnings))
+            yield
 
     def _build_cell(self, grid, row, col, ds, loc, row_bg):
         place = dm.place_at(ds, loc["key"])

@@ -54,7 +54,8 @@ class InvoiceManager:
     """
 
     def __init__(self, parent, *, embedded: bool = False,
-                 on_detach: Optional[Callable[[], None]] = None):
+                 on_detach: Optional[Callable[[], None]] = None,
+                 start_workers: bool = True):
         """
         Args:
             parent: Tk root (standalone) or a Frame (embedded).
@@ -128,10 +129,21 @@ class InvoiceManager:
         # When the legacy scan finishes it usually expands the set of
         # years the user can pick from — refresh the top-bar dropdown.
         self.state.on_legacy_scan(self.topbar.refresh_years)
-        self.state.start_wc_monitor(self.root)
-        self.state.start_legacy_scan(self.root)
+        # start_workers=False builds the UI only (the hub preloads it behind
+        # another panel); the host calls start_workers() when it is shown.
+        self._workers_started = False
+        if start_workers:
+            self.start_workers()
 
         self.navigate("dashboard")
+
+    def start_workers(self) -> None:
+        """Start the WooCommerce monitor and the legacy invoice scan (once)."""
+        if self._workers_started:
+            return
+        self._workers_started = True
+        self.state.start_wc_monitor(self.root)
+        self.state.start_legacy_scan(self.root)
 
     # ----- section setup ----------------------------------------------
 

@@ -216,6 +216,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   raised instead of rebuilt; each category's Tools list is kept (up to 12) and built ahead of time
   while the app is idle; the Tools box has a fixed height, so switching only swaps its rows; status
   lines from tools are written in batches.
+- **First visits are fast with the keyboard too** — the Tools lists and the Data panel are built
+  right after startup in small slices (one tool row or data-map row at a time), so this also happens
+  while you are already navigating with WASD and the arrows; before, it waited for a pause in input
+  that keyboard navigation never left. Data and Business come first. Business is built once input
+  pauses for half a second; its WooCommerce monitor and invoice scan still only start when Business
+  is first shown. Opening Business no longer imports invoice2data (~0.6 s): that now happens on the
+  first scan of incoming invoices.
 - Renamed the project from FastRak to **FastRack** throughout code, docs,
   and file names — `fastrak_hub.py` → `fastrack_hub.py`,
   `fastrak_project_explorer.py` → `fastrack_project_explorer.py`,

@@ -196,6 +196,8 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self.tools_focus_index = 0         # Index in current tools+actions list
         self.tool_buttons = []             # References to tool buttons for navigation
         self._tools_pages = OrderedDict()  # category-selection tuple -> built tools page (LRU)
+        self._preload_job = None       # sliced background build in progress
+        self._preload_failed = set()
         self._tools_page = None            # tools page currently packed
 
         # Layout constants for keyboard navigation
@@ -852,15 +854,17 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         if self.config_manager.config.get("left_panel_collapsed"):
             self._set_left_panel_collapsed(True, save=False)
 
-        # While the user is idle, build what a first visit would otherwise
-        # have to build on the spot: every category's Tools list, then the
-        # Sandbox and Data panels (behind the visible panel). The Invoice
-        # Manager stays lazy: building it starts the WooCommerce monitor and
-        # a scan of the invoice folders.
+        # Right after startup, build what a first visit would otherwise have
+        # to build on the spot: every category's Tools list, the Data and
+        # Sandbox panels (behind the visible panel). It runs in small slices
+        # (one tool row, one data-map row) with input handled in between, so
+        # it can run while someone is already navigating with the keyboard.
+        # The Invoice Manager comes last, once input pauses; its WooCommerce
+        # monitor and invoice scan wait until Business is first shown.
         self._last_input = time.monotonic()
         for seq in ("<KeyPress>", "<ButtonPress>"):
             self.root.bind_all(seq, self._note_user_input, add="+")
-        self.root.after(self.PRELOAD_IDLE_MS, self._preload_step)
+        self.root.after(self.PRELOAD_START_MS, self._preload_step)
 
         # Keep the project list in step with the folders on disk: sync once
         # after startup and whenever the window comes back to the front (a
@@ -890,54 +894,116 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self._last_project_sync = now
         tracker.sync_projects()
 
-    # Preloading waits until there has been no key or mouse press for this
-    # long, so it never runs between the presses of someone navigating.
-    PRELOAD_IDLE_MS = 1500
-    PRELOAD_GAP_MS = 60       # between steps, so input gets handled in between
+    PRELOAD_START_MS = 300
+    PRELOAD_GAP_MS = 5        # between slices, so input gets handled in between
+
+    def _preload_jobs(self):
+        """(label, done?, start) for everything worth building ahead, in
+        order. start() returns a generator: one slice per step, its return
+        value handed to the job's finish()."""
+        # The operations first: Data and Business are the costliest first
+        # visits, and S + an arrow reaches them within a second of startup.
+        jobs = [(("data",), lambda: self.data_apps is not None, self._data_apps_builder)]
+        for key in list(self.OPERATIONS_ORDER) + list(self.CATEGORY_ORDER):
+            if key in PIPELINE_CATEGORIES:
+                jobs.append((("tools", key),
+                             lambda k=key: ((k,) in self._tools_pages
+                                            or len(self._tools_pages) >= self.TOOLS_PAGE_CACHE_SIZE),
+                             lambda k=key: self._tools_page_builder([k])))
+        jobs.append((("sandbox",), lambda: self.sandbox_browser is not None,
+                     lambda: self._single_step(lambda: self._ensure_sandbox_browser(quiet=True))))
+        # Business last: its UI can't be built in slices (~0.3 s), so it
+        # waits for a quiet moment (see QUIET_JOBS). Its WooCommerce monitor
+        # and invoice scan only start when Business is first shown.
+        jobs.append((("business",),
+                     lambda: (self.invoice_manager is not None or self._invoice_manager_failed
+                              or self._detached_invoice_window is not None),
+                     self._invoice_manager_builder))
+        return jobs
+
+    # Jobs that run as one long step: only after this long without input.
+    QUIET_JOBS = {("business",)}
+    QUIET_MS = 500
 
     def _note_user_input(self, _event=None):
         self._last_input = time.monotonic()
 
-    def _preload_steps(self):
-        """(label, done?, build) for everything worth building ahead."""
-        steps = []
-        for key in list(self.CATEGORY_ORDER) + list(self.OPERATIONS_ORDER):
-            if key in PIPELINE_CATEGORIES:
-                steps.append((f"{key} tools",
-                              lambda k=key: ((k,) in self._tools_pages
-                                             or len(self._tools_pages) >= self.TOOLS_PAGE_CACHE_SIZE),
-                              lambda k=key: self._prebuild_tools_page(k)))
-        steps.append(("sandbox panel", lambda: self.sandbox_browser is not None,
-                      lambda: self._ensure_sandbox_browser(quiet=True)))
-        steps.append(("data panel", lambda: self.data_apps is not None, self._ensure_data_apps))
-        return steps
+    def _invoice_manager_builder(self):
+        _invoice_manager_class()   # the import: one step
+        yield
+        self._ensure_invoice_manager(start_workers=False)
+
+    @staticmethod
+    def _single_step(fn):
+        fn()
+        return
+        yield  # makes this a generator
+
+    @staticmethod
+    def _run_to_end(gen):
+        """Run a builder generator to the end; return its return value."""
+        while True:
+            try:
+                next(gen)
+            except StopIteration as stop:
+                return stop.value
 
     def _preload_step(self):
-        """Build the next not-yet-built item if the user is idle, then
-        schedule the next step. Each step is one panel or one Tools list."""
-        idle_ms = (time.monotonic() - self._last_input) * 1000
-        if idle_ms < self.PRELOAD_IDLE_MS:
-            self.root.after(int(self.PRELOAD_IDLE_MS - idle_ms) + 20, self._preload_step)
-            return
-        for label, done, build in self._preload_steps():
-            if done():
-                continue
+        """Run one slice of the current preload job, then schedule the next."""
+        job = self._preload_job
+        if job is None:
+            for label, done, start in self._preload_jobs():
+                if label in self._preload_failed or done():
+                    continue
+                job = self._preload_job = {"label": label, "gen": start()}
+                break
+            else:
+                return  # everything is built
+        if job["label"] in self.QUIET_JOBS:
+            idle_ms = (time.monotonic() - self._last_input) * 1000
+            if idle_ms < self.QUIET_MS:
+                self.root.after(int(self.QUIET_MS - idle_ms) + 20, self._preload_step)
+                return
+        try:
+            next(job["gen"])
+            # Map the slice's widgets now, so the cost stays in this slice
+            self.root.update_idletasks()
+        except StopIteration as stop:
+            self._preload_job = None
+            self._finish_preload(job["label"], stop.value)
+        except Exception:
+            logger.exception("Preloading %s failed", job["label"])
+            self._preload_failed.add(job["label"])
+            self._preload_job = None
+        self.root.after(self.PRELOAD_GAP_MS, self._preload_step)
+
+    def _finish_preload(self, label, result):
+        if label[0] == "tools":
+            key = (label[1],)
+            if key in self._tools_pages or len(self._tools_pages) >= self.TOOLS_PAGE_CACHE_SIZE:
+                result["frame"].destroy()  # visited meanwhile, or no room
+                return
+            self._tools_pages[key] = result
+            # Least recently used: real visits stay ahead of it.
+            self._tools_pages.move_to_end(key, last=False)
+
+    def _finish_pending_preload(self, label):
+        """If the preload is part-way through `label`, finish it right now
+        (someone is about to show it)."""
+        job = self._preload_job
+        if job is not None and job["label"] == label:
+            self._preload_job = None
             try:
-                build()
+                self._finish_preload(label, self._run_to_end(job["gen"]))
             except Exception:
                 logger.exception("Preloading %s failed", label)
-                return
-            # Built behind what is on screen: nothing visible changes.
-            self.root.after(self.PRELOAD_GAP_MS, self._preload_step)
-            return
+                self._preload_failed.add(label)
 
-    def _prebuild_tools_page(self, key):
-        """Build (not show) the Tools list for a single category. Only
-        called while the cache has room (see _preload_steps), so it never
-        pushes out a page the user has actually visited."""
-        self._tools_pages[(key,)] = self._build_tools_page([key])
-        # Least recently used: real visits stay ahead of it.
-        self._tools_pages.move_to_end((key,), last=False)
+    def _cancel_pending_tools_preload(self):
+        job = self._preload_job
+        if job is not None and job["label"][0] == "tools":
+            self._preload_job = None
+            job["gen"].close()
 
     # ----- collapsible panels ----------------------------------------
 
@@ -1192,7 +1258,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
 
     # ----- right-panel swap helpers ---------------------------------
 
-    def _ensure_invoice_manager(self):
+    def _ensure_invoice_manager(self, start_workers=True):
         """Lazy-create the embedded InvoiceManager on first Business select.
 
         If creation fails (typically a missing/invalid global_invoice
@@ -1200,17 +1266,22 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         propagating — otherwise startup would crash because session
         restore opens the Business tab automatically.
         """
-        if self.invoice_manager is not None or self._invoice_manager_failed:
-            return
-        try:
-            self.invoice_manager = _invoice_manager_class()(
-                self.invoice_manager_panel, embedded=True,
-                on_detach=self._detach_invoice_manager,
-            )
-        except Exception as exc:
-            logger.exception("Failed to start embedded Invoice Manager")
-            self._invoice_manager_failed = True
-            self._show_invoice_manager_error(exc)
+        if self.invoice_manager is None and not self._invoice_manager_failed:
+            try:
+                self.invoice_manager = _invoice_manager_class()(
+                    self.invoice_manager_panel, embedded=True,
+                    on_detach=self._detach_invoice_manager,
+                    start_workers=False,
+                )
+            except Exception as exc:
+                logger.exception("Failed to start embedded Invoice Manager")
+                self._invoice_manager_failed = True
+                self._show_invoice_manager_error(exc)
+                return
+        # A preloaded instance has no WooCommerce monitor / invoice scan yet:
+        # those start the first time Business is actually shown.
+        if start_workers and self.invoice_manager is not None:
+            self.invoice_manager.start_workers()
 
     def _show_invoice_manager_error(self, exc: Exception):
         """Render a placeholder inside the invoice panel when startup fails."""
@@ -1260,10 +1331,17 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self.sandbox_browser.status_callback = self.update_status
 
     def _ensure_data_apps(self):
-        """Lazy-create the Data Manager's data map."""
+        """Lazy-create the Data Manager's data map (or finish the preload
+        that is building it)."""
         if self.data_apps is not None:
             return
+        self._finish_pending_preload(("data",))
+        if self.data_apps is None:
+            self._run_to_end(self._data_apps_builder())
 
+    def _data_apps_builder(self):
+        """Build the data map in slices (a generator); self.data_apps is
+        only set once it is complete."""
         def app_names():
             try:
                 return sorted(a.name for a in load_workstation_apps())
@@ -1271,7 +1349,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
                 logger.exception("Could not read the workstation apps catalog")
                 return []
 
-        self.data_apps = DataMapPanel(
+        panel = DataMapPanel(
             self.data_apps_panel, self._make_data_app_tool_row, resolve_tool_ref,
             launch_app=self._launch_data_app, app_names=app_names,
             tool_refs=all_tool_refs, status=self.update_status,
@@ -1281,8 +1359,16 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             details_collapsed=self._shared_details_collapsed(),
             on_details_collapsed=self._set_shared_details_collapsed,
             hint=self._show_hint,
+            build_now=False,
         )
-        self.data_apps.pack(fill=tk.BOTH, expand=True)
+        panel.pack(fill=tk.BOTH, expand=True)
+        try:
+            yield
+            yield from panel.refresh_steps()
+        except BaseException:
+            panel.destroy()  # closed part-way: start again next time
+            raise
+        self.data_apps = panel
 
     def _launch_data_app(self, name):
         """Start a catalog app from the data map. Locating the exe can hit
@@ -1846,6 +1932,8 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self.category_panel_outer.pack(fill=tk.BOTH, expand=True, padx=15, pady=(15, 15))
 
         key = tuple(valid_keys)
+        if len(key) == 1:
+            self._finish_pending_preload(("tools", key[0]))
         page = self._tools_pages.pop(key, None)
         if page is None:
             page = self._build_tools_page(valid_keys)
@@ -1891,6 +1979,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
     def _clear_tools_pages(self):
         """Drop every cached tools page (tool definitions or settings changed);
         the current selection is rebuilt from scratch."""
+        self._cancel_pending_tools_preload()
         for page in self._tools_pages.values():
             page["frame"].destroy()
         self._tools_pages.clear()
@@ -1902,16 +1991,36 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
     def _build_tools_page(self, valid_keys):
         """Build the tool rows for one category selection into a new frame.
         Returns {"frame": frame, "tools": [tool_button dicts]}."""
+        return self._run_to_end(self._tools_page_builder(valid_keys))
+
+    def _tools_page_builder(self, valid_keys):
+        """_build_tools_page in slices: a generator that yields after each
+        tool row and returns the page. If it is closed part-way, the
+        half-built frame is destroyed."""
         frame = tk.Frame(self.tools_container, bg=COLORS["bg_secondary"])
-        saved_tools, self.tool_buttons = self.tool_buttons, []
+        page = {"frame": frame, "tools": []}
+        steps = self._fill_tools_page_steps(frame, valid_keys)
+        finished = False
         try:
-            self._fill_tools_page(frame, valid_keys)
-            tools = self.tool_buttons
+            while True:
+                saved_tools, self.tool_buttons = self.tool_buttons, page["tools"]
+                try:
+                    more = next(steps, StopIteration) is not StopIteration
+                finally:
+                    self.tool_buttons = saved_tools
+                if not more:
+                    finished = True
+                    return page
+                yield
         finally:
-            self.tool_buttons = saved_tools
-        return {"frame": frame, "tools": tools}
+            if not finished:
+                frame.destroy()
 
     def _fill_tools_page(self, parent, valid_keys):
+        for _ in self._fill_tools_page_steps(parent, valid_keys):
+            pass
+
+    def _fill_tools_page_steps(self, parent, valid_keys):
         # Collect tools from every selected category. Each tool is tagged with
         # its source category so it keeps the right color accent. Project-
         # context scripts are surfaced in the project detail Actions section
@@ -1987,6 +2096,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
                 subcat_key,
                 script_data
             )
+            yield
 
     def _get_traktor_mode(self, module_name):
         """Which mode (export/import) direct-run will replay for a Traktor
