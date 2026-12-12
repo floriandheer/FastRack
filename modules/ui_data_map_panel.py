@@ -515,6 +515,14 @@ class DataMapPanel(tk.Frame):
         self._fit_detail_stack(page)
         if self._detail_scroll.canvas.yview()[0] > 0:
             self._detail_scroll.canvas.yview_moveto(0)
+        callback = getattr(self, "on_details_changed", None)
+        if callback is not None:
+            self.after_idle(callback)
+
+    def details_nav_area(self):
+        """(frame holding the Selected Dataset panel's clickables, its scroll
+        canvas, the scrolled frame) for the hub's keyboard navigation (D)."""
+        return self._shown_page, self._detail_scroll.canvas, self._detail
 
     def _fill_detail(self, inner, key):
         bg = SIDE_PANEL_BG

@@ -52,8 +52,8 @@ Layer 1: Global Filters (always work)
 └── Shift+Letter = Category quick select
 
 Layer 2: Panel Navigation (WASD)
-├── W/S = Move up/down through panels
-└── A/D = Switch left panel ↔ project tracker
+├── W/S = Move up/down through panels (in the side panel: through its items)
+└── A/D = Switch left panel ↔ project tracker ↔ side panel on the right
 
 Layer 3: Item Navigation (Arrows + Enter)
 ├── Arrows = Navigate within current panel
@@ -68,7 +68,7 @@ Layer 4: Quick Actions (context-sensitive)
 ├── Ctrl+D = Open project deck (requires selected project)
 ├── Q / E = Collapse/expand left sidebar / Selected Project panel
 ├── ` = Cycle scope
-└── Esc = Close creation panel
+└── Esc = Close creation panel / leave the side panel
 ```
 
 ---
@@ -117,10 +117,12 @@ Each key toggles one filter button on or off; several can be on at once.
 |------|--------|
 | **W** | Move focus up (Tools → Categories & Operations) / From tracker: go to Categories & Operations |
 | **S** | Move focus down (Categories & Operations → Tools) / From tracker: go to Tools |
-| **A** | Move focus to last selected left panel (from tracker) |
-| **D** | Move focus to project tracker |
+| **A** | Move focus one panel left: side panel → tracker → last selected left panel |
+| **D** | Move focus one panel right: left panel → tracker → side panel (Selected Project / Selected Dataset) |
 
 **Note:** Categories and Operations are one panel: the arrows move through all of their squares, so you never need W/S to get from a category to Business or Data Manager. When in the Project Tracker: W goes to Categories & Operations (top), S goes to Tools (bottom), and A returns to the last selected left panel.
+
+**Side panel:** D from the tracker (or the Data Manager's map) moves into the side panel on the right, unfolding it if it was folded. It needs a selected project (or dataset); without one, D stays on the list. There W/S and Up/Down move through its buttons and links, Left/Right move between the ones sharing a row (Open Folder | Deck, Project Details | Print), Enter clicks, Shift+Enter right-clicks (copy a path, edit the website URL), and A or Esc go back to the list. The Sandbox browser's Selected Item panel isn't reachable this way.
 
 ### In-Panel Navigation (Arrows)
 
@@ -130,6 +132,7 @@ Each key toggles one filter button on or off; several can be on at once.
 | **Tools** | Move through list | - | Run tool (as clicking its name); **Shift+Enter** opens its window |
 | **Tracker (grid)** | Move by row | Move by 1 | Open project folder |
 | **Tracker (list)** | Move 1 row | — | Open project folder |
+| **Side panel** | Move through its items (W/S too) | Between items on one row | Click (**Shift+Enter**: right-click) |
 
 ### Category Quick Select (Shift+Letter)
 
@@ -160,15 +163,15 @@ Each key toggles one filter button on or off; several can be on at once.
 ```
 Left Panel (W/S cycle):        Right Panel:
 ┌─────────────────────┐       ┌─────────────────────┐
-│ [1] CATEGORIES      │  ←A─  │                     │
-│     Sandbox + 2x3   │  ─D→  │  [3] PROJECT        │
-│     OPERATIONS      │       │      TRACKER        │
-│     (2x1, same      │       │                     │
-│      arrow grid)    │       │                     │
-├─────────────────────┤       │                     │
-│ [2] TOOLS           │       │                     │
-│     (vertical list) │       │                     │
-└─────────────────────┘       └─────────────────────┘
+│ [1] CATEGORIES      │  ←A─  │                     │  ←A─  ┌──────────────┐
+│     Sandbox + 2x3   │  ─D→  │  [3] PROJECT        │  ─D→  │ [4] SELECTED │
+│     OPERATIONS      │       │      TRACKER        │       │     PROJECT  │
+│     (2x1, same      │       │                     │       │  (W/S, arrows│
+│      arrow grid)    │       │                     │       │   + Enter)   │
+├─────────────────────┤       │                     │       │              │
+│ [2] TOOLS           │       │                     │       │              │
+│     (vertical list) │       │                     │       │              │
+└─────────────────────┘       └─────────────────────┘       └──────────────┘
 ```
 
 Note: Scope (1/2/3) and Status (4/5/6) filters are **not** in WASD navigation - they're direct access via number keys.
@@ -179,7 +182,8 @@ The project list also syncs itself with the folders on disk shortly after startu
 
 ## Visual Focus Indicators
 
-- **Blue accent bar**: Appears on the left edge of the focused panel (categories & operations, or tools)
+- **Blue accent bar**: Appears on the left edge of the focused panel (categories & operations, tools, the tracker, or the side panel)
+- **Underline**: The focused item in the side panel gets its hover look plus a blue underline
 - **Darkened background**: Focused tool buttons have a slightly darker background
 - **Status bar hints**: Shows available shortcuts when hovering over buttons
 

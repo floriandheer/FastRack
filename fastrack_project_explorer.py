@@ -2176,6 +2176,7 @@ class ProjectTrackerApp:
 
         def _deck_btn_set_state(state):
             self._deck_btn_state = state
+            self.deck_btn._state = state  # read by the hub's keyboard nav
             bg_now = deck_btn_bg if state == tk.NORMAL else deck_btn_bg_disabled
             self.deck_btn.configure(bg=bg_now)
             self.deck_btn_label.configure(bg=bg_now)
@@ -2338,6 +2339,19 @@ class ProjectTrackerApp:
         self.tracker_outer.bind("<Configure>", self._on_tracker_outer_resize, add="+")
 
     _DETAILS_ROW_PACK = dict(fill=tk.X, pady=(0, 6))
+
+    def details_nav_area(self):
+        """(frame holding the side panel's clickables, its scroll canvas,
+        the scrolled frame) for the hub's keyboard navigation (D)."""
+        scroll = self.details_scroll
+        return scroll.scrollable_frame, scroll.canvas, scroll.scrollable_frame
+
+    def _notify_details_changed(self):
+        """Tell the hub the side panel's contents changed (it re-lights its
+        keyboard focus there)."""
+        callback = getattr(self, "on_details_changed", None)
+        if callback is not None:
+            self.root.after_idle(callback)
 
     @staticmethod
     def _details_button(parent, icon, text, command, bg, hover_bg=None, state=tk.NORMAL):
@@ -3968,6 +3982,7 @@ class ProjectTrackerApp:
 
         # Hide and clear the project-context Actions section.
         self._populate_actions_section(None)
+        self._notify_details_changed()
 
     def _display_project_details(self, project: Dict):
         """Display project details in the side panel."""
@@ -4102,6 +4117,7 @@ class ProjectTrackerApp:
         # The note-log button is enabled whenever a project is selected; the
         # target category file is derived from the project's archive_category.
         self.log_note_btn.config(state=tk.NORMAL)
+        self._notify_details_changed()
 
     def _resolve_project_folder(self, project: Dict) -> str:
         """Return the on-disk folder for a project, preferring the work-drive

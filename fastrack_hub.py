@@ -189,7 +189,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self.session.add_listener(self._on_session_change)
 
         # Keyboard navigation state
-        self.focused_panel = "categories"  # "categories" (incl. operations), "tools", "tracker"
+        self.focused_panel = "categories"  # "categories" (incl. operations), "tools", "tracker", "details" (the right-hand side panel)
         self.last_left_panel = "categories"  # Remember last left panel for A key from tracker
         self.panel_before_creation = "categories"  # Remember panel before project creation
         self.category_focus_index = 0      # index into NAV_ORDER: categories, then operations
@@ -837,6 +837,9 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             session=self.session,
             defer_initial_refresh=True,  # flushed after _restore_session_state
         )
+        # D can step into its Selected Project panel; keep that focus lit
+        # when the panel's contents change.
+        self.project_tracker.on_details_changed = self._refresh_details_focus
 
         # Invoice Manager panel — created here but built lazily on
         # first Business selection so launch stays fast for users who
@@ -1261,6 +1264,9 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             run_without_flicker(self.root, self.sandbox_browser.toggle_details_panel)
         elif self.data_apps is not None and self._right_panel == "data":
             run_without_flicker(self.root, self.data_apps.toggle_details_panel)
+        # Folding the side panel while it has keyboard focus hands focus
+        # back to the list.
+        self._refresh_details_focus()
 
     def _expand_left_panel_if_focused(self):
         """WASD moved keyboard focus into the sidebar: make sure it is visible."""
@@ -1391,6 +1397,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         except BaseException:
             panel.destroy()  # closed part-way: start again next time
             raise
+        panel.on_details_changed = self._refresh_details_focus
         self.data_apps = panel
 
     def _launch_data_app(self, name):
@@ -1553,6 +1560,8 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
                 focused = None
             if focused is not None and str(focused).startswith(str(previous) + "."):
                 self.root.focus_set()
+        # The side panel that had keyboard focus may be gone with it.
+        self._refresh_details_focus()
 
     def right_panel_showing(self, name):
         """True while the stacked right-hand panel `name` ("tracker",
@@ -2303,6 +2312,11 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             widget.bind("<Enter>", on_name_enter)
             widget.bind("<Leave>", on_name_leave)
             widget.bind("<Button-1>", on_name_click)
+
+        # Keyboard navigation (a side panel's W/S/arrows) stops on the row
+        # once, as its name chip: Enter just runs the tool. The gear and the
+        # out/in switch stay mouse-only.
+        btn_frame._nav_item = name_chip
 
         # Store tool button reference for keyboard navigation
         self.tool_buttons.append({

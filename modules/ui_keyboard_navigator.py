@@ -10,6 +10,7 @@ from tkinter import ttk
 
 from ui_theme import COLORS
 from ui_pipeline_categories import PIPELINE_CATEGORIES
+from shared_side_panel import SIDE_PANEL_BG
 
 
 class KeyboardNavigatorMixin:
@@ -101,7 +102,9 @@ class KeyboardNavigatorMixin:
         """Navigate up between panels (W key)."""
         if not self._should_handle_keyboard():
             return
-        if self.focused_panel == "tracker":
+        if self.focused_panel == "details":
+            self._details_move(-1, 0)
+        elif self.focused_panel == "tracker":
             # From tracker, W goes to left panel (categories)
             self.focused_panel = "categories"
             self._update_panel_focus()
@@ -120,7 +123,9 @@ class KeyboardNavigatorMixin:
         """Navigate down between panels (S key)."""
         if not self._should_handle_keyboard():
             return
-        if self.focused_panel == "tracker":
+        if self.focused_panel == "details":
+            self._details_move(1, 0)
+        elif self.focused_panel == "tracker":
             # From tracker, S goes to tools (bottom of left panel)
             if self.selected_categories:
                 self.focused_panel = "tools"
@@ -145,10 +150,13 @@ class KeyboardNavigatorMixin:
             self._update_panel_focus()
 
     def _nav_panel_left(self):
-        """Navigate to left panel from tracker (A key)."""
+        """Navigate one panel to the left (A key): side panel -> project
+        list -> sidebar."""
         if not self._should_handle_keyboard():
             return
-        if self.focused_panel == "tracker":
+        if self.focused_panel == "details":
+            self._leave_details_panel()
+        elif self.focused_panel == "tracker":
             # Return to last selected left panel
             self.focused_panel = self.last_left_panel
             self._update_panel_focus()
@@ -156,7 +164,8 @@ class KeyboardNavigatorMixin:
             self.root.focus_set()
 
     def _nav_panel_right(self):
-        """Navigate to project tracker from left panel (D key)."""
+        """Navigate one panel to the right (D key): sidebar -> project
+        list -> its side panel (Selected Project / Selected Dataset)."""
         if not self._should_handle_keyboard():
             return
         if self.focused_panel in self.LEFT_PANEL_ORDER:
@@ -165,6 +174,8 @@ class KeyboardNavigatorMixin:
             self.focused_panel = "tracker"
             self._update_panel_focus()
             self._focus_tracker_widget()
+        elif self.focused_panel == "tracker":
+            self._enter_details_panel()
 
     def _active_sandbox(self):
         """The Sandbox browser if it currently fills the right-hand slot,
@@ -216,6 +227,8 @@ class KeyboardNavigatorMixin:
                 prev_row = rows[row - 1]
                 self.category_focus_index = prev_row[min(col, len(prev_row) - 1)]
                 self._select_focused_category()
+        elif self.focused_panel == "details":
+            self._details_move(-1, 0)
         elif self.focused_panel == "tools":
             # Tools + folder + notes (folder = len(tools), notes = len(tools)+1)
             if self.tools_focus_index > 0:
@@ -248,6 +261,8 @@ class KeyboardNavigatorMixin:
                 next_row = rows[row + 1]
                 self.category_focus_index = next_row[min(col, len(next_row) - 1)]
                 self._select_focused_category()
+        elif self.focused_panel == "details":
+            self._details_move(1, 0)
         elif self.focused_panel == "tools":
             # Tools + folder + notes (folder = len(tools), notes = len(tools)+1)
             max_index = len(self.tool_buttons) + 1  # +2 items (folder, notes), last index = len+1
@@ -278,6 +293,8 @@ class KeyboardNavigatorMixin:
             if self.category_focus_index > 0:
                 self.category_focus_index -= 1
                 self._select_focused_category()
+        elif self.focused_panel == "details":
+            self._details_move(0, -1)
         elif self.focused_panel == "tracker":
             if self._active_sandbox() is not None or self._active_data_map() is not None:
                 return  # the data map is a list: only Up/Down move
@@ -297,6 +314,8 @@ class KeyboardNavigatorMixin:
             if self.category_focus_index < len(self.NAV_ORDER) - 1:
                 self.category_focus_index += 1
                 self._select_focused_category()
+        elif self.focused_panel == "details":
+            self._details_move(0, 1)
         elif self.focused_panel == "tracker":
             if self._active_sandbox() is not None or self._active_data_map() is not None:
                 return
@@ -342,6 +361,9 @@ class KeyboardNavigatorMixin:
             elif self.tools_focus_index == len(self.tool_buttons) + 1:
                 # Open notes
                 self._quick_open_notes()
+        elif self.focused_panel == "details":
+            # Shift+Enter: the item's right-click (copy path, edit URL)
+            self._details_activate(secondary=open_window)
         elif self.focused_panel == "tracker":
             sandbox = self._active_sandbox()
             if sandbox is not None:
@@ -467,7 +489,12 @@ class KeyboardNavigatorMixin:
                 self._update_panel_focus()
 
     def _on_escape_key(self):
-        """Handle Escape key - close creation panel if open."""
+        """Handle Escape key - leave the side panel, or close the creation
+        panel if open."""
+        if self.focused_panel == "details":
+            if self._should_handle_keyboard():
+                self._leave_details_panel()
+            return
         # Check if project tracker is in creation mode - close that
         # The cancel callback (_return_to_last_panel) handles focus restoration
         if hasattr(self, 'project_tracker') and self.project_tracker:
@@ -631,6 +658,25 @@ class KeyboardNavigatorMixin:
             except tk.TclError:
                 bars.pop(key, None)  # host destroyed; rebuilt on next update
 
+        # Side panels (Selected Project / Selected Dataset): a bar along
+        # their left edge while D has moved focus into them.
+        lit_host = self._details_host() if focused == "details" else None
+        for host in self._details_hosts():
+            frame = getattr(host, "details_frame", None)
+            if frame is None:
+                continue
+            key = str(frame)
+            try:
+                bar = bars.get(key)
+                if bar is None or not bar.winfo_exists():
+                    bar = tk.Frame(frame, width=self._INDICATOR_WIDTH)
+                    bar.place(x=0, y=0, relheight=1.0)
+                    bars[key] = bar
+                bar.configure(bg=accent if host is lit_host else SIDE_PANEL_BG)
+                bar.lift()
+            except tk.TclError:
+                bars.pop(key, None)
+
         strip = getattr(self, "right_focus_strip", None)
         if strip is not None:
             lit = focused == "tracker" and not self._invoice_panel_showing()
@@ -641,6 +687,7 @@ class KeyboardNavigatorMixin:
 
     def _clear_all_item_focus(self):
         """Clear focus highlighting from all items (reset to normal background)."""
+        self._unpaint_details_focus()
         # Clear tool focus - reset to normal (resting chip) background
         for tool in self.tool_buttons:
             tool["name_chip"].configure(bg=COLORS["bg_card"])
@@ -664,6 +711,9 @@ class KeyboardNavigatorMixin:
         if self.focused_panel == "categories":
             # Categories auto-select, no extra focus needed
             pass
+
+        elif self.focused_panel == "details":
+            self._paint_details_focus()
 
         elif self.focused_panel == "tools":
             # Tools + folder + notes - darken focused item background
@@ -712,10 +762,264 @@ class KeyboardNavigatorMixin:
         hints = {
             "categories": "Arrows: navigate | Shift+Letter: quick select | S: tools | D: tracker",
             "tools": "Up/Down: navigate | Enter: run | G: folder | N: notes | W/S: panels",
-            "tracker": "Arrows: navigate | Enter: open | T: list/grid | A: left panel | /: search",
+            "tracker": "Arrows: navigate | Enter: open | T: list/grid | A: left panel | "
+                       "D: side panel | /: search",
+            "details": "W/S, Arrows: navigate | Enter: click | A/Esc: back to list",
         }
         if self._active_sandbox() is not None:
             hints["tracker"] = ("Arrows: navigate | Enter: open | T: list/grid | Alt+Up: up | "
                                 "Ctrl+E: show in Explorer | A: left panel | /: filter")
+        if self.focused_panel == "details":
+            item = self._details_focused_item()
+            if item is not None and self._has_binding(item, "<Button-3>"):
+                hints["details"] = ("W/S, Arrows: navigate | Enter: click | "
+                                    "Shift+Enter: right-click | A/Esc: back to list")
         if hasattr(self, 'header_hint_label'):
             self.header_hint_label.config(text=hints.get(self.focused_panel, ""))
+
+    # ----- Side panel of the right-hand view ("details" focus panel) -----
+    #
+    # D from the project list (or the Data Manager's map) steps one panel
+    # further right, into its side panel. There W/S and Up/Down move between
+    # the rows of clickable things, Left/Right between the ones sharing a
+    # row (Open Folder | Deck), Enter clicks, Shift+Enter right-clicks (copy
+    # path, edit URL), and A or Escape go back to the list.
+    #
+    # The clickables are found rather than listed: every mapped widget in
+    # the panel with a click binding of its own (the flat buttons, path
+    # links, chips), minus disabled buttons. So rows that come and go with
+    # the selected project are picked up without the panel having to say.
+    # A widget with a ``_nav_item`` attribute counts as that one item, and
+    # its other clickables (a tool row's gear and out/in switch) are skipped.
+
+    def _details_hosts(self):
+        """Every right-hand view that has a keyboard-reachable side panel."""
+        hosts = []
+        for name in ("project_tracker", "data_apps"):
+            host = getattr(self, name, None)
+            if host is not None and hasattr(host, "details_nav_area"):
+                hosts.append(host)
+        return hosts
+
+    def _details_host(self):
+        """The view in front whose side panel D can step into, or None (the
+        Sandbox browser, Invoice Manager, a creation form)."""
+        if self._active_sandbox() is not None:
+            return None
+        data = self._active_data_map()
+        if data is not None:
+            return data if hasattr(data, "details_nav_area") else None
+        showing = getattr(self, "right_panel_showing", None)
+        if showing is not None and not showing("tracker"):
+            return None
+        tracker = getattr(self, "project_tracker", None)
+        if tracker is None or not hasattr(tracker, "details_nav_area"):
+            return None
+        if getattr(tracker, "view_state", "PROJECT_LIST") != "PROJECT_LIST":
+            return None
+        return tracker
+
+    @staticmethod
+    def _has_binding(widget, sequence):
+        try:
+            return bool(widget.bind(sequence))
+        except tk.TclError:
+            return False
+
+    def _click_sequence(self, widget):
+        """The click event `widget` itself answers to, or None."""
+        for sequence in ("<Button-1>", "<ButtonRelease-1>"):
+            if self._has_binding(widget, sequence):
+                return sequence
+        return None
+
+    def _details_rows(self, host=None):
+        """The side panel's clickables as rows (top to bottom), each row's
+        items left to right. Empty while the panel is folded."""
+        host = host if host is not None else self._details_host()
+        if host is None or getattr(host, "_details_collapsed", False):
+            return []
+        area = host.details_nav_area()
+        root = area[0] if area else None
+        if root is None:
+            return []
+        found = []
+
+        def walk(widget):
+            for child in widget.winfo_children():
+                try:
+                    if not child.winfo_ismapped():
+                        continue
+                except tk.TclError:
+                    continue
+                # A compound row (a tool with its gear and out/in switch)
+                # names the one widget the keyboard stops on.
+                nav_item = getattr(child, "_nav_item", None)
+                if nav_item is not None:
+                    found.append(nav_item)
+                    continue
+                if self._click_sequence(child) is not None:
+                    # Take the outermost clickable (an icon button's frame,
+                    # not its labels) and skip disabled buttons.
+                    if getattr(child, "_state", tk.NORMAL) != tk.DISABLED:
+                        found.append(child)
+                    continue
+                walk(child)
+
+        try:
+            walk(root)
+            boxes = sorted(((w.winfo_rooty(), w.winfo_rooty() + w.winfo_height(),
+                             w.winfo_rootx(), w) for w in found),
+                           key=lambda b: (b[0], b[2]))
+        except tk.TclError:
+            return []
+        rows, row_bottom = [], None
+        for top, bottom, x, widget in boxes:
+            # Items whose vertical extents overlap share a row.
+            if rows and top < row_bottom - 2:
+                rows[-1].append((x, widget))
+                row_bottom = max(row_bottom, bottom)
+            else:
+                rows.append([(x, widget)])
+                row_bottom = bottom
+        return [[w for _x, w in sorted(row, key=lambda item: item[0])] for row in rows]
+
+    def _details_clamped(self, rows):
+        row, col = getattr(self, "details_focus", (0, 0))
+        row = max(0, min(len(rows) - 1, row))
+        col = max(0, min(len(rows[row]) - 1, col))
+        return row, col
+
+    def _details_focused_item(self):
+        rows = self._details_rows()
+        if not rows:
+            return None
+        row, col = self._details_clamped(rows)
+        return rows[row][col]
+
+    def _enter_details_panel(self):
+        """D from the list: move keyboard focus into its side panel,
+        unfolding the panel first. Stays on the list when there is nothing
+        in it to select (no project selected)."""
+        host = self._details_host()
+        if host is None:
+            return
+        if getattr(host, "_details_collapsed", False):
+            toggle = getattr(self, "toggle_details_panel", None) or host.toggle_details_panel
+            toggle()
+            self.root.update_idletasks()
+        if not self._details_rows(host):
+            return
+        self.focused_panel = "details"
+        self.details_focus = (0, 0)
+        # Take focus off the list widget, whose own arrow bindings would
+        # otherwise move the project selection instead.
+        self.root.focus_set()
+        self._update_panel_focus()
+
+    def _leave_details_panel(self):
+        """A / Escape: back from the side panel to the list."""
+        self.focused_panel = "tracker"
+        self._update_panel_focus()
+        self._focus_tracker_widget()
+
+    def _details_move(self, d_row, d_col):
+        rows = self._details_rows()
+        if not rows:
+            return
+        row, col = self._details_clamped(rows)
+        if d_row:
+            row = max(0, min(len(rows) - 1, row + d_row))
+            col = min(col, len(rows[row]) - 1)
+        if d_col:
+            col = max(0, min(len(rows[row]) - 1, col + d_col))
+        self.details_focus = (row, col)
+        self._unpaint_details_focus()
+        self._paint_details_focus()
+        self._update_keyboard_hint()
+
+    def _details_activate(self, secondary=False):
+        """Enter: click the focused item; Shift+Enter: right-click it when
+        it has a right-click (otherwise a plain click)."""
+        item = self._details_focused_item()
+        if item is None:
+            return
+        sequence = self._click_sequence(item)
+        if secondary and self._has_binding(item, "<Button-3>"):
+            sequence = "<Button-3>"
+        self._unpaint_details_focus()
+        try:
+            item.event_generate(sequence)
+        except tk.TclError:
+            pass
+        # The click may have changed the panel (Archive swaps its buttons,
+        # a new selection rebuilds Actions): light what is there now.
+        try:
+            self.root.after_idle(self._refresh_details_focus)
+        except tk.TclError:
+            pass
+
+    def _refresh_details_focus(self):
+        """Re-light the side panel's focused item after the panel changed
+        (another project selected, panel folded, right-hand view swapped).
+        Falls back to the list when the side panel can't hold focus now."""
+        if self.focused_panel != "details":
+            return
+        if not self._details_rows():
+            self._leave_details_panel()
+            return
+        self._unpaint_details_focus()
+        self._paint_details_focus()
+        self._update_keyboard_hint()
+
+    def _paint_details_focus(self):
+        """Light the focused item: its hover look plus an accent underline."""
+        if self.focused_panel != "details":
+            return
+        host = self._details_host()
+        rows = self._details_rows(host)
+        if not rows:
+            return
+        row, col = self._details_clamped(rows)
+        self.details_focus = (row, col)
+        item = rows[row][col]
+        try:
+            item.event_generate("<Enter>")
+            line = tk.Frame(item.master, bg=COLORS["accent"], height=2)
+            line.place(in_=item, relx=0, rely=1.0, relwidth=1.0, anchor="sw")
+            line.lift()
+        except tk.TclError:
+            return
+        self.__dict__["_details_lit"] = (item, line)
+        area = host.details_nav_area()
+        if area and len(area) == 3 and area[1] is not None:
+            self._scroll_details_into_view(area[1], area[2], item)
+
+    def _unpaint_details_focus(self):
+        lit = self.__dict__.pop("_details_lit", None)
+        if lit is None:
+            return
+        item, line = lit
+        for action in (lambda: line.destroy(), lambda: item.event_generate("<Leave>")):
+            try:
+                action()
+            except tk.TclError:
+                pass  # already destroyed with a rebuilt panel
+
+    @staticmethod
+    def _scroll_details_into_view(canvas, inner, widget):
+        """Scroll the side panel just enough to show `widget`."""
+        try:
+            total = inner.winfo_height()
+            view = canvas.winfo_height()
+            if total <= view or total <= 1:
+                return
+            top = widget.winfo_rooty() - inner.winfo_rooty()
+            bottom = top + widget.winfo_height()
+            first = canvas.canvasy(0)
+            if top < first:
+                canvas.yview_moveto(top / total)
+            elif bottom > first + view:
+                canvas.yview_moveto((bottom - view) / total)
+        except tk.TclError:
+            pass
