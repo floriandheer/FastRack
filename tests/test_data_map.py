@@ -174,3 +174,83 @@ def test_an_edit_rebuilds_with_fresh_pages(tk_window, tmp_path):
     panel._select(keys[0])
     assert keys[0] in panel._detail_pages
     panel.destroy()
+
+
+def test_default_map_has_a_collections_and_a_software_group():
+    data = dm.default_map()
+    assert [(g["key"], g["kind"]) for g in data["groups"]] == [("collections", "data"),
+                                                                ("software", "software")]
+    groups = {d["key"]: d["group"] for d in data["datasets"]}
+    assert groups["resolume"] == "software"
+    assert all(g == "collections" for k, g in groups.items() if k != "resolume")
+    # Stored in display order: group by group
+    order = [d["group"] for d in data["datasets"]]
+    assert order == sorted(order, key=["collections", "software"].index)
+
+
+def test_a_map_from_before_groups_is_migrated():
+    data = dm.normalize({
+        "locations": [], "transports": [],
+        "datasets": [{"key": "resolume", "name": "Resolume"}, {"key": "notes", "name": "Notes"},
+                     {"key": "houdini", "name": "Houdini"}],
+    })
+    assert [g["key"] for g in data["groups"]] == ["collections", "software"]
+    assert [(d["key"], d["group"]) for d in data["datasets"]] == [
+        ("notes", "collections"), ("resolume", "software"), ("houdini", "software")]
+
+
+def test_groups_saved_by_the_user_are_kept_and_unknown_groups_fall_back():
+    data = dm.normalize({
+        "groups": [{"key": "apps", "name": "Apps", "kind": "software"},
+                   {"key": "mine", "name": "Mine", "kind": "bogus"}],
+        "datasets": [{"key": "a", "name": "A", "group": "mine"},
+                     {"key": "b", "name": "B", "group": "gone"},
+                     {"key": "resolume", "name": "Resolume", "group": "mine"}],
+    })
+    assert [g["kind"] for g in data["groups"]] == ["software", "data"]
+    # No re-sorting of Resolume once groups exist: the user's choice stands
+    assert [(d["key"], d["group"]) for d in data["datasets"]] == [
+        ("b", "apps"), ("a", "mine"), ("resolume", "mine")]
+    assert dm.normalize({"groups": [], "datasets": [{"name": "X"}]})["datasets"][0]["group"] == ""
+
+
+def test_removing_a_group_moves_its_datasets_to_the_first_one_left():
+    data = dm.default_map()
+    dm.remove_group(data, "software")
+    assert dm.find(data["datasets"], "resolume")["group"] == "collections"
+    assert [g for g, _ds in dm.grouped_datasets(data)] == data["groups"]
+    dm.remove_group(data, "collections")
+    assert dm.grouped_datasets(data) == [(None, data["datasets"])]
+
+
+def test_panel_shows_a_header_per_group(tk_window, tmp_path):
+    panel = _panel(tk_window, tmp_path)
+    texts = []
+
+    def walk(w):
+        for c in w.winfo_children():
+            if isinstance(c, __import__("tkinter").Label):
+                texts.append(c.cget("text"))
+            walk(c)
+    walk(panel._content)
+    assert any("COLLECTIONS" in t for t in texts)
+    assert any("SOFTWARE SETUPS" in t for t in texts)
+    # Up/Down cross from the last collection into the software group
+    keys = [d["key"] for d in panel.data["datasets"]]
+    assert keys[-1] == "resolume"
+    panel._select(keys[-2])
+    panel.move_selection(1)
+    assert panel.selected == "resolume"
+    panel.destroy()
+
+
+def test_dataset_dialog_picks_and_saves_a_group(tk_window):
+    from ui_data_map_editors import DatasetDialog
+
+    groups = [("collections", "Collections"), ("software", "Software setups")]
+    dialog = DatasetDialog(tk_window, None, [], [], [], groups, "software")
+    assert dialog.group.get() == "software"
+    dialog.name.set("Houdini")
+    dialog.group.set("software")
+    dialog._save()
+    assert dialog.result["group"] == "software" and dialog.result["key"] == "houdini"

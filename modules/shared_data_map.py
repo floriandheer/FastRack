@@ -2,9 +2,16 @@
 Data Map - the Data Manager's user-editable picture of where personal data
 lives and how it moves.
 
-Three lists, all edited from the Data Manager UI and saved to
+Four lists, all edited from the Data Manager UI and saved to
 ``<appdata>/data_map.json``:
 
+  groups      how the datasets are split up in the matrix. Each has a kind:
+              "data" for collections that are yours (music, notes, books,
+              DJ crates), "software" for what an app works from (Resolume's
+              Avenue folder, Houdini/Blender prefs, DaVinci presets). The
+              kind, not the name, is what software-only features (version
+              detection, config profiles, install/launch: today's Software
+              Sync and Software Launcher) will hang off.
   locations   the places data can live: workstation, laptop, NAS, phone,
               cloud, a USB drive ... (the matrix's columns)
   transports  what moves data between them: Syncthing, Synology Drive,
@@ -32,7 +39,13 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from shared_appdata import get_appdata_path
 
-MAP_VERSION = 1
+MAP_VERSION = 2
+
+# group kind -> (label, what it means). The order here is the order in pickers.
+GROUP_KINDS: Dict[str, Tuple[str, str]] = {
+    "data": ("Personal data", "Collections that are yours: libraries, vaults, crates, databases"),
+    "software": ("Software setup", "What an app works from: presets, configs, its own library"),
+}
 
 # role key -> (glyph, label, hint). The order here is the order in pickers.
 ROLES: Dict[str, Tuple[str, str, str]] = {
@@ -51,6 +64,17 @@ def map_path() -> Path:
 
 
 # ---------------------------------------------------------------- seeding
+
+_SEED_GROUPS = [
+    {"key": "collections", "name": "Collections", "icon": "📚", "kind": "data",
+     "description": "Your libraries, notes and media: the data that is yours"},
+    {"key": "software", "name": "Software setups", "icon": "⚙️", "kind": "software",
+     "description": "Presets, configs and libraries an app works from"},
+]
+
+# Maps saved before groups existed: these datasets go to the software group,
+# everything else to the first group.
+_SOFTWARE_DATASET_KEYS = {"resolume", "houdini", "blender", "davinci", "davinci_resolve"}
 
 _SEED_LOCATIONS = [
     {"key": "workstation", "name": "Workstation", "icon": "🖥️"},
@@ -102,7 +126,7 @@ _SEED_PLACES = {
 
 _SEED_EXTRA_DATASETS = [
     {"key": "kodi", "name": "Kodi library", "icon": "📺", "app": "Kodi",
-     "description": "Media library database"},
+     "description": "Media library database", "group": "collections"},
 ]
 
 
@@ -117,6 +141,7 @@ def _seed_datasets() -> List[Dict[str, Any]]:
             "icon": app.get("icon", ""),
             "app": app.get("launch") or "",
             "description": app.get("description", ""),
+            "group": app.get("group", "collections"),
             "tools": [[c.upper(), s.upper() if s else None, k] for c, s, k in app.get("tools", [])],
             "places": deepcopy(_SEED_PLACES.get(app["key"], [])),
         })
@@ -127,6 +152,7 @@ def _seed_datasets() -> List[Dict[str, Any]]:
 def default_map() -> Dict[str, Any]:
     return normalize({
         "version": MAP_VERSION,
+        "groups": deepcopy(_SEED_GROUPS),
         "locations": deepcopy(_SEED_LOCATIONS),
         "transports": deepcopy(_SEED_TRANSPORTS),
         "datasets": _seed_datasets(),
@@ -160,7 +186,11 @@ def normalize(data: Any) -> Dict[str, Any]:
     field present, keys unique, and places only pointing at locations and
     transports that exist."""
     data = data if isinstance(data, dict) else {}
-    out: Dict[str, Any] = {"version": MAP_VERSION, "locations": [], "transports": [], "datasets": []}
+    out: Dict[str, Any] = {"version": MAP_VERSION, "groups": [], "locations": [], "transports": [],
+                           "datasets": []}
+    # A map saved before groups existed gets the default ones (an empty
+    # list saved on purpose stays empty: no group headers then).
+    migrating = "groups" not in data
 
     def unique_items(raw_list, fields):
         items, taken = [], set()
@@ -174,6 +204,10 @@ def normalize(data: Any) -> Dict[str, Any]:
             items.append((item, raw))
         return items
 
+    raw_groups = deepcopy(_SEED_GROUPS) if migrating else data.get("groups")
+    for item, _raw in unique_items(raw_groups, ("key", "name", "icon", "kind", "description", "notes")):
+        item["kind"] = item["kind"] if item["kind"] in GROUP_KINDS else "data"
+        out["groups"].append(item)
     for item, _raw in unique_items(data.get("locations"), ("key", "name", "icon", "address", "notes")):
         out["locations"].append(item)
     for item, raw in unique_items(data.get("transports"), ("key", "name", "icon", "app", "notes")):
@@ -182,8 +216,14 @@ def normalize(data: Any) -> Dict[str, Any]:
 
     location_keys = {l["key"] for l in out["locations"]}
     transport_keys = {t["key"] for t in out["transports"]}
+    group_keys = [g["key"] for g in out["groups"]]
+    software_group = next((g["key"] for g in out["groups"] if g["kind"] == "software"), None)
     for item, raw in unique_items(data.get("datasets"),
-                                  ("key", "name", "icon", "app", "description", "notes")):
+                                  ("key", "name", "icon", "app", "description", "group", "notes")):
+        if migrating and software_group and item["key"] in _SOFTWARE_DATASET_KEYS:
+            item["group"] = software_group
+        elif item["group"] not in group_keys:
+            item["group"] = group_keys[0] if group_keys else ""
         tools = []
         for ref in raw.get("tools", []) if isinstance(raw.get("tools"), list) else []:
             ref = _tool_ref(ref)
@@ -209,6 +249,12 @@ def normalize(data: Any) -> Dict[str, Any]:
             })
         item["places"] = places
         out["datasets"].append(item)
+    # Stored in the order they're shown: group by group, keeping their own
+    # order inside a group. So the list order is the screen order (arrow
+    # keys, the first dataset, ...) and a dataset moved to another group
+    # simply joins the end of it.
+    rank = {key: i for i, key in enumerate(group_keys)}
+    out["datasets"].sort(key=lambda d: rank.get(d["group"], len(rank)))
     return out
 
 
@@ -266,6 +312,23 @@ def set_place(dataset: Dict[str, Any], place: Optional[Dict[str, Any]], location
     if place is not None:
         places.append(dict(place, location=location_key))
     dataset["places"] = places
+
+
+def remove_group(data: Dict[str, Any], key: str) -> None:
+    """Drop a group; its datasets move to the first group that's left."""
+    data["groups"] = [g for g in data["groups"] if g["key"] != key]
+    fallback = data["groups"][0]["key"] if data["groups"] else ""
+    for ds in data["datasets"]:
+        if ds.get("group") == key:
+            ds["group"] = fallback
+
+
+def grouped_datasets(data: Dict[str, Any]) -> List[Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]]:
+    """(group, its datasets) in display order, empty groups included. With
+    no groups at all: one (None, every dataset) section."""
+    if not data.get("groups"):
+        return [(None, list(data.get("datasets", [])))]
+    return [(g, [d for d in data["datasets"] if d.get("group") == g["key"]]) for g in data["groups"]]
 
 
 def remove_location(data: Dict[str, Any], key: str) -> None:

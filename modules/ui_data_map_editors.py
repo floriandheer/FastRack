@@ -226,12 +226,13 @@ class DatasetDialog(_Modal):
     edited per cell). Result: the updated dataset dict, "delete", or None."""
 
     def __init__(self, parent, dataset: Optional[Dict[str, Any]], taken_keys,
-                 app_names: Sequence[str], tool_refs: Sequence[Tuple[list, str]]):
+                 app_names: Sequence[str], tool_refs: Sequence[Tuple[list, str]],
+                 groups: Sequence[Tuple[str, str]] = (), group: str = ""):
         is_new = dataset is None
         super().__init__(parent, "Dataset", "New dataset" if is_new else f"Edit {dataset['name']}",
                          "A piece of data an app owns: a library, vault, database or config folder.",
                          width=600)
-        self._dataset = dict(dataset or {"key": "", "places": [], "tools": []})
+        self._dataset = dict(dataset or {"key": "", "places": [], "tools": [], "group": group})
         self._taken = set(taken_keys) - {self._dataset.get("key")}
         self._tool_labels = {tuple(r): l for r, l in tool_refs}
 
@@ -242,16 +243,22 @@ class DatasetDialog(_Modal):
         name_entry = _entry(self.body, self.name)
         self.field(0, "Name", name_entry)
         self.field(1, "Icon", _entry(self.body, self.icon, width=6), "an emoji")
+        row = 2
+        self.group = None
+        if groups:
+            self.group = Dropdown(self.body, list(groups), self._dataset.get("group") or groups[0][0])
+            self.field(row, "Group", self.group)
+            row += 1
 
         app_row = tk.Frame(self.body, bg=BG_DARKEST)
         _entry(app_row, self.app).pack(side=tk.LEFT, fill=tk.X, expand=True)
         Dropdown(app_row, [(n, n) for n in app_names], None, placeholder="catalog",
                  on_change=self.app.set, width=10).pack(side=tk.LEFT, padx=(6, 0))
-        self.field(2, "App", app_row, "launched from the row")
-        self.field(3, "Description", _entry(self.body, self.desc))
+        self.field(row, "App", app_row, "launched from the row")
+        self.field(row + 1, "Description", _entry(self.body, self.desc))
         self.notes = _text(self.body, height=6)
         self.notes.insert("1.0", self._dataset.get("notes", ""))
-        self.field(4, "Notes", self.notes)
+        self.field(row + 2, "Notes", self.notes)
 
         tools_box = tk.Frame(self.body, bg=BG_DARKEST)
         self.tools = [list(r) for r in self._dataset.get("tools", [])]
@@ -259,12 +266,12 @@ class DatasetDialog(_Modal):
                                     selectbackground=ACCENT_DARK, relief=tk.FLAT, highlightthickness=1,
                                     highlightbackground=BORDER, activestyle="none")
         self.tool_list.pack(fill=tk.BOTH, expand=True)
-        row = tk.Frame(tools_box, bg=BG_DARKEST)
-        row.pack(fill=tk.X, pady=(6, 0))
-        Dropdown(row, [(tuple(r), l) for r, l in tool_refs], None, grouped=True,
+        tool_bar = tk.Frame(tools_box, bg=BG_DARKEST)
+        tool_bar.pack(fill=tk.X, pady=(6, 0))
+        Dropdown(tool_bar, [(tuple(r), l) for r, l in tool_refs], None, grouped=True,
                  placeholder="＋ Add a tool", on_change=self._add_tool, width=24).pack(side=tk.LEFT)
-        _button(row, "Remove selected", self._remove_tool).pack(side=tk.LEFT, padx=(6, 0))
-        self.field(5, "Tools", tools_box)
+        _button(tool_bar, "Remove selected", self._remove_tool).pack(side=tk.LEFT, padx=(6, 0))
+        self.field(row + 3, "Tools", tools_box)
         self._refresh_tools()
 
         if not is_new:
@@ -302,6 +309,8 @@ class DatasetDialog(_Modal):
             "notes": self.notes.get("1.0", "end-1c").strip(),
             "tools": self.tools,
         })
+        if self.group is not None:
+            ds["group"] = self.group.get() or ""
         if not ds.get("key"):
             ds["key"] = slugify(name, self._taken)
         self.finish(ds)
@@ -310,18 +319,19 @@ class DatasetDialog(_Modal):
 # ------------------------------------------- locations / transports lists
 
 class ListManagerDialog(_Modal):
-    """Edit an ordered list of simple items (locations or transports).
+    """Edit an ordered list of simple items (groups, locations, transports).
 
     ``fields`` is ``[(field, label, kind, extra)]`` with kind "entry",
     "short", "text" or "dropdown" (extra = choices, plus grouped flag).
     Result: the new list (order = column order), or None when cancelled.
     """
 
-    def __init__(self, parent, title, heading, sub, items, fields, new_label):
+    def __init__(self, parent, title, heading, sub, items, fields, new_label, new_defaults=None):
         super().__init__(parent, title, heading, sub, width=720)
         self.items = [dict(i) for i in items]
         self.fields = fields
         self.new_label = new_label
+        self.new_defaults = dict(new_defaults or {})
         self.current = None
         self.vars: Dict[str, Any] = {}
 
@@ -415,7 +425,8 @@ class ListManagerDialog(_Modal):
     def _new(self):
         self._store_form()
         taken = {i.get("key") for i in self.items}
-        self.items.append({"key": slugify(self.new_label, taken), "name": self.new_label})
+        self.items.append(dict(self.new_defaults, key=slugify(self.new_label, taken),
+                               name=self.new_label))
         self._refresh_list()
         self._select(len(self.items) - 1)
 

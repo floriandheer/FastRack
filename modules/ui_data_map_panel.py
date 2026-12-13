@@ -10,7 +10,9 @@ tools that act on it (drawn by the hub, so they behave like the sidebar's).
 
 Everything shown is user-configured (shared_data_map, saved to appdata):
 click a cell to say what lives there, a column header to edit the location,
-a row to see details. "Locations" and "Transports" open list editors.
+a row to see details. Rows are split into groups (Collections: data that is
+yours; Software setups: what an app works from), each under a header with
+its own ＋. "Groups", "Locations" and "Transports" open list editors.
 Replaces the static app cards (ui_data_apps_panel).
 """
 
@@ -152,6 +154,7 @@ class DataMapPanel(tk.Frame):
         bar = tk.Frame(header, bg=COLORS["bg_primary"])
         bar.pack(side=tk.RIGHT, anchor="n")
         for label, command in (("＋ Dataset", self._new_dataset),
+                               ("Groups", self._edit_groups),
                                ("Locations", self._edit_locations),
                                ("Transports", self._edit_transports)):
             self._chip(bar, label, command).pack(side=tk.LEFT, padx=(6, 0))
@@ -260,37 +263,80 @@ class DataMapPanel(tk.Frame):
         yield
 
         names = {l["key"]: l["name"] for l in locations}
-        for row, ds in enumerate(self.data["datasets"], start=1):
-            row_bg = self._row_bg(ds["key"])
-            name = tk.Frame(grid, bg=row_bg, cursor="hand2")
-            name.grid(row=row, column=0, sticky="nsew", padx=(0, 1), pady=(0, 1))
-            bar = tk.Frame(name, bg=self._accent, width=3)  # packed only while selected
-            icon = tk.Label(name, text=ds["icon"], font=self._f_emoji, bg=row_bg,
-                            fg=COLORS["text_primary"], padx=6)
-            icon.pack(side=tk.LEFT)
-            label = tk.Label(name, text=ds["name"], font=self._f_name,
-                             bg=row_bg, fg=COLORS["text_primary"], anchor="w")
-            label.pack(side=tk.LEFT, fill=tk.X, expand=True, pady=12)
-            for w in (name, icon, label):
-                w.bind("<Button-1>", lambda _e, k=ds["key"]: self._select(k))
-                w.bind("<Double-Button-1>", lambda _e, d=ds: self._edit_dataset(d))
-            painted = [name, icon, label]
+        row = 0
+        for group, datasets in dm.grouped_datasets(self.data):
+            if group is not None:
+                row += 1
+                self._build_group_header(grid, row, health_col + 1, group, first=row == 1)
+                if not datasets:
+                    row += 1
+                    tk.Label(grid, text="Nothing in this group yet: add one with its ＋",
+                             font=self._f_sub, fg=COLORS["text_secondary"], bg=COLORS["bg_primary"],
+                             anchor="w", padx=12, pady=10).grid(
+                        row=row, column=0, columnspan=health_col + 1, sticky="nsew", pady=(0, 1))
+                yield
+            for ds in datasets:
+                row += 1
+                yield from self._dataset_row_steps(grid, row, ds, locations, names, health_col)
 
-            for col, loc in enumerate(locations, start=1):
-                painted += self._build_cell(grid, row, col, ds, loc, row_bg)
+    def _build_group_header(self, grid, row, span, group, first):
+        """A row across the whole matrix naming a group of datasets: click it
+        to edit the group, its ＋ to add a dataset straight into it."""
+        bg = COLORS["bg_primary"]
+        head = tk.Frame(grid, bg=bg)
+        head.grid(row=row, column=0, columnspan=span, sticky="nsew", pady=(0, 1))
+        inner = tk.Frame(head, bg=bg, cursor="hand2")
+        inner.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(4, 0), pady=((6 if first else 18), 6))
+        title = f"{group['icon']}  {group['name'].upper()}".strip()
+        parts = [inner,
+                 tk.Label(inner, text=title, font=self._f_section, fg=COLORS["text_primary"], bg=bg)]
+        parts[-1].pack(side=tk.LEFT)
+        if group.get("description"):
+            parts.append(tk.Label(inner, text=group["description"], font=self._f_small,
+                                  fg=COLORS["text_secondary"], bg=bg))
+            parts[-1].pack(side=tk.LEFT, padx=(10, 0))
+        for w in parts:
+            w.bind("<Button-1>", lambda _e, k=group["key"]: self._edit_groups(k))
+        kind_label = dm.GROUP_KINDS[group["kind"]][0]
+        self._hover_status(inner, f"{group['name']} ({kind_label})"
+                                  + (f": {group['notes']}" if group.get("notes") else "")
+                                  + "  ·  click to edit groups")
+        add = self._chip(head, "＋", lambda k=group["key"]: self._new_dataset(k), bg=bg)
+        add.pack(side=tk.RIGHT, padx=(0, 4), pady=((6 if first else 18), 6))
+        self._hover_status(add, f"Add a dataset to {group['name']}")
 
-            warnings = dm.warnings_for(ds, names)
-            text, fg = ("✓", COLORS["success"]) if not warnings else (f"⚠ {len(warnings)}", COLORS["warning"])
-            health = tk.Label(grid, text=text, font=self._f_sub, fg=fg, bg=row_bg, cursor="hand2")
-            health.grid(row=row, column=health_col, sticky="nsew", pady=(0, 1))
-            health.bind("<Button-1>", lambda _e, k=ds["key"]: self._select(k))
-            if warnings:
-                self._hover_status(health, " · ".join(warnings))
-            painted.append(health)
-            self._rows[ds["key"]] = {"name": name, "bar": bar, "icon": icon, "label": label,
-                                     "painted": painted}
-            self._paint_row(ds["key"])
-            yield
+    def _dataset_row_steps(self, grid, row, ds, locations, names, health_col):
+        """One dataset's matrix row: name, a cell per location, setup health."""
+        row_bg = self._row_bg(ds["key"])
+        name = tk.Frame(grid, bg=row_bg, cursor="hand2")
+        name.grid(row=row, column=0, sticky="nsew", padx=(0, 1), pady=(0, 1))
+        bar = tk.Frame(name, bg=self._accent, width=3)  # packed only while selected
+        icon = tk.Label(name, text=ds["icon"], font=self._f_emoji, bg=row_bg,
+                        fg=COLORS["text_primary"], padx=6)
+        icon.pack(side=tk.LEFT)
+        label = tk.Label(name, text=ds["name"], font=self._f_name,
+                         bg=row_bg, fg=COLORS["text_primary"], anchor="w")
+        label.pack(side=tk.LEFT, fill=tk.X, expand=True, pady=12)
+        for w in (name, icon, label):
+            w.bind("<Button-1>", lambda _e, k=ds["key"]: self._select(k))
+            w.bind("<Double-Button-1>", lambda _e, d=ds: self._edit_dataset(d))
+        painted = [name, icon, label]
+
+        for col, loc in enumerate(locations, start=1):
+            painted += self._build_cell(grid, row, col, ds, loc, row_bg)
+
+        warnings = dm.warnings_for(ds, names)
+        text, fg = ("✓", COLORS["success"]) if not warnings else (f"⚠ {len(warnings)}", COLORS["warning"])
+        health = tk.Label(grid, text=text, font=self._f_sub, fg=fg, bg=row_bg, cursor="hand2")
+        health.grid(row=row, column=health_col, sticky="nsew", pady=(0, 1))
+        health.bind("<Button-1>", lambda _e, k=ds["key"]: self._select(k))
+        if warnings:
+            self._hover_status(health, " · ".join(warnings))
+        painted.append(health)
+        self._rows[ds["key"]] = {"name": name, "bar": bar, "icon": icon, "label": label,
+                                 "painted": painted}
+        self._paint_row(ds["key"])
+        yield
 
     def _build_cell(self, grid, row, col, ds, loc, row_bg):
         place = dm.place_at(ds, loc["key"])
@@ -696,12 +742,18 @@ class DataMapPanel(tk.Frame):
         self.selected = ds["key"]
         self._save(f"{ds['name']} on {loc['name']} saved")
 
-    def _new_dataset(self):
-        self._edit_dataset(None)
+    def _new_dataset(self, group=None):
+        """＋ Dataset: into ``group`` (a group header's ＋), else into the
+        selected dataset's group."""
+        if group is None:
+            current = dm.find(self.data["datasets"], self.selected) if self.selected else None
+            group = current["group"] if current else ""
+        self._edit_dataset(None, group)
 
-    def _edit_dataset(self, ds):
+    def _edit_dataset(self, ds, group=""):
+        groups = [(g["key"], f"{g['icon']}  {g['name']}".strip()) for g in self.data["groups"]]
         result = DatasetDialog(self, ds, [d["key"] for d in self.data["datasets"]],
-                               self._app_names(), self._tool_refs()).show()
+                               self._app_names(), self._tool_refs(), groups, group).show()
         if result is None:
             return
         if result == "delete":
@@ -716,6 +768,18 @@ class DataMapPanel(tk.Frame):
             self.data["datasets"].append(result)
         self.selected = result["key"]
         self._save(f"{result['name']} saved")
+
+    def _edit_groups(self, select_key=None):
+        kinds = [(k, label) for k, (label, _hint) in dm.GROUP_KINDS.items()]
+        fields = [("name", "Name", "entry", None), ("icon", "Icon", "short", None),
+                  ("kind", "Kind", "dropdown", (kinds, False)),
+                  ("description", "Description", "entry", None), ("notes", "Notes", "text", None)]
+        self._edit_list("groups", "Groups", "How the datasets are split up",
+                        "Sections of the matrix, in this order. Kind: personal data is a collection "
+                        "that is yours; a software setup is what an app works from (presets, configs). "
+                        "Deleting a group moves its datasets to the first one left.",
+                        fields, "New group", select_key, dm.remove_group,
+                        new_defaults={"kind": "data"})
 
     def _edit_locations(self, select_key=None):
         fields = [("name", "Name", "entry", None), ("icon", "Icon", "short", None),
@@ -737,9 +801,10 @@ class DataMapPanel(tk.Frame):
                         "on every dataset that uses this transport.",
                         fields, "New transport", select_key, dm.remove_transport)
 
-    def _edit_list(self, field, title, heading, sub, fields, new_label, select_key, remove):
+    def _edit_list(self, field, title, heading, sub, fields, new_label, select_key, remove,
+                   new_defaults=None):
         items = self.data[field]
-        dialog = ListManagerDialog(self, title, heading, sub, items, fields, new_label)
+        dialog = ListManagerDialog(self, title, heading, sub, items, fields, new_label, new_defaults)
         if select_key:
             index = next((i for i, it in enumerate(items) if it["key"] == select_key), None)
             if index is not None:

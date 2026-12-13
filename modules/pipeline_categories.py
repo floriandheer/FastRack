@@ -752,6 +752,9 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "name": "Resolume",
                 "icon": "🎛️",
                 "description": "Avenue folder between PC and NAS",
+                # What the app works from rather than a collection of yours:
+                # the data map's "Software setups" group (default: Collections).
+                "group": "software",
                 "tools": [
                     ("RealTime", None, "resolume_sync"),
                 ],
