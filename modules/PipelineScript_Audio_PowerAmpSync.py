@@ -32,7 +32,7 @@ import tempfile
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from shared_window_icon import apply_category_icon
-from shared_scrollable_frame import ScrollableFrame, safe_bind_touchpad_scroll
+from shared_scrollable_frame import ScrollableFrame
 from shared_appdata import get_appdata_path
 from shared_playlist_doctor_dialog import (
     apply_extra_ids, run_preflight as run_doctor_preflight, show_check as show_doctor_check,
@@ -654,15 +654,6 @@ class PowerAmpSyncApp:
         scroll = ScrollableFrame(self.root)
         scroll.grid(row=1, column=0, sticky="nsew")
         self._body_scroll = scroll
-        # ScrollableFrame normally only activates its wheel binding while
-        # the pointer is directly over its own background (<Enter>/<Leave>
-        # on the outer frame) - but this window is almost entirely covered
-        # by native ttk widgets (Treeview, Notebook, etc.), which own real
-        # windows of their own, so that crossing event essentially never
-        # fires here. Replace it with a permanent binding instead (see
-        # _on_body_mouse_wheel).
-        scroll.unbind("<Enter>")
-        scroll.unbind("<Leave>")
 
         main = ttk.Frame(scroll.get_frame())
         main.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
@@ -738,7 +729,6 @@ class PowerAmpSyncApp:
 
         self.content_notebook = ttk.Notebook(main, style="PowerAmp.TNotebook")
         self.content_notebook.grid(row=1, column=0, sticky="nsew")
-        self._suppress_notebook_wheel_cycling(self.content_notebook)
 
         playlists_tab = ttk.Frame(self.content_notebook)
         self.content_notebook.add(playlists_tab, text="\U0001F3B5 Playlist Selection")
@@ -992,7 +982,6 @@ class PowerAmpSyncApp:
         # Notebook with tabs
         self.results_notebook = ttk.Notebook(results_frame)
         self.results_notebook.grid(row=0, column=0, sticky="nsew", padx=5, pady=5)
-        self._suppress_notebook_wheel_cycling(self.results_notebook)
 
         # Library tab
         lib_tab = ttk.Frame(self.results_notebook)
@@ -1024,61 +1013,6 @@ class PowerAmpSyncApp:
                                    relief=tk.SUNKEN, anchor=tk.W)
         self.status_bar.grid(row=2, column=0, sticky="ew")
 
-        self.root.bind_all("<MouseWheel>", self._on_body_mouse_wheel)
-        self.root.bind_all("<Button-4>", self._on_body_mouse_wheel)
-        self.root.bind_all("<Button-5>", self._on_body_mouse_wheel)
-        safe_bind_touchpad_scroll(self.root.bind_all, "<TouchpadScroll>", self._on_body_touchpad_scroll)
-
-    def _suppress_notebook_wheel_cycling(self, notebook: ttk.Notebook) -> None:
-        """ttk::Notebook ships a standard, cross-platform Tcl binding on its
-        "TNotebook" class that cycles tabs on any scroll over it - on Tk 9
-        that's driven by <TouchpadScroll> for a trackpad (see
-        shared_scrollable_frame's comment on TIP 684; <MouseWheel> is
-        mouse-only there now) and by <MouseWheel>/<Button-4/5> for an actual
-        wheel. Neutralize both class bindings outright (belt) and add
-        instance-level overrides that forward to the window body and stop
-        propagation (suspenders), since instance bindings run before class
-        ones in Tk's bindtag order."""
-        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            self.root.bind_class("TNotebook", seq, lambda e: "break")
-            notebook.bind(seq, self._on_notebook_mouse_wheel)
-        safe_bind_touchpad_scroll(self.root.bind_class, "TNotebook", "<TouchpadScroll>", lambda e: "break")
-        safe_bind_touchpad_scroll(notebook.bind, "<TouchpadScroll>", self._on_notebook_touchpad_scroll)
-
-    def _pointer_over_self_scrolling_widget(self, event) -> bool:
-        """True while the pointer is over a widget that already scrolls
-        itself (the playlist tree, the library/sync result text boxes) -
-        those should handle wheel/trackpad input natively rather than
-        scrolling the window body."""
-        widget = self.root.winfo_containing(event.x_root, event.y_root)
-        self_scrolling_widgets = (
-            getattr(self, "playlist_tree", None),
-            getattr(self, "audiobook_tree", None),
-            getattr(self, "analysis_text", None),
-            getattr(self, "sync_text", None),
-        )
-        w = widget
-        while w is not None:
-            if w in self_scrolling_widgets:
-                return True
-            w = w.master
-        return False
-
-    def _on_body_mouse_wheel(self, event) -> None:
-        if not self._pointer_over_self_scrolling_widget(event):
-            self._body_scroll._on_mouse_wheel(event)
-
-    def _on_body_touchpad_scroll(self, event) -> None:
-        if not self._pointer_over_self_scrolling_widget(event):
-            self._body_scroll._on_touchpad_scroll(event)
-
-    def _on_notebook_mouse_wheel(self, event):
-        self._on_body_mouse_wheel(event)
-        return "break"
-
-    def _on_notebook_touchpad_scroll(self, event):
-        self._on_body_touchpad_scroll(event)
-        return "break"
 
     def _create_extra_tab(self, parent: ttk.Frame, kind: str, label: str, source_label: str,
                           default_source: str, default_adb: str) -> None:

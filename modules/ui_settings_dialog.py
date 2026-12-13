@@ -17,7 +17,7 @@ from shared_logging import get_logger
 from rack_settings import RackSettings
 from ui_theme import COLORS, CATEGORY_COLORS
 from shared_color_button import make_button
-from shared_scrollable_frame import enable_canvas_scroll
+from shared_wheel_scroll import install_wheel_scrolling
 import environment_status as env_status
 
 logger = get_logger("pipeline")
@@ -40,6 +40,8 @@ class SettingsDialog:
 
         # Create dialog window
         self.dialog = tk.Toplevel(parent)
+        # Every list/page canvas here scrolls by wheel + trackpad (app-wide).
+        install_wheel_scrolling(self.dialog)
         self.dialog.title("Rack Settings")
         # Default sized for the Startup Apps tab (deps panel + monitors
         # strip + apps list + actions row + add footer stack tall).
@@ -775,8 +777,6 @@ class SettingsDialog:
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.bind("<Configure>", lambda e, wid=win_id_paths: canvas.itemconfig(wid, width=e.width))
 
-        # Mouse wheel + trackpad scrolling while the pointer is over the canvas
-        enable_canvas_scroll(canvas)
 
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, pady=10)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y, pady=10)
@@ -1399,7 +1399,6 @@ class SettingsDialog:
             lambda e, wid=win_id: canvas.itemconfig(wid, width=e.width),
         )
 
-        enable_canvas_scroll(canvas)
 
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
@@ -1670,8 +1669,6 @@ class SettingsDialog:
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.bind("<Configure>", lambda e, wid=win_id_sw: canvas.itemconfig(wid, width=e.width))
 
-        # Mouse wheel + trackpad scrolling while the pointer is over the canvas
-        enable_canvas_scroll(canvas)
 
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, pady=10)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y, pady=10)
@@ -2042,7 +2039,6 @@ class SettingsDialog:
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.bind("<Configure>", lambda e, wid=win_id: canvas.itemconfig(wid, width=e.width))
 
-        enable_canvas_scroll(canvas)
 
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
@@ -2909,7 +2905,6 @@ class SettingsDialog:
         win_id = canvas.create_window((0, 0), window=self._templates_list_frame, anchor="nw")
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.bind("<Configure>", lambda e: canvas.itemconfig(win_id, width=e.width))
-        enable_canvas_scroll(canvas)
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
 
@@ -2981,7 +2976,6 @@ class SettingsDialog:
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.bind("<Configure>", lambda e, wid=win_id_apps: canvas.itemconfig(wid, width=e.width))
 
-        enable_canvas_scroll(canvas)
 
         canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scrollbar.pack(side=tk.RIGHT, fill=tk.Y)

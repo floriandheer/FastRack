@@ -38,7 +38,7 @@ from typing import Optional, Dict, List, Any, Tuple
 from shared_window_icon import apply_category_icon
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_open_path import open_path
-from shared_scrollable_frame import ScrollableFrame, safe_bind_touchpad_scroll
+from shared_scrollable_frame import ScrollableFrame
 from shared_color_button import ColorButton
 from shared_appdata import get_appdata_path
 from shared_mode_lock import filter_mode_change, make_header_title, add_header_lock
@@ -1068,15 +1068,6 @@ class TraktorPlaylistSyncUI:
         scroll = ScrollableFrame(self.root)
         scroll.grid(row=2, column=0, sticky="nsew")
         self._body_scroll = scroll
-        # ScrollableFrame normally only activates its wheel binding while
-        # the pointer is directly over its own background (<Enter>/<Leave>
-        # on the outer frame) - but this window is almost entirely covered
-        # by native ttk widgets (Treeview, Notebook, etc.), which on macOS
-        # own real windows of their own, so that crossing event essentially
-        # never fires here. Replace it with a permanent binding instead
-        # (see _on_body_mouse_wheel).
-        scroll.unbind("<Enter>")
-        scroll.unbind("<Leave>")
 
         main = ttk.Frame(scroll.get_frame())
         main.pack(fill=tk.BOTH, expand=True, padx=10, pady=10)
@@ -1090,20 +1081,7 @@ class TraktorPlaylistSyncUI:
 
         notebook = ttk.Notebook(main)
         notebook.grid(row=2, column=0, sticky="nsew", padx=5, pady=5)
-        # ttk::Notebook ships a standard, cross-platform (not Mac-specific)
-        # Tcl binding on its "TNotebook" class that cycles tabs on any
-        # scroll over it - on Tk 9 that's driven by <TouchpadScroll> for a
-        # trackpad (see the ScrollableFrame comment on TIP 684; <MouseWheel>
-        # is mouse-only there now) and by <MouseWheel>/<Button-4/5> for an
-        # actual wheel. Neutralize both class bindings outright (belt) and
-        # add instance-level overrides that forward to the window body and
-        # stop propagation (suspenders), since instance bindings run before
-        # class ones in Tk's bindtag order.
-        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            self.root.bind_class("TNotebook", seq, lambda e: "break")
-            notebook.bind(seq, self._on_notebook_mouse_wheel)
-        safe_bind_touchpad_scroll(self.root.bind_class, "TNotebook", "<TouchpadScroll>", lambda e: "break")
-        safe_bind_touchpad_scroll(notebook.bind, "<TouchpadScroll>", self._on_notebook_touchpad_scroll)
+        # Wheel/trackpad over the notebook scrolls the page, never flips tabs (shared_wheel_scroll).
 
         export_tab = ttk.Frame(notebook)
         notebook.add(export_tab, text="Export")
@@ -1116,43 +1094,6 @@ class TraktorPlaylistSyncUI:
 
         self._create_results_panel(main)
 
-        self.root.bind_all("<MouseWheel>", self._on_body_mouse_wheel)
-        self.root.bind_all("<Button-4>", self._on_body_mouse_wheel)
-        self.root.bind_all("<Button-5>", self._on_body_mouse_wheel)
-        safe_bind_touchpad_scroll(self.root.bind_all, "<TouchpadScroll>", self._on_body_touchpad_scroll)
-
-    def _pointer_over_self_scrolling_widget(self, event):
-        """True while the pointer is over a widget that already scrolls
-        itself (the playlist trees, the log/info text boxes) - those should
-        handle wheel/trackpad input natively rather than scrolling the
-        window body."""
-        widget = self.root.winfo_containing(event.x_root, event.y_root)
-        self_scrolling_widgets = (
-            getattr(self, "playlist_tree", None), getattr(self, "import_tree", None),
-            getattr(self, "info_text", None), getattr(self, "log_text", None),
-        )
-        w = widget
-        while w is not None:
-            if w in self_scrolling_widgets:
-                return True
-            w = w.master
-        return False
-
-    def _on_body_mouse_wheel(self, event):
-        if not self._pointer_over_self_scrolling_widget(event):
-            self._body_scroll._on_mouse_wheel(event)
-
-    def _on_body_touchpad_scroll(self, event):
-        if not self._pointer_over_self_scrolling_widget(event):
-            self._body_scroll._on_touchpad_scroll(event)
-
-    def _on_notebook_mouse_wheel(self, event):
-        self._on_body_mouse_wheel(event)
-        return "break"
-
-    def _on_notebook_touchpad_scroll(self, event):
-        self._on_body_touchpad_scroll(event)
-        return "break"
 
     def _create_source_panel(self, main):
         source_frame = ttk.LabelFrame(main, text="Source: this machine's Traktor collection")

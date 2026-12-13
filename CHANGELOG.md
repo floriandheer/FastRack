@@ -124,6 +124,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `requirements.txt` when present.
 
 ### Fixed
+- **Trackpad scrolling works everywhere the mouse wheel does** — on Windows and macOS, a
+  two-finger swipe now scrolls every scrollable area: the side panels, project grids and lists,
+  the left column, Settings pages, and the tables and logs in every tool. Scrolling is
+  handled in one place (`modules/shared_wheel_scroll.py`): whatever scrollable area is under the
+  pointer scrolls, by the pixel, so small trackpad movements are smooth and work in both
+  directions (Windows tables used to scroll one way only). Scrolling over a dropdown or a tab
+  bar now scrolls the page instead of changing the value or the tab. Scrolling in a dialog
+  never moves the window behind it.
 - **Refresh (F5) no longer deletes the project database** — it used to delete the database and
   import every project again, losing project notes, order links and archive history, and leaving an
   empty list if the scan failed. It now syncs: new folders are added, a project whose folder was

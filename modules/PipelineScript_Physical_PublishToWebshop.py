@@ -31,6 +31,7 @@ from shared_logging import get_logger, setup_logging
 from rack_settings import get_rack_settings
 from shared_open_path import open_path
 from shared_color_button import make_button
+from shared_wheel_scroll import install_wheel_scrolling
 
 MODULE_NAME = "publish_to_webshop"
 logger = get_logger(MODULE_NAME)
@@ -131,6 +132,7 @@ def sync_publish_to_webshop(project_folder: Path) -> Tuple[List[str], List[str],
 def _show_summary(project_folder: Path, dest_dir: Path,
                   added: List[str], removed: List[str], skipped: List[str]):
     root = tk.Tk()
+    install_wheel_scrolling(root)
     root.title("Publish Photos to Webshop")
     root.geometry("640x420")
     root.configure(bg="#0d1117")

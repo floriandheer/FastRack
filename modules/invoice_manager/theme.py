@@ -143,7 +143,9 @@ def install_styles(root: tk.Misc, *, set_theme: bool = True) -> None:
 
     # Scrollbar: the shared flat look, trough matching this app's background
     from shared_scrollbar_style import apply_clean_scrollbars
+    from shared_wheel_scroll import install_wheel_scrolling
     apply_clean_scrollbars(root)
+    install_wheel_scrolling(root)
     style.configure("InvApp.Vertical.TScrollbar", troughcolor=C["bg"], bordercolor=C["bg"])
 
     # Separator

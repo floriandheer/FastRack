@@ -82,9 +82,12 @@ def apply_category_icon(root, category: Optional[str] = None) -> Optional[str]:
     failure — module windows must keep working if assets are missing.
     """
     # Every tool window passes through here right after creating its root,
-    # so this is also where they all pick up the shared scrollbar look.
+    # so this is also where they all pick up the shared scrollbar look and
+    # the app-wide mouse wheel + trackpad scrolling.
     from shared_scrollbar_style import apply_clean_scrollbars
+    from shared_wheel_scroll import install_wheel_scrolling
     apply_clean_scrollbars(root)
+    install_wheel_scrolling(root)
     try:
         if category is None:
             category = _AUTO_CATEGORY or _detect_category()

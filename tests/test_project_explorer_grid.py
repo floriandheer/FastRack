@@ -181,8 +181,8 @@ def test_a_trackpad_swipe_scrolls_the_grid(app, tk_window):
 
 
 def test_the_trackpad_still_scrolls_the_grid_after_the_left_column_was_used(app, tk_window):
-    """Embedded in the hub, the grid shares one Tk interpreter with the left column's ScrollableFrame, which
-    unbinds the global scroll bindings whenever the pointer leaves it (e.g. after clicking a category)."""
+    """Embedded in the hub, the grid shares one Tk interpreter with the left column's ScrollableFrame; the pointer
+    entering and leaving that column (e.g. to click a category) must not switch the grid's scrolling off."""
     from shared_scrollable_frame import ScrollableFrame
     if not _has_touchpad_scroll(tk_window):
         pytest.skip("this Tk predates TIP 684 and has no <TouchpadScroll>")

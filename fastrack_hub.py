@@ -59,6 +59,7 @@ from rack_settings import get_rack_settings, join_native_path
 from shared_open_path import open_path
 from shared_scrollable_frame import ScrollableFrame
 from shared_scrollbar_style import apply_clean_scrollbars, clean_scrollbar_style
+from shared_wheel_scroll import install_wheel_scrolling
 
 from ui_theme import COLORS, CATEGORY_COLORS, make_flat_button, run_without_flicker
 from ui_pipeline_categories import (
@@ -271,6 +272,8 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
 
         # Shared flat scrollbar look (same as the Sandbox browser's)
         apply_clean_scrollbars(self.root)
+        # Mouse wheel + trackpad scrolling for every scrollable area
+        install_wheel_scrolling(self.root)
 
     def create_layout(self):
         """Create the main layout."""
@@ -638,9 +641,6 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self._left_sync_pending = False
         self._left_reveal_until = 0.0
         self.left_canvas.bind("<Configure>", self._queue_left_scroll_sync, add="+")
-        self._left_wheel_active = False
-        self.left_scroll_area.bind("<Enter>", self._activate_left_wheel, add="+")
-        self.left_scroll_area.bind("<Leave>", self._maybe_deactivate_left_wheel, add="+")
 
         # ═══════════════════════════════════════════════════════════
         # CATEGORIES SECTION (includes scope toggles)
@@ -791,9 +791,6 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             w.bind("<Configure>", self._queue_left_scroll_sync, add="+")
             w.bind("<Map>", self._queue_left_scroll_sync, add="+")
             w.bind("<Unmap>", self._queue_left_scroll_sync, add="+")
-        # Leaving the tools list drops its wheel binding; hand the wheel
-        # back to the outer panel if the pointer is still over it.
-        self.tools_scroll.bind("<Leave>", self._activate_left_wheel_if_inside, add="+")
 
         # ═══════════════════════════════════════════════════════════
         # RIGHT PANEL: Project Tracker (creative categories) OR
@@ -1171,46 +1168,6 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self._queue_left_scroll_sync()
         for delay in (150, 400):
             self.root.after(delay, self._queue_left_scroll_sync)
-
-    def _on_left_wheel(self, event):
-        if not self._left_scrollbar_shown:
-            return "break"
-        if getattr(event, "num", None) == 4 or event.delta > 0:
-            units = -1
-        elif getattr(event, "num", None) == 5 or event.delta < 0:
-            units = 1
-        else:
-            return "break"
-        self.left_canvas.yview_scroll(units, "units")
-        return "break"
-
-    def _activate_left_wheel(self, _event=None):
-        self._left_wheel_active = True
-        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            self.left_canvas.bind_all(seq, self._on_left_wheel)
-
-    def _activate_left_wheel_if_inside(self, event):
-        try:
-            under = self.root.winfo_containing(event.x_root, event.y_root)
-        except (tk.TclError, KeyError):
-            return
-        area = str(self.left_scroll_area)
-        if under is not None and (str(under) == area or str(under).startswith(area + ".")):
-            # After the tools list's own <Leave> handler has unbound it.
-            self.root.after_idle(self._activate_left_wheel)
-
-    def _maybe_deactivate_left_wheel(self, event):
-        try:
-            under = self.root.winfo_containing(event.x_root, event.y_root)
-            area = str(self.left_scroll_area)
-            if under is not None and (str(under) == area or str(under).startswith(area + ".")):
-                return
-        except (tk.TclError, KeyError):
-            pass
-        if self._left_wheel_active:
-            self._left_wheel_active = False
-            for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-                self.left_canvas.unbind_all(seq)
 
     def _scroll_left_into_view(self, widget):
         """Scroll the whole left panel (only when it overflows) to show `widget`."""

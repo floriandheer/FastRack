@@ -382,7 +382,10 @@ if __name__ == "__main__":
     from shared_project_db import ProjectDatabase
 
     # Test window
+    from shared_wheel_scroll import install_wheel_scrolling
+
     root = tk.Tk()
+    install_wheel_scrolling(root)
     root.title("Autocomplete Test")
     root.geometry("400x300")
 
