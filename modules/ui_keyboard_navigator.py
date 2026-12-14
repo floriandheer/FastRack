@@ -10,6 +10,7 @@ from tkinter import ttk
 
 from ui_theme import COLORS
 from ui_pipeline_categories import PIPELINE_CATEGORIES
+import pipeline_layout
 from shared_side_panel import SIDE_PANEL_BG
 from shared_selection_style import FocusRing
 
@@ -50,10 +51,6 @@ class KeyboardNavigatorMixin:
 
     _CATEGORY_GRID_COLS = 2
 
-    # Full-width banner buttons that take a row of their own (wherever
-    # they sit in CATEGORY_ORDER); everything else fills 2-wide rows.
-    _CATEGORY_SOLO_KEYS = ("SANDBOX",)
-
     @property
     def NAV_ORDER(self):
         """Every selectable square of the sidebar, in reading order:
@@ -61,29 +58,25 @@ class KeyboardNavigatorMixin:
         them as one grid; the Operations heading is only a divider."""
         return list(self.CATEGORY_ORDER) + list(self.OPERATIONS_ORDER)
 
+    def _is_banner(self, key):
+        """Full-width banner buttons take a row of their own; the hub sets
+        _banner_keys from the pipeline layout (Sandbox by default)."""
+        keys = getattr(self, "_banner_keys", None)
+        if keys is None:
+            layout = pipeline_layout.current_layout()
+            keys = {k.upper() for s in layout["sections"] for k in s["items"]
+                    if pipeline_layout.item_style(layout, k) == pipeline_layout.STYLE_BANNER}
+        return key in keys
+
     def _category_grid_rows(self):
         """Row layout of the selection grid: lists of NAV_ORDER indices,
-        2 per row, with banner items (Sandbox) on a row alone, and the
-        operations starting a row of their own."""
+        2 per row, with banner items on a row alone, and the operations
+        starting a row of their own (the same rows the sidebar shows)."""
         cols = self._CATEGORY_GRID_COLS
-        rows, current = [], []
-        first_operation = len(self.CATEGORY_ORDER)
-        for i, key in enumerate(self.NAV_ORDER):
-            if i == first_operation and current:
-                rows.append(current)
-                current = []
-            if key in self._CATEGORY_SOLO_KEYS:
-                if current:
-                    rows.append(current)
-                    current = []
-                rows.append([i])
-                continue
-            current.append(i)
-            if len(current) == cols:
-                rows.append(current)
-                current = []
-        if current:
-            rows.append(current)
+        offset = len(self.CATEGORY_ORDER)
+        rows = pipeline_layout.grid_rows(self.CATEGORY_ORDER, self._is_banner, cols)
+        rows += [[offset + i for i in row]
+                 for row in pipeline_layout.grid_rows(self.OPERATIONS_ORDER, self._is_banner, cols)]
         return rows
 
     def _category_row_col(self, rows):
@@ -378,7 +371,9 @@ class KeyboardNavigatorMixin:
         """Quick select a category via Shift+Letter."""
         if not self._should_handle_keyboard():
             return
-        if category_key in PIPELINE_CATEGORIES:
+        # Only what is on the sidebar (an item removed in Rack Settings >
+        # Pipeline has no shortcut).
+        if category_key in PIPELINE_CATEGORIES and category_key in self.NAV_ORDER:
             self._select_category(category_key)
             # Update focus index
             if category_key in self.NAV_ORDER:

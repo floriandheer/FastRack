@@ -129,6 +129,17 @@ CREATIVE_CATEGORIES, BUSINESS_CATEGORIES = _build_menu()
 PIPELINE_CATEGORIES = {**CREATIVE_CATEGORIES, **BUSINESS_CATEGORIES}
 
 
+def refresh_category_labels():
+    """Copy each category's (possibly user-renamed) name and icon from
+    CATEGORIES into the menu entries, in place, so every holder of these
+    dicts sees the change."""
+    for name, cat in CATEGORIES.items():
+        entry = PIPELINE_CATEGORIES.get(name.upper())
+        if entry is not None:
+            entry["name"] = cat["display_name"]
+            entry["icon"] = cat["emoji"]
+
+
 def resolve_tool_ref(ref):
     """``(category, subtype or None, script key)`` -> ``(category_key,
     script_key, subcat_key, script_data)`` in the UPPER-cased menu keys

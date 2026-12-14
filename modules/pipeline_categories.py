@@ -1042,3 +1042,46 @@ def all_legacy_aliases() -> Dict[str, str]:
             for alias in sub.get("legacy_project_types", []):
                 out[alias] = pt
     return out
+
+
+# ---- user overrides (Rack Settings > Pipeline) ----
+#
+# The values above are what FastRack ships with. pipeline_layout holds the
+# user's renames / icons / colours; they are applied onto CATEGORIES here so
+# everything derived from it (menus, colour tables, project_type_info) shows
+# them. The shipped values stay available through category_default().
+
+_LABEL_FIELDS = ("display_name", "emoji", "color")
+_SHIPPED: Dict[str, Dict[str, str]] = {
+    name: {f: cat[f] for f in _LABEL_FIELDS} for name, cat in CATEGORIES.items()
+}
+
+
+def category_default(name: str, field: str) -> str:
+    """The shipped display_name / emoji / color of a category."""
+    return _SHIPPED.get(name, {}).get(field, "")
+
+
+def apply_label_overrides(overrides: Dict[str, Dict[str, str]]) -> None:
+    """Set every category's display_name / emoji / color to its shipped
+    value, then apply ``overrides`` ({category: {field: value}}), and
+    rebuild the project_type index that copies them."""
+    global _PROJECT_TYPE_INDEX
+    for name, cat in CATEGORIES.items():
+        cat.update(_SHIPPED[name])
+        for field, value in (overrides.get(name) or {}).items():
+            if field in _LABEL_FIELDS and value:
+                cat[field] = value
+    _PROJECT_TYPE_INDEX = _build_project_type_index()
+
+
+def _apply_saved_overrides() -> None:
+    try:
+        import pipeline_layout
+        apply_label_overrides(pipeline_layout.label_overrides(pipeline_layout.current_layout()))
+    except Exception:  # a broken layout file must never stop FastRack starting
+        import logging
+        logging.getLogger("pipeline").exception("Could not apply the pipeline layout")
+
+
+_apply_saved_overrides()

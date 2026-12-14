@@ -38,11 +38,17 @@ COLORS = {
 # Category colors — built from the unified pipeline_categories.CATEGORIES.
 # Both TitleCase and UPPER keys are exposed so existing callers don't break.
 CATEGORY_COLORS = {}
-for _name, _cat in _CATEGORIES.items():
-    _color = _cat["color"]
-    CATEGORY_COLORS[_name] = _color
-    CATEGORY_COLORS[_name.upper()] = _color
-del _name, _cat, _color
+
+
+def refresh_category_colors():
+    """(Re)fill CATEGORY_COLORS in place from CATEGORIES, e.g. after the
+    user changed a colour in Rack Settings > Pipeline."""
+    for name, cat in _CATEGORIES.items():
+        CATEGORY_COLORS[name] = cat["color"]
+        CATEGORY_COLORS[name.upper()] = cat["color"]
+
+
+refresh_category_colors()
 
 
 def make_flat_button(parent, text, command, bg, fg, font, hover_bg=None,

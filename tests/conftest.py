@@ -1,6 +1,14 @@
 """Shared test fixtures."""
 
+import os
+import tempfile
 import tkinter as tk
+from pathlib import Path
+
+# Never read (or write) the user's real pipeline layout from a test: point it
+# at an empty folder of the run's own, so every test sees the shipped layout.
+os.environ["FASTRACK_PIPELINE_LAYOUT"] = str(
+    Path(tempfile.mkdtemp(prefix="fastrack_layout_")) / "pipeline_layout.json")
 
 import pytest
 

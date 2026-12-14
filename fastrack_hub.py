@@ -61,11 +61,14 @@ from shared_scrollable_frame import ScrollableFrame
 from shared_scrollbar_style import apply_clean_scrollbars, clean_scrollbar_style
 from shared_wheel_scroll import install_wheel_scrolling
 
-from ui_theme import COLORS, CATEGORY_COLORS, make_flat_button, run_without_flicker
+from ui_theme import COLORS, CATEGORY_COLORS, make_flat_button, run_without_flicker, refresh_category_colors
 from ui_pipeline_categories import (
     APP_NAME, APP_VERSION, LOGO_PATH,
     CREATIVE_CATEGORIES, BUSINESS_CATEGORIES, PIPELINE_CATEGORIES, resolve_tool_ref, all_tool_refs,
+    refresh_category_labels,
 )
+import pipeline_layout
+from pipeline_categories import apply_label_overrides
 from ui_config_manager import ConfigManager
 from ui_settings_dialog import SettingsDialog
 from ui_category_settings import CategorySettingsDialog
@@ -201,9 +204,10 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self._preload_failed = set()
         self._tools_page = None            # tools page currently packed
 
-        # Layout constants for keyboard navigation
-        self.CATEGORY_ORDER = ["SANDBOX", "VISUAL", "REALTIME", "AUDIO", "PHYSICAL", "PHOTO", "WEB"]
-        self.OPERATIONS_ORDER = ["BUSINESS", "DATA"]
+        # Sidebar order (the two sections) and button styles come from the
+        # user's pipeline layout (Rack Settings > Pipeline); see
+        # _load_sidebar_layout.
+        self._load_sidebar_layout()
         self.DEFAULT_CATEGORY = "VISUAL"   # selected on a first run
         self.SCOPE_ORDER = ["personal", "client"]
         self.STATUS_ORDER = ["active", "archived", "all"]
@@ -587,9 +591,9 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # the bar's two pieces meet without a break.
         self.cat_header_row = cat_header_row
 
-        cat_header = tk.Label(
+        cat_header = self.cat_header = tk.Label(
             cat_header_row,
-            text="CATEGORIES",
+            text=self._section_heading("categories"),
             font=font.Font(family="Segoe UI", size=9, weight="bold"),
             fg=COLORS["text_secondary"],
             bg=COLORS["bg_card"],
@@ -660,32 +664,6 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # writes go through it (toggle_category / set_categories).
         self.selected_categories = list(self.session.categories)
 
-        # Category order and data
-        category_order = ["VISUAL", "REALTIME", "AUDIO", "PHYSICAL", "PHOTO", "WEB"]
-
-        # Sandbox — wide banner button, top row of the categories grid
-        # (spans both columns). Lives here rather than under Operations
-        # since it behaves like a category for selection/WASD purposes:
-        # it's part of CATEGORY_ORDER and toggles via self.session.toggle_category
-        # like any other category button.
-        first_row = 0
-        if "SANDBOX" in BUSINESS_CATEGORIES:
-            sandbox_data = BUSINESS_CATEGORIES["SANDBOX"]
-            sandbox_btn = self._create_sandbox_button(self.cat_grid, "SANDBOX", sandbox_data)
-            sandbox_btn.grid(row=0, column=0, columnspan=2, padx=4, pady=4, sticky="nsew")
-            first_row = 1
-
-        for idx, category_key in enumerate(category_order):
-            if category_key not in CREATIVE_CATEGORIES:
-                continue
-
-            category_data = CREATIVE_CATEGORIES[category_key]
-            row = first_row + idx // 2
-            col = idx % 2
-
-            btn = self._create_category_button(self.cat_grid, category_key, category_data)
-            btn.grid(row=row, column=col, padx=4, pady=4, sticky="nsew")
-
         # Configure grid columns to be equal
         self.cat_grid.columnconfigure(0, weight=1)
         self.cat_grid.columnconfigure(1, weight=1)
@@ -698,9 +676,9 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self.operations_section.pack(fill=tk.X, pady=(24, 0))
 
         # Operations header
-        ops_header = tk.Label(
+        ops_header = self.ops_header = tk.Label(
             self.operations_section,
-            text="OPERATIONS",
+            text=self._section_heading("operations"),
             font=font.Font(family="Segoe UI", size=9, weight="bold"),
             fg=COLORS["text_secondary"],
             bg=COLORS["bg_card"],
@@ -714,23 +692,12 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self.ops_grid = tk.Frame(self.operations_section, bg=COLORS["bg_card"])
         self.ops_grid.pack(fill=tk.X)
 
-        # Operations order and data
-        operations_order = ["BUSINESS", "DATA"]
-
-        for idx, ops_key in enumerate(operations_order):
-            if ops_key not in BUSINESS_CATEGORIES:
-                continue
-
-            ops_data = BUSINESS_CATEGORIES[ops_key]
-            row = idx // 2
-            col = idx % 2
-
-            btn = self._create_category_button(self.ops_grid, ops_key, ops_data)
-            btn.grid(row=row, column=col, padx=4, pady=4, sticky="nsew")
-
         # Configure grid columns to be equal
         self.ops_grid.columnconfigure(0, weight=1)
         self.ops_grid.columnconfigure(1, weight=1)
+
+        # The buttons of both sections, in the user's layout.
+        self._populate_selection_grids()
 
         # ═══════════════════════════════════════════════════════════
         # SELECTED CATEGORY PANEL (below operations, as separate panel)
@@ -1527,7 +1494,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             saved_list = [legacy] if legacy else []
         # Something is always selected: on a first run (or when the saved
         # category no longer exists) that is the first category.
-        valid = [k for k in saved_list if k in PIPELINE_CATEGORIES] or [self.DEFAULT_CATEGORY]
+        valid = [k for k in saved_list if k in self.NAV_ORDER] or [self._fallback_category()]
         self.session.set_categories(valid)
         # The session was seeded with these same values at __init__, so
         # set_categories may no-op and listeners never fire. Sync the UI
@@ -1559,18 +1526,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         icon = category_data.get("icon", "")
         name = category_data.get("name", category_key)
 
-        # Shortcut mapping for categories
-        shortcut_map = {
-            "VISUAL": "Shift+V",
-            "REALTIME": "Shift+R",
-            "AUDIO": "Shift+A",
-            "PHYSICAL": "Shift+P",
-            "PHOTO": "Shift+H",
-            "WEB": "Shift+W",
-            "BUSINESS": "Shift+B",
-            "DATA": "Shift+D",
-        }
-        shortcut = shortcut_map.get(category_key, "")
+        shortcut = self.CATEGORY_SHORTCUTS.get(category_key, "")
 
         # Button container (square)
         btn_size = 115
@@ -1654,8 +1610,9 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
 
         return btn_frame
 
-    def _create_sandbox_button(self, parent, category_key, category_data):
-        """Create the wide, short Sandbox banner button.
+    def _create_banner_button(self, parent, category_key, category_data):
+        """Create a wide, short banner button (the "banner" style; the
+        Sandbox ships with it).
 
         Unlike _create_category_button's square icon-over-name layout (which
         needs ~70px of vertical room), this lays icon and name out side by
@@ -1697,12 +1654,16 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             "color": color
         }
 
+        shortcut = self.CATEGORY_SHORTCUTS.get(category_key, "")
+
         def on_enter(e):
             if category_key not in self.selected_categories:
                 btn_frame.configure(bg=COLORS["bg_hover"])
                 content.configure(bg=COLORS["bg_hover"])
                 icon_label.configure(bg=COLORS["bg_hover"], fg=color)
                 name_label.configure(bg=COLORS["bg_hover"])
+            if shortcut and hasattr(self, 'header_hint_label'):
+                self.header_hint_label.config(text=f"Shortcut: {shortcut}")
 
         def on_leave(e):
             if category_key not in self.selected_categories:
@@ -1710,16 +1671,127 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
                 content.configure(bg=COLORS["bg_secondary"])
                 icon_label.configure(bg=COLORS["bg_secondary"], fg=color)
                 name_label.configure(bg=COLORS["bg_secondary"])
+            if hasattr(self, 'header_hint_label'):
+                self.header_hint_label.config(text="")
 
         def on_click(e):
             self.session.toggle_category(category_key, additive=event_has_shift(e))
+
+        def on_right_click(e):
+            self.open_category_settings(category_key)
 
         for widget in [btn_frame, content, icon_label, name_label]:
             widget.bind("<Enter>", on_enter)
             widget.bind("<Leave>", on_leave)
             widget.bind("<Button-1>", on_click)
+            if has_category_settings(category_key):
+                widget.bind("<Button-3>", on_right_click)
 
         return btn_frame
+
+    # ------------------------------------------------------------------
+    # Sidebar layout (Rack Settings > Pipeline)
+    # ------------------------------------------------------------------
+
+    CATEGORY_SHORTCUTS = {
+        "VISUAL": "Shift+V",
+        "REALTIME": "Shift+R",
+        "AUDIO": "Shift+A",
+        "PHYSICAL": "Shift+P",
+        "PHOTO": "Shift+H",
+        "WEB": "Shift+W",
+        "BUSINESS": "Shift+B",
+        "DATA": "Shift+D",
+    }
+
+    def _load_sidebar_layout(self):
+        """Take the section order and button styles from the current
+        pipeline layout (menu keys are the UPPER-cased category keys)."""
+        layout = pipeline_layout.current_layout()
+        self._sidebar_layout = layout
+
+        def menu_keys(section_key):
+            return [k.upper() for k in pipeline_layout.section_items(layout, section_key)
+                    if k.upper() in PIPELINE_CATEGORIES]
+
+        self.CATEGORY_ORDER = menu_keys("categories")
+        self.OPERATIONS_ORDER = menu_keys("operations")
+        self._banner_keys = {
+            k.upper() for s in layout["sections"] for k in s["items"]
+            if pipeline_layout.item_style(layout, k) == pipeline_layout.STYLE_BANNER}
+
+    def _section_heading(self, section_key):
+        return pipeline_layout.section_title(self._sidebar_layout, section_key).upper()
+
+    def _fallback_category(self):
+        """What to select when nothing (valid) is: the first-run default if
+        it is on the sidebar, else the first item there."""
+        order = self.NAV_ORDER
+        return self.DEFAULT_CATEGORY if self.DEFAULT_CATEGORY in order else order[0]
+
+    def _populate_selection_grids(self):
+        """(Re)build the buttons of both sidebar sections: tiles two per
+        row, banners on a row of their own (same rows as the arrow keys
+        use, see _category_grid_rows). An empty section hides."""
+        self.category_buttons = {}
+        for grid, order in ((self.cat_grid, self.CATEGORY_ORDER),
+                            (self.ops_grid, self.OPERATIONS_ORDER)):
+            for child in grid.winfo_children():
+                child.destroy()
+            rows = pipeline_layout.grid_rows(order, self._is_banner)
+            for r, indices in enumerate(rows):
+                for c, i in enumerate(indices):
+                    key = order[i]
+                    data = PIPELINE_CATEGORIES[key]
+                    if self._is_banner(key):
+                        btn = self._create_banner_button(grid, key, data)
+                        btn.grid(row=r, column=0, columnspan=2, padx=4, pady=4, sticky="nsew")
+                    else:
+                        btn = self._create_category_button(grid, key, data)
+                        btn.grid(row=r, column=c, padx=4, pady=4, sticky="nsew")
+        # An empty section takes no room (its title would head nothing).
+        if self.CATEGORY_ORDER:
+            if not self.categories_section.winfo_ismapped():
+                self.categories_section.pack(fill=tk.X, before=self.operations_section)
+        else:
+            self.categories_section.pack_forget()
+        if self.OPERATIONS_ORDER:
+            pad = (24, 0) if self.CATEGORY_ORDER else (0, 0)
+            self.operations_section.pack(fill=tk.X, pady=pad)
+        else:
+            self.operations_section.pack_forget()
+        self.cat_header.config(text=self._section_heading("categories")
+                               if self.CATEGORY_ORDER else self._section_heading("operations"))
+        self.ops_header.config(text=self._section_heading("operations"))
+        # With Categories empty the fixed top title stands for Operations,
+        # so don't repeat it inside the section.
+        if self.CATEGORY_ORDER:
+            if not self.ops_header.winfo_manager():
+                self.ops_header.pack(anchor="w", before=self.ops_grid,
+                                     padx=(self.LEFT_CONTENT_INSET - self.LEFT_SECTION_PADX, 0),
+                                     pady=(0, self.LEFT_HEADER_GAP))
+        else:
+            self.ops_header.pack_forget()
+
+    def apply_pipeline_layout(self):
+        """Rack Settings > Pipeline was saved: show the new names, icons,
+        colours, order and styles right away."""
+        layout = pipeline_layout.reload_current()
+        apply_label_overrides(pipeline_layout.label_overrides(layout))
+        refresh_category_colors()
+        refresh_category_labels()
+        self._load_sidebar_layout()
+        self._populate_selection_grids()
+        # Tool pages carry category names/icons; rebuild them on next view.
+        self._clear_tools_pages()
+        order = self.NAV_ORDER
+        kept = [k for k in self.selected_categories if k in order] or [self._fallback_category()]
+        if kept != list(self.selected_categories):
+            self.session.set_categories(kept)
+        self._sync_focus_to_selection()
+        self._apply_categories()
+        self._flush_category_apply()
+        self._update_panel_focus()
 
     @property
     def primary_category(self):
@@ -2622,7 +2694,8 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             return
 
         prev_on_bottom = self.settings.get_always_on_bottom()
-        dialog = self._settings_dialog = SettingsDialog(self.root, self.settings)
+        dialog = self._settings_dialog = SettingsDialog(
+            self.root, self.settings, on_pipeline_saved=self.apply_pipeline_layout)
         saved = dialog.show()
         self._settings_dialog = None
         if saved:
