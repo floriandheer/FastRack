@@ -675,8 +675,9 @@ class KeyboardNavigatorMixin:
                 bars.pop(key, None)  # host destroyed; rebuilt on next update
 
         # Side panels (Selected Project / Selected Dataset): a bar along
-        # their content's left edge (just right of the fold bar) while D has
-        # moved focus into them.
+        # the panel's left edge while D has moved focus into them. Its text
+        # starts SIDE_PANEL_PAD in, the same inset as the sidebar's, so the
+        # bar sits as far from the text on both sides.
         lit_host = self._details_host() if focused == "details" else None
         for host in self._details_hosts():
             frame = getattr(host, "details_content", None) or getattr(host, "details_frame", None)

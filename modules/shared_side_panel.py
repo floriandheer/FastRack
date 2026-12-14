@@ -11,7 +11,10 @@ SIDE_PANEL_MIN_WIDTH = 280
 SIDE_PANEL_MAX_WIDTH = 400
 SIDE_PANEL_WIDTH_FRACTION = 0.26
 SIDE_PANEL_RAIL_WIDTH = 34   # folded: just the toggle bar (ToggleBar)
-SIDE_PANEL_PAD = 14          # left/right padding of its content
+# Left/right padding of its content. The sidebar uses the same inset
+# (fastrack_hub LEFT_CONTENT_INSET), so on both sides the keyboard-focus bar
+# at the panel's edge sits the same distance from the text.
+SIDE_PANEL_PAD = 19
 
 
 def side_panel_width(outer_width: int, collapsed: bool = False) -> int:
@@ -24,7 +27,8 @@ def side_panel_width(outer_width: int, collapsed: bool = False) -> int:
         min(SIDE_PANEL_MAX_WIDTH, int(outer_width * SIDE_PANEL_WIDTH_FRACTION)))
 
 
-# The fold handle: a full-height bar along the panel's left edge, as wide as
+# The fold handle: a full-height bar along the panel's outer edge (the side
+# it folds toward, so the bar stays put when it folds), as wide as
 # the folded panel, so folding leaves exactly this bar. A shade lighter than
 # the panel so it reads as one big button.
 SIDE_PANEL_BAR_BG = "#262c36"
@@ -38,7 +42,8 @@ class ToggleBar:
 
     `fold_glyph` shows while the panel is open, `unfold_glyph` while it is
     folded. `hint` goes to `hint_callback` on hover (the status bar).
-    Pack `.frame` yourself (side=tk.LEFT, fill=tk.Y).
+    Pack `.frame` yourself on the panel's outer edge (the left sidebar:
+    side=tk.LEFT; the right-hand panels: side=tk.RIGHT), fill=tk.Y.
     """
 
     def __init__(self, parent, *, on_toggle, fold_glyph, unfold_glyph,

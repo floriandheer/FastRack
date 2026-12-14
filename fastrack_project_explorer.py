@@ -2054,13 +2054,14 @@ class ProjectTrackerApp:
         self._details_width = None
         self._details_wrap_labels = []
 
-        # Fold handle: a full-height bar down the panel's left edge; folded,
+        # Fold handle: a full-height bar down the panel's outer (right) edge,
+        # so it stays put when the panel folds; folded,
         # the panel is just this bar. Clicking anywhere on it toggles (E).
         self.details_bar = ToggleBar(
             self.details_frame, on_toggle=self.toggle_details_panel,
             fold_glyph="»", unfold_glyph="«",
             hint="Show/Hide Project Panel: E", hint_callback=self.hint_callback)
-        self.details_bar.frame.pack(side=tk.LEFT, fill=tk.Y)
+        self.details_bar.frame.pack(side=tk.RIGHT, fill=tk.Y)
 
         # Expanded state
         self.details_content = tk.Frame(self.details_frame, bg=bg)

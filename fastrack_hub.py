@@ -54,7 +54,7 @@ SCRIPTS_DIR = os.path.join(SCRIPT_FILE_DIR, "modules")
 
 sys.path.insert(0, SCRIPTS_DIR)
 from shared_logging import get_logger, setup_logging, LOG_DIR
-from shared_side_panel import SIDE_PANEL_RAIL_WIDTH, ToggleBar
+from shared_side_panel import SIDE_PANEL_PAD, SIDE_PANEL_RAIL_WIDTH, ToggleBar
 from rack_settings import get_rack_settings, join_native_path
 from shared_open_path import open_path
 from shared_scrollable_frame import ScrollableFrame
@@ -1017,8 +1017,10 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
     LEFT_RAIL_WIDTH = SIDE_PANEL_RAIL_WIDTH
     # The sidebar's content edge: where the buttons, the Tools box and every
     # title start. Selection frame padding + the buttons' own grid padx.
-    LEFT_SECTION_PADX = 15
-    LEFT_CONTENT_INSET = LEFT_SECTION_PADX + 4
+    # Shared with the right-hand panels (shared_side_panel.SIDE_PANEL_PAD),
+    # so text sits as far from the focus bar on both sides of the window.
+    LEFT_CONTENT_INSET = SIDE_PANEL_PAD
+    LEFT_SECTION_PADX = LEFT_CONTENT_INSET - 4
     # Below each section title (Categories, Operations, Tools) before its
     # buttons. Under "CATEGORIES" it is padding inside the header row, so
     # the keyboard-focus bar runs through it without a break.

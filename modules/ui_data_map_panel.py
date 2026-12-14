@@ -425,13 +425,14 @@ class DataMapPanel(tk.Frame):
         self._details_collapsed = collapsed
         self._details_width = None
 
-        # Fold handle: a full-height bar down the panel's left edge; folded,
+        # Fold handle: a full-height bar down the panel's outer (right) edge,
+        # so it stays put when the panel folds; folded,
         # the panel is just this bar.
         self.details_bar = ToggleBar(
             self.details_frame, on_toggle=self.toggle_details_panel,
             fold_glyph="»", unfold_glyph="«",
             hint="Show/Hide Dataset Panel: E", hint_callback=self._hint)
-        self.details_bar.frame.pack(side=tk.LEFT, fill=tk.Y)
+        self.details_bar.frame.pack(side=tk.RIGHT, fill=tk.Y)
 
         self.details_content = tk.Frame(self.details_frame, bg=bg)
         header = tk.Frame(self.details_content, bg=bg)
