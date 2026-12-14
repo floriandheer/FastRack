@@ -448,6 +448,40 @@ def resolve_or_migrate_project_details(project_row: Dict) -> Optional[Path]:
     return canonical
 
 
+def ensure_project_details(project_row: Dict) -> Path:
+    """Return the project's details file, creating it when the project has
+    none yet, so details can be added at any moment (not only at project
+    creation). A new file gets the same header project creation writes
+    (shared_folder_structure_creator): Project / Client / Date, then an
+    empty NOTES section to fill in. It goes where project_details_path
+    says (_LIBRARY when the project has one, else the project root). The
+    project folder itself must exist; it is never created here.
+    """
+    path = resolve_or_migrate_project_details(project_row)
+    if path is not None:
+        return path
+    path = project_details_path(project_row)
+    if not path.parent.is_dir():
+        raise FileNotFoundError(f"Project folder not found: {path.parent}")
+    timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    lines = [
+        "PROJECT DETAILS",
+        "======================",
+        f"Generated: {timestamp}",
+        "",
+        f"Project: {project_row.get('project_name', '')}",
+        f"Client: {project_row.get('client_name', '')}",
+        f"Date: {project_row.get('date_created', '')}",
+        "",
+        "NOTES",
+        "======================",
+        "",
+    ]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    logger.info(f"Created project details file: {path}")
+    return path
+
+
 def project_details_exists(project_row: Dict) -> bool:
     """Whether this project has a details file at all — canonical or
     legacy location — without migrating it. Used to decide whether the

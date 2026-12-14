@@ -57,7 +57,7 @@ import shared_receipt_printer as receipt_printer
 from invoice_manager.wc_monitor import sanitize_filename
 from invoice_manager.order_project_linker import (
     resolve_or_migrate_project_details, resolve_or_fetch_order_details, resolve_or_fetch_invoice,
-    project_details_exists, get_website_url, set_website_url,
+    project_details_exists, ensure_project_details, get_website_url, set_website_url,
 )
 from shared_color_button import make_toggle_button
 from shared_scrollable_frame import ScrollableFrame
@@ -2226,11 +2226,12 @@ class ProjectTrackerApp:
         # truth, so hand-editing it there works too. Left-click opens it,
         # or prompts to set one if it's still empty; right-click always
         # opens the edit prompt.
-        website_frame, self.website_label = link_row(
+        # Only Web projects have a website, so the row is shown for those
+        # only (_display_project_details).
+        self.website_frame, self.website_label = link_row(
             "Website", self._open_website, self._edit_website_url,
             "Click: open  ·  Right-click: edit URL",
         )
-        website_frame.pack(**self._DETAILS_ROW_PACK)
 
         # --- Documents ---
         # Every category has Project Details (in _LIBRARY, or the root without one), so it is always
@@ -3958,19 +3959,27 @@ class ProjectTrackerApp:
             self.raw_path_label.config(text=stored_path)
             self._current_raw_path = stored_path
 
-        website_url = get_website_url(project)
-        self.website_label.config(text=website_url if website_url else "Click to set")
+        if project_type_info(project.get("project_type", "")).get("category") == "Web":
+            website_url = get_website_url(project)
+            self.website_label.config(text=website_url if website_url else "Click to set")
+            self.website_frame.pack(after=self.raw_path_frame, **self._DETAILS_ROW_PACK)
+        else:
+            self.website_frame.pack_forget()
 
         # Enable buttons
         self.open_btn.config(state=tk.NORMAL)
         self.rename_btn.config(state=tk.NORMAL)
         self._set_deck_btn_state(tk.NORMAL)
 
-        # Project Details is available for any project, any category, but
-        # only once a details file actually exists for it. Order Details /
+        # Project Details works for any project, any category, at any
+        # moment: without a details file yet the button reads "Add Project
+        # Details" and creates one (_open_project_details). Order Details /
         # Invoice only apply once a project is linked to a WooCommerce
         # order (metadata.woo_order_number/woo_order_id).
-        self.project_details_btn.config(state=tk.NORMAL if project_details_exists(project) else tk.DISABLED)
+        has_details = project_details_exists(project)
+        self.project_details_btn.config(state=tk.NORMAL)
+        self.project_details_btn.configure(
+            text="Project Details" if has_details else "Add Project Details")
         has_order_link = bool(project.get("metadata", {}).get("woo_order_number"))
         self.order_details_btn.config(state=tk.NORMAL if has_order_link else tk.DISABLED)
         self.invoice_btn.config(state=tk.NORMAL if has_order_link else tk.DISABLED)
@@ -4444,19 +4453,23 @@ class ProjectTrackerApp:
             messagebox.showerror("Error", f"Failed to open file:\n{str(e)}")
 
     def _open_project_details(self):
-        """Open (or migrate-then-open) the selected project's own details
-        file. Works for any category — pure local file I/O, no network."""
-        if not self.selected_project:
+        """Open the selected project's own details file, creating it first
+        when the project has none yet (ensure_project_details), migrating
+        one from an older location if found. Works for any category — pure
+        local file I/O, no network."""
+        project = self.selected_project
+        if not project:
             return
+        existed = project_details_exists(project)
         try:
-            path = resolve_or_migrate_project_details(self.selected_project)
+            path = ensure_project_details(project)
         except Exception as e:
             logger.error(f"Failed to resolve project details: {e}")
             messagebox.showerror("Project Details", f"Could not open project details:\n{str(e)}")
             return
-        if not path:
-            messagebox.showinfo("Project Details", "No project details file found for this project.")
-            return
+        if not existed:
+            self._update_status(f"Created project details: {path}")
+            self._display_project_details(project)
         self._open_document(path)
 
     def _print_project_details(self):
