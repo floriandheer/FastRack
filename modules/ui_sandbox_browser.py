@@ -20,8 +20,12 @@ from typing import Dict, List, Optional, Tuple
 
 from shared_appdata import get_appdata_path
 from shared_logging import get_logger
+from shared_selection_style import (
+    ITEM_BG, ITEM_BG_SELECTED, paint_widget_card, style_treeview_selection,
+)
 from shared_side_panel import (
-    SIDE_PANEL_BG, SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_PAD, side_panel_width,
+    SIDE_PANEL_BG, SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_PAD, SIDE_PANEL_RAIL_WIDTH,
+    ToggleBar, side_panel_width,
 )
 from ui_theme import COLORS
 from sandbox_tag_store import SandboxTagStore
@@ -39,10 +43,11 @@ logger = get_logger(__name__)
 _LOADING_PLACEHOLDER = "…loading…"
 _NOTE_MARK = " \u270E"  # pencil: this file has a note
 
-# Same dark surfaces the project explorer uses.
+# Same dark surfaces the project explorer uses; the card and selected
+# colours (and how selection is drawn) come from shared_selection_style.
 _BG = "#0d1117"
-_CARD_BG = "#1c2128"
-_CARD_BG_SELECTED = "#2d333b"
+_CARD_BG = ITEM_BG
+_CARD_BG_SELECTED = ITEM_BG_SELECTED
 _ACCENT = "#58a6ff"
 _MUTED = "#8b949e"
 
@@ -188,8 +193,7 @@ class SandboxBrowserPanel(tk.Frame):
         for name, bg in (("Sandbox.Treeview", _BG), ("SandboxSide.Treeview", _BG)):
             style.configure(name, background=bg, foreground="white", fieldbackground=bg,
                             borderwidth=0, rowheight=_LIST_BASE_ROW if name == "Sandbox.Treeview" else 24)
-            style.map(name, background=[("selected", _CARD_BG_SELECTED)],
-                      foreground=[("selected", "white")])
+            style_treeview_selection(style, name)
             style.layout(name, [(f"{name}.treearea", {"sticky": "nswe"})])
         style.configure("Sandbox.Treeview.Heading", background=_CARD_BG, foreground="white",
                         font=("Arial", 10, "bold"), relief="flat", borderwidth=0,
@@ -338,38 +342,20 @@ class SandboxBrowserPanel(tk.Frame):
         self._details_width = None
         self._wrap_labels: List[tk.Label] = []
 
-        def bind_toggle(*widgets, glyph):
-            def on_enter(_e):
-                glyph.configure(fg="white")
-                if self.hint_callback:
-                    self.hint_callback("Show/Hide Item Panel: E")
-
-            def on_leave(_e):
-                glyph.configure(fg=_MUTED)
-                if self.hint_callback:
-                    self.hint_callback("")
-
-            for w in widgets:
-                w.configure(cursor="hand2")
-                w.bind("<Button-1>", lambda e: self.toggle_details_panel())
-                w.bind("<Enter>", on_enter)
-                w.bind("<Leave>", on_leave)
-
-        # Collapsed: a thin rail, clickable anywhere, to bring it back.
-        self.details_rail = tk.Frame(self.details_frame, bg=bg)
-        expand_glyph = tk.Label(self.details_rail, text="\u00ab", bg=bg, fg=_MUTED, font=("Arial", 13))
-        expand_glyph.pack(fill=tk.X, pady=(6, 0))
-        bind_toggle(self.details_rail, expand_glyph, glyph=expand_glyph)
+        # Fold handle: a full-height bar down the panel's left edge; folded,
+        # the panel is just this bar. Clicking anywhere on it toggles (E).
+        self.details_bar = ToggleBar(
+            self.details_frame, on_toggle=self.toggle_details_panel,
+            fold_glyph="\u00bb", unfold_glyph="\u00ab",
+            hint="Show/Hide Item Panel: E", hint_callback=self.hint_callback)
+        self.details_bar.frame.pack(side=tk.LEFT, fill=tk.Y)
 
         # Expanded
         self.details_content = tk.Frame(self.details_frame, bg=bg)
         header = tk.Frame(self.details_content, bg=bg)
-        header.pack(fill=tk.X, padx=(SIDE_PANEL_PAD, 4), pady=(6, 0))
+        header.pack(fill=tk.X, padx=SIDE_PANEL_PAD, pady=(10, 0))
         tk.Label(header, text="SELECTED ITEM", bg=bg, fg=_MUTED,
                  font=("Arial", 8, "bold")).pack(side=tk.LEFT)
-        collapse_glyph = tk.Label(header, text="\u00bb", bg=bg, fg=_MUTED, font=("Arial", 13), padx=8)
-        collapse_glyph.pack(side=tk.RIGHT)
-        bind_toggle(collapse_glyph, glyph=collapse_glyph)
 
         self._build_tag_editor(self.details_content)
 
@@ -391,7 +377,7 @@ class SandboxBrowserPanel(tk.Frame):
         self._details_width = width
         self.details_frame.configure(width=width)
         if not self._details_collapsed:
-            wrap = width - 2 * SIDE_PANEL_PAD - 8
+            wrap = width - SIDE_PANEL_RAIL_WIDTH - 2 * SIDE_PANEL_PAD - 8
             for label in self._wrap_labels:
                 label.configure(wraplength=wrap)
             self._flow_existing_tags()
@@ -402,10 +388,9 @@ class SandboxBrowserPanel(tk.Frame):
         self._details_collapsed = bool(collapsed)
         if self._details_collapsed:
             self.details_content.pack_forget()
-            self.details_rail.pack(fill=tk.BOTH, expand=True)
         else:
-            self.details_rail.pack_forget()
-            self.details_content.pack(fill=tk.BOTH, expand=True)
+            self.details_content.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.details_bar.set_collapsed(self._details_collapsed)
         self._apply_details_width()
         if save:
             if self._on_details_collapsed:
@@ -1128,9 +1113,8 @@ class SandboxBrowserPanel(tk.Frame):
         small_size = max(6, int(7 * scale))
 
         card = tk.Frame(self.grid_inner, bg=_CARD_BG, width=card_size, height=card_size,
-                        cursor="hand2", highlightthickness=2,
-                        highlightbackground=_CARD_BG, highlightcolor=_CARD_BG)
-        card.grid(row=row, column=col, padx=_GRID_CARD_PAD // 2 - 2, pady=_GRID_CARD_PAD // 2 - 2)
+                        cursor="hand2", highlightthickness=0, bd=0)
+        card.grid(row=row, column=col, padx=_GRID_CARD_PAD // 2, pady=_GRID_CARD_PAD // 2)
         card.grid_propagate(False)
         card.pack_propagate(False)
         card.columnconfigure(0, weight=1)
@@ -1186,14 +1170,11 @@ class SandboxBrowserPanel(tk.Frame):
         self._grid_cards.append({"path": path, "widget": card, "recolor": recolor})
 
     def _highlight_grid(self):
+        """Paint the selected card as selected (shared_selection_style)."""
         selected = os.path.normcase(self._selected) if self._selected else None
         for item in self._grid_cards:
             on = selected is not None and os.path.normcase(item["path"]) == selected
-            bg = _CARD_BG_SELECTED if on else _CARD_BG
-            border = _ACCENT if on else _CARD_BG
-            item["widget"].config(highlightbackground=border, highlightcolor=border)
-            for w in item["recolor"]:
-                w.config(bg=bg)
+            paint_widget_card(item["recolor"], on)
 
     def _grid_click(self, path: str):
         self._set_selection(path)
@@ -1598,7 +1579,7 @@ class SandboxBrowserPanel(tk.Frame):
         frame = getattr(self, "existing_tags_frame", None)
         if frame is None or not self._details_width:
             return
-        available = self._details_width - 2 * SIDE_PANEL_PAD - 4
+        available = self._details_width - SIDE_PANEL_RAIL_WIDTH - 2 * SIDE_PANEL_PAD - 4
         row = col = used = 0
         for btn in frame.winfo_children():
             w = btn.winfo_reqwidth() + 4

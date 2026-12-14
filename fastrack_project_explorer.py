@@ -33,8 +33,12 @@ from shared_project_db import ProjectDatabase
 from shared_wordpress import is_wordpress_project
 from rack_settings import get_rack_settings
 from shared_appdata import get_appdata_path
+from shared_selection_style import (
+    ITEM_BG, paint_canvas_card, style_treeview_selection,
+)
 from shared_side_panel import (
-    SIDE_PANEL_BG, SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_PAD, side_panel_width,
+    SIDE_PANEL_BG, SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_PAD, SIDE_PANEL_RAIL_WIDTH,
+    ToggleBar, side_panel_width,
 )
 from shared_creator_registry import (
     CREATIVE_CATEGORIES,
@@ -567,10 +571,10 @@ class RenameManager:
 class GridCard:
     """Handle to one project card drawn on the grid canvas."""
 
-    __slots__ = ("bg_item", "card_bg", "x", "y", "size")
+    __slots__ = ("bg_item", "x", "y", "size")
 
-    def __init__(self, bg_item, card_bg, x, y, size):
-        self.bg_item, self.card_bg, self.x, self.y, self.size = bg_item, card_bg, x, y, size
+    def __init__(self, bg_item, x, y, size):
+        self.bg_item, self.x, self.y, self.size = bg_item, x, y, size
 
 
 _PHYSICAL_KIND_TAG = re.compile(r'^\d{4}-\d{2}-\d{2}_\s*(3DPrint|CNC|Technical|Arch)_')
@@ -1902,9 +1906,7 @@ class ProjectTrackerApp:
                        background="#1c2128",
                        foreground="white",
                        font=("Arial", 10, "bold"))
-        self.tree_style.map("Dark.Treeview",
-                 background=[("selected", "#2d333b")],
-                 foreground=[("selected", "white")])
+        style_treeview_selection(self.tree_style, "Dark.Treeview")
         # Remove the border/focus highlight
         self.tree_style.layout("Dark.Treeview", [('Dark.Treeview.treearea', {'sticky': 'nswe'})])
 
@@ -2052,39 +2054,22 @@ class ProjectTrackerApp:
         self._details_width = None
         self._details_wrap_labels = []
 
-        def bind_toggle(*widgets, glyph):
-            def on_enter(e):
-                glyph.configure(fg="white")
-                if self.hint_callback:
-                    self.hint_callback("Show/Hide Project Panel: E")
-
-            def on_leave(e):
-                glyph.configure(fg=muted)
-                if self.hint_callback:
-                    self.hint_callback("")
-
-            for w in widgets:
-                w.configure(cursor="hand2")
-                w.bind("<Button-1>", lambda e: self.toggle_details_panel())
-                w.bind("<Enter>", on_enter)
-                w.bind("<Leave>", on_leave)
-
-        # Collapsed state: a thin rail, clickable anywhere, to bring it back.
-        self.details_rail = tk.Frame(self.details_frame, bg=bg)
-        expand_glyph = tk.Label(self.details_rail, text="«", bg=bg, fg=muted, font=("Arial", 13))
-        expand_glyph.pack(fill=tk.X, pady=(6, 0))
-        bind_toggle(self.details_rail, expand_glyph, glyph=expand_glyph)
+        # Fold handle: a full-height bar down the panel's left edge; folded,
+        # the panel is just this bar. Clicking anywhere on it toggles (E).
+        self.details_bar = ToggleBar(
+            self.details_frame, on_toggle=self.toggle_details_panel,
+            fold_glyph="»", unfold_glyph="«",
+            hint="Show/Hide Project Panel: E", hint_callback=self.hint_callback)
+        self.details_bar.frame.pack(side=tk.LEFT, fill=tk.Y)
 
         # Expanded state
         self.details_content = tk.Frame(self.details_frame, bg=bg)
 
+        # Top padding lines the title up with the bar's glyph.
         header = tk.Frame(self.details_content, bg=bg)
-        header.pack(fill=tk.X, padx=(pad, 4), pady=(6, 0))
+        header.pack(fill=tk.X, padx=pad, pady=(10, 0))
         tk.Label(header, text="SELECTED PROJECT", bg=bg, fg=muted,
                  font=("Arial", 8, "bold")).pack(side=tk.LEFT)
-        collapse_glyph = tk.Label(header, text="»", bg=bg, fg=muted, font=("Arial", 13), padx=8)
-        collapse_glyph.pack(side=tk.RIGHT)
-        bind_toggle(collapse_glyph, glyph=collapse_glyph)
 
         # Scrollable body; its scrollbar only appears when the content is
         # taller than the panel (see _sync_details_scrollbar).
@@ -2104,17 +2089,44 @@ class ProjectTrackerApp:
         # Everything below is only shown while a project is selected.
         self.details_sections = sections = tk.Frame(body, bg=bg)
 
-        # Title block: project name, client underneath.
+        # Title block: project name (with the Pop out button beside it),
+        # client underneath.
         self.detail_labels = {}
-        title_label = tk.Label(sections, text="", bg=bg, fg="white",
+        title_row = tk.Frame(sections, bg=bg)
+        title_row.pack(fill=tk.X, padx=pad, pady=(8, 0))
+        # Pop out: the project in a small always-on-top window (the deck:
+        # its Open Folder and actions, ui_project_deck). Beside the name
+        # because it is about the project as a whole; ⧉ is the app's
+        # "pop out into its own window" icon (the Invoice Manager's too).
+        self.deck_btn = make_flat_button(
+            title_row, "\u29c9  Pop out", self.open_deck_for_selected,
+            bg=bg, fg=muted, hover_bg="#262c36", hover_fg="white",
+            font=("Arial", 9), padx=8, pady=3,
+        )
+        self.deck_btn.pack(side=tk.RIGHT, anchor="n", padx=(8, 0))
+
+        def _deck_hint(text):
+            if self.hint_callback:
+                self.hint_callback(text)
+        self.deck_btn.bind(
+            "<Enter>", lambda e: _deck_hint("Pop out in a small always-on-top window: Ctrl+D"),
+            add="+")
+        self.deck_btn.bind("<Leave>", lambda e: _deck_hint(""), add="+")
+        self._set_deck_btn_state = lambda state: self.deck_btn.config(state=state)
+        self._set_deck_btn_state(tk.DISABLED)
+
+        title_label = tk.Label(title_row, text="", bg=bg, fg="white",
                                font=("Arial", 13, "bold"), anchor="w", justify="left")
-        title_label.pack(fill=tk.X, padx=pad, pady=(8, 0))
+        title_label.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self._details_title_label = title_label
         client_label = tk.Label(sections, text="", bg=bg, fg=muted,
                                 font=("Arial", 10), anchor="w", justify="left")
         client_label.pack(fill=tk.X, padx=pad, pady=(2, 0))
         self.detail_labels["project_name"] = title_label
         self.detail_labels["client_name"] = client_label
-        self._details_wrap_labels += [title_label, client_label]
+        # The title wraps narrower, beside the Pop out button
+        # (_apply_details_width).
+        self._details_wrap_labels.append(client_label)
 
         # Facts. A row whose value is empty for this project is hidden.
         meta = tk.Frame(sections, bg=bg)
@@ -2135,71 +2147,9 @@ class ProjectTrackerApp:
             self.detail_labels[key] = value_label
             self._detail_meta_rows[key] = (caption, value_label)
 
-        # Primary actions: Open Folder + the quick-actions deck.
+        # Primary action: Open Folder, full width.
         primary = tk.Frame(sections, bg=bg)
         primary.pack(fill=tk.X, padx=pad, pady=(14, 0))
-
-        # Deck button - styled like the FAB (fixed-size square, centered
-        # glyph, hover state) rather than a normal flat text button, since
-        # it's a primary quick-access action just like "New Project".
-        deck_btn_size = 36
-        deck_btn_bg = "#1f6feb"
-        deck_btn_bg_hover = "#388bfd"
-        deck_btn_bg_disabled = "#21262d"
-
-        self.deck_btn = tk.Frame(
-            primary,
-            width=deck_btn_size,
-            height=deck_btn_size,
-            bg=deck_btn_bg,
-            cursor="hand2",
-        )
-        self.deck_btn.pack_propagate(False)
-        self.deck_btn.pack(side=tk.RIGHT, padx=(6, 0))
-
-        self.deck_btn_label = tk.Label(
-            self.deck_btn,
-            text="🗂",
-            font=("Segoe UI Emoji", 16),
-            bg=deck_btn_bg,
-            fg="white",
-            cursor="hand2",
-        )
-        self.deck_btn_label.place(relx=0.5, rely=0.5, anchor="center")
-
-        self._deck_btn_state = tk.DISABLED
-
-        def _deck_btn_set_state(state):
-            self._deck_btn_state = state
-            self.deck_btn._state = state  # read by the hub's keyboard nav
-            bg_now = deck_btn_bg if state == tk.NORMAL else deck_btn_bg_disabled
-            self.deck_btn.configure(bg=bg_now)
-            self.deck_btn_label.configure(bg=bg_now)
-        self._set_deck_btn_state = _deck_btn_set_state
-        _deck_btn_set_state(tk.DISABLED)
-
-        def _deck_btn_click(e):
-            if self._deck_btn_state == tk.NORMAL:
-                self.open_deck_for_selected()
-        self.deck_btn.bind("<ButtonRelease-1>", _deck_btn_click)
-        self.deck_btn_label.bind("<ButtonRelease-1>", _deck_btn_click)
-
-        def _deck_btn_enter(e):
-            if self._deck_btn_state == tk.NORMAL:
-                self.deck_btn.configure(bg=deck_btn_bg_hover)
-                self.deck_btn_label.configure(bg=deck_btn_bg_hover)
-            if self.hint_callback:
-                self.hint_callback("Open Deck: Ctrl+D")
-
-        def _deck_btn_leave(e):
-            _deck_btn_set_state(self._deck_btn_state)
-            if self.hint_callback:
-                self.hint_callback("")
-
-        self.deck_btn.bind("<Enter>", _deck_btn_enter)
-        self.deck_btn.bind("<Leave>", _deck_btn_leave)
-        self.deck_btn_label.bind("<Enter>", _deck_btn_enter)
-        self.deck_btn_label.bind("<Leave>", _deck_btn_leave)
 
         self.open_btn = make_flat_button(
             primary, "📂 Open Folder", self._open_folder,
@@ -2214,7 +2164,7 @@ class ProjectTrackerApp:
             frame = tk.Frame(sections, bg=bg)
             tk.Frame(frame, bg="#30363d", height=1).pack(fill=tk.X, pady=(0, 10))
             tk.Label(frame, text=title, bg=bg, fg=muted, font=("Arial", 8, "bold"),
-                     anchor="w").pack(fill=tk.X, pady=(0, 4))
+                     anchor="w").pack(fill=tk.X, pady=(0, 8))
             return frame
 
         self._details_section_pack = dict(fill=tk.X, padx=pad, pady=(14, 0))
@@ -2404,9 +2354,11 @@ class ProjectTrackerApp:
         if not self._details_collapsed:
             # Room for the side padding and the (sometimes shown) scrollbar,
             # so showing it never re-wraps the text.
-            wrap = width - 2 * SIDE_PANEL_PAD - 18
+            wrap = width - SIDE_PANEL_RAIL_WIDTH - 2 * SIDE_PANEL_PAD - 18
             for label in self._details_wrap_labels:
                 label.configure(wraplength=wrap)
+            self._details_title_label.configure(
+                wraplength=max(60, wrap - self.deck_btn.winfo_reqwidth() - 8))
             for _caption, value_label in self._detail_meta_rows.values():
                 value_label.configure(wraplength=wrap - 70)
 
@@ -2414,10 +2366,9 @@ class ProjectTrackerApp:
         self._details_collapsed = bool(collapsed)
         if self._details_collapsed:
             self.details_content.pack_forget()
-            self.details_rail.pack(fill=tk.BOTH, expand=True)
         else:
-            self.details_rail.pack_forget()
-            self.details_content.pack(fill=tk.BOTH, expand=True)
+            self.details_content.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.details_bar.set_collapsed(self._details_collapsed)
         self._apply_details_width()
         if save:
             self.settings.set("details_collapsed", self._details_collapsed)
@@ -3391,7 +3342,7 @@ class ProjectTrackerApp:
         accent_color = tag_style["color"]
         is_archived = status == "archived"
         is_sandbox_flag = bool(project.get("metadata", {}).get("is_sandbox", False))
-        card_bg = "#1c2128"
+        card_bg = ITEM_BG
         title_fg = "white"
         sub_fg = "#8b949e"
         bar_height = max(3, int(4 * font_scale))
@@ -3524,7 +3475,7 @@ class ProjectTrackerApp:
         canvas.tag_bind(tag, "<Enter>", lambda e: canvas.configure(cursor="hand2"))
         canvas.tag_bind(tag, "<Leave>", lambda e: canvas.configure(cursor=""))
 
-        return GridCard(bg_item, card_bg, x0, y0, card_size)
+        return GridCard(bg_item, x0, y0, card_size)
 
     def _update_grid_count_label(self):
         """Update count label based on grid selection."""
@@ -3533,8 +3484,8 @@ class ProjectTrackerApp:
         self._set_count(selected, total)
 
     def _style_grid_card(self, card, selected: bool):
-        """Paint one card as selected or not."""
-        self.grid_canvas.itemconfigure(card.bg_item, fill="#2d333b" if selected else card.card_bg)
+        """Paint one card as selected or not (shared_selection_style)."""
+        paint_canvas_card(self.grid_canvas, card.bg_item, selected)
 
     def _highlight_grid_cards(self, scroll: bool = True):
         """Highlight all selected cards and unhighlight others.

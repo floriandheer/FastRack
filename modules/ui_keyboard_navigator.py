@@ -11,6 +11,7 @@ from tkinter import ttk
 from ui_theme import COLORS
 from ui_pipeline_categories import PIPELINE_CATEGORIES
 from shared_side_panel import SIDE_PANEL_BG
+from shared_selection_style import FocusRing
 
 
 class KeyboardNavigatorMixin:
@@ -610,17 +611,25 @@ class KeyboardNavigatorMixin:
     _INDICATOR_WIDTH = 3
 
     def _left_indicator_hosts(self):
-        """(focus-panel name, host widget, resting colour, x) for each piece of
-        overlay bar on the left. The resting colour matches the host's own
-        background so an inactive bar is invisible."""
+        """(focus-panel name, host, target, x) for each piece of overlay bar
+        on the left. The bar is a child of `host` and runs alongside `target`
+        (the host itself or a widget inside it), at `x` from the target's
+        left edge.
+
+        Every piece sits on the sidebar's inner edge, flush against the fold
+        bar, like the right-hand panel's focus bar: one vertical line for
+        Categories/Operations and Tools alike, clear of their titles and
+        buttons. (Hosts span the full sidebar width; targets inset by their
+        padding are reached with a negative x.)"""
+        body = getattr(self, "left_panel", None)
         return [
             # Categories and operations: one focus panel, one bar from the
-            # "CATEGORIES" title (fixed header row, bar at the body's x) down
-            # through both grids
-            ("categories", getattr(self, "cat_header_row", None), COLORS["bg_card"],
-             getattr(self, "LEFT_SECTION_PADX", 0)),
-            ("categories", getattr(self, "selection_section", None), COLORS["bg_card"]),
-            ("tools", getattr(self, "category_panel_outer", None), COLORS["border"]),
+            # "CATEGORIES" title (fixed header row) down through both grids
+            ("categories", getattr(self, "cat_header_row", None), None, 0),
+            ("categories", body, getattr(self, "selection_section", None),
+             -getattr(self, "LEFT_SECTION_PADX", 0)),
+            ("tools", body, getattr(self, "category_panel_outer", None),
+             -getattr(self, "LEFT_CONTENT_INSET", 0)),
         ]
 
     def _invoice_panel_showing(self):
@@ -643,26 +652,34 @@ class KeyboardNavigatorMixin:
         accent = COLORS["accent"]
         bars = self.__dict__.setdefault("_panel_indicators", {})
 
-        for panel, host, resting, *x in self._left_indicator_hosts():
+        for panel, host, target, x in self._left_indicator_hosts():
             if host is None:
                 continue
-            key = str(host)
+            target = target or host
+            key = str(target)
             try:
                 bar = bars.get(key)
                 if bar is None or not bar.winfo_exists():
                     bar = tk.Frame(host, width=self._INDICATOR_WIDTH)
-                    bar.place(x=x[0] if x else 0, y=0, relheight=1.0)
                     bars[key] = bar
-                bar.configure(bg=accent if panel == focused else resting)
+                # Re-placed every time: the target can be unpacked and packed
+                # again (the Tools box), which drops a bar placed in it.
+                if target.winfo_manager():
+                    bar.place(in_=target, x=x, y=0, relheight=1.0)
+                else:
+                    bar.place_forget()
+                # At rest it takes the sidebar's colour, so it disappears.
+                bar.configure(bg=accent if panel == focused else host.cget("bg"))
                 bar.lift()
             except tk.TclError:
                 bars.pop(key, None)  # host destroyed; rebuilt on next update
 
         # Side panels (Selected Project / Selected Dataset): a bar along
-        # their left edge while D has moved focus into them.
+        # their content's left edge (just right of the fold bar) while D has
+        # moved focus into them.
         lit_host = self._details_host() if focused == "details" else None
         for host in self._details_hosts():
-            frame = getattr(host, "details_frame", None)
+            frame = getattr(host, "details_content", None) or getattr(host, "details_frame", None)
             if frame is None:
                 continue
             key = str(frame)
@@ -685,8 +702,23 @@ class KeyboardNavigatorMixin:
             except tk.TclError:
                 pass
 
+    def _focus_ring(self):
+        """The keyboard cursor's outline (shared_selection_style.FocusRing):
+        one for the whole hub, moved to whichever item the arrows are on."""
+        ring = self.__dict__.get("_keyboard_focus_ring")
+        if ring is None:
+            ring = self.__dict__["_keyboard_focus_ring"] = FocusRing()
+        return ring
+
+    def _show_focus_ring(self, widget):
+        try:
+            self._focus_ring().show(widget)
+        except tk.TclError:
+            self._focus_ring().hide()  # the item went away with a rebuilt list
+
     def _clear_all_item_focus(self):
         """Clear focus highlighting from all items (reset to normal background)."""
+        self._focus_ring().hide()
         self._unpaint_details_focus()
         # Clear tool focus - reset to normal (resting chip) background
         for tool in self.tool_buttons:
@@ -716,11 +748,13 @@ class KeyboardNavigatorMixin:
             self._paint_details_focus()
 
         elif self.focused_panel == "tools":
-            # Tools + folder + notes - darken focused item background
+            # Tools + folder + notes: the focused item shows its hover look
+            # plus the keyboard cursor's outline.
             for idx, tool in enumerate(self.tool_buttons):
                 if idx == self.tools_focus_index:
                     if hasattr(self, "_scroll_tool_into_view"):
                         self._scroll_tool_into_view(tool["name_chip"])
+                    self._show_focus_ring(tool["name_chip"])
                     tool["name_chip"].configure(bg=COLORS["bg_hover"])
                     tool["icon_label"].configure(bg=COLORS["bg_hover"])
                     tool["name_label"].configure(bg=COLORS["bg_hover"])
@@ -734,6 +768,7 @@ class KeyboardNavigatorMixin:
             # Folder button highlight
             if hasattr(self, '_folder_btn_frame'):
                 if self.tools_focus_index == len(self.tool_buttons):
+                    self._show_focus_ring(self._folder_btn_frame)
                     self._folder_btn_frame.configure(bg=self._folder_hover)
                     self._folder_content.configure(bg=self._folder_hover)
                     self._folder_icon.configure(bg=self._folder_hover)
@@ -747,6 +782,7 @@ class KeyboardNavigatorMixin:
             # Notes button highlight
             if hasattr(self, '_notes_btn_frame'):
                 if self.tools_focus_index == len(self.tool_buttons) + 1:
+                    self._show_focus_ring(self._notes_btn_frame)
                     self._notes_btn_frame.configure(bg=self._notepad_hover)
                     self._notes_content.configure(bg=self._notepad_hover)
                     self._notes_icon.configure(bg=self._notepad_hover)
@@ -973,7 +1009,8 @@ class KeyboardNavigatorMixin:
         self._update_keyboard_hint()
 
     def _paint_details_focus(self):
-        """Light the focused item: its hover look plus an accent underline."""
+        """Light the focused item: its hover look plus the keyboard cursor's
+        outline (shared_selection_style.FocusRing)."""
         if self.focused_panel != "details":
             return
         host = self._details_host()
@@ -985,12 +1022,10 @@ class KeyboardNavigatorMixin:
         item = rows[row][col]
         try:
             item.event_generate("<Enter>")
-            line = tk.Frame(item.master, bg=COLORS["accent"], height=2)
-            line.place(in_=item, relx=0, rely=1.0, relwidth=1.0, anchor="sw")
-            line.lift()
         except tk.TclError:
             return
-        self.__dict__["_details_lit"] = (item, line)
+        self._show_focus_ring(item)
+        self.__dict__["_details_lit"] = item
         area = host.details_nav_area()
         if area and len(area) == 3 and area[1] is not None:
             self._scroll_details_into_view(area[1], area[2], item)
@@ -999,12 +1034,11 @@ class KeyboardNavigatorMixin:
         lit = self.__dict__.pop("_details_lit", None)
         if lit is None:
             return
-        item, line = lit
-        for action in (lambda: line.destroy(), lambda: item.event_generate("<Leave>")):
-            try:
-                action()
-            except tk.TclError:
-                pass  # already destroyed with a rebuilt panel
+        self._focus_ring().hide()
+        try:
+            lit.event_generate("<Leave>")
+        except tk.TclError:
+            pass  # already destroyed with a rebuilt panel
 
     @staticmethod
     def _scroll_details_into_view(canvas, inner, widget):

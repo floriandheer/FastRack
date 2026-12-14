@@ -54,7 +54,7 @@ SCRIPTS_DIR = os.path.join(SCRIPT_FILE_DIR, "modules")
 
 sys.path.insert(0, SCRIPTS_DIR)
 from shared_logging import get_logger, setup_logging, LOG_DIR
-from shared_side_panel import SIDE_PANEL_RAIL_WIDTH
+from shared_side_panel import SIDE_PANEL_RAIL_WIDTH, ToggleBar
 from rack_settings import get_rack_settings, join_native_path
 from shared_open_path import open_path
 from shared_scrollable_frame import ScrollableFrame
@@ -517,6 +517,8 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # a small margin for font-metric rounding across platforms.
         outer_chrome = 16 + 2 * self.LEFT_CONTENT_INSET + 2 + 20
         width = max(MIN_SIDEBAR_WIDTH, min(440, widest + outer_chrome + 10))
+        # The fold bar along the left edge comes on top.
+        width += self.LEFT_RAIL_WIDTH
         self.config_manager.config["sidebar_width_cache"] = {"signature": signature, "width": int(width)}
         self.config_manager._save_config()
         return width
@@ -539,7 +541,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             name_font.actual(), icon_font.actual(),
             # The row layout lives in code; editing it must invalidate the cache.
             inspect.getsource(self._create_tool_button),
-            self.LEFT_CONTENT_INSET,
+            self.LEFT_CONTENT_INSET, self.LEFT_RAIL_WIDTH,
         )
         return hashlib.sha1(repr(parts).encode("utf-8")).hexdigest()
 
@@ -559,33 +561,24 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self.left_panel_container = left_panel_container
         self._left_panel_collapsed = False
 
-        # Collapsed state: the sidebar shrinks to this thin rail, clickable
-        # anywhere, which brings it back (see toggle_left_panel). Glyph font
-        # and offsets mirror the tracker's Selected Project panel, so the
-        # two side panels' handles sit at the same height.
-        glyph_font = ("Arial", 13)
-        self.left_rail = tk.Frame(left_panel_container, bg=COLORS["bg_card"])
-        # The handle sits in the same gutter cell as the expanded panel's «
-        # (see below), so it does not move when the sidebar folds.
-        self._left_glyph_pixel = tk.PhotoImage(width=1, height=1)
-        expand_glyph = tk.Label(self.left_rail, text="»", bg=COLORS["bg_card"],
-                                fg=COLORS["text_secondary"], font=glyph_font,
-                                image=self._left_glyph_pixel, compound="center",
-                                width=self.LEFT_CONTENT_INSET - 4, padx=0)  # + 2*2 border
-        expand_glyph.pack(anchor="w", pady=(6, 0))
-        self._bind_left_panel_toggle(expand_glyph, self.left_rail, expand_glyph)
+        # Fold handle: a full-height bar down the sidebar's left edge, the
+        # same bar (shared_side_panel.ToggleBar) as the right-hand panels'.
+        # Folded, the sidebar is just this bar. Clicking anywhere on it
+        # toggles (Q).
+        self.left_bar = ToggleBar(
+            left_panel_container, on_toggle=self.toggle_left_panel,
+            fold_glyph="«", unfold_glyph="»",
+            hint="Show/Hide Sidebar: Q", hint_callback=self._show_hint)
+        self.left_bar.frame.pack(side=tk.LEFT, fill=tk.Y)
 
         # Expanded state: a fixed header (like the Selected Project panel's)
         # above the scrolling body.
         self.left_content = tk.Frame(left_panel_container, bg=COLORS["bg_card"])
-        self.left_content.pack(fill=tk.BOTH, expand=True)
+        self.left_content.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
 
         # Alignment rule, both side panels: text is left-aligned on the
-        # content edge (the buttons' left edge); controls sit on the outer
-        # edge. So the collapse handle lives in the gutter LEFT of the content
-        # edge (the side the sidebar folds into, mirroring » on the right
-        # panel), and "CATEGORIES" starts exactly where the buttons do, in
-        # line with "OPERATIONS". It is a plain title, like "OPERATIONS".
+        # content edge (the buttons' left edge), so "CATEGORIES" starts
+        # exactly where the buttons do, in line with "OPERATIONS".
         cat_header_row = tk.Frame(self.left_content, bg=COLORS["bg_card"])
         cat_header_row.pack(fill=tk.X, pady=(6, 0))
         # The keyboard-focus bar runs through this row too (see
@@ -593,13 +586,6 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # title is padding inside this row rather than above the body, so
         # the bar's two pieces meet without a break.
         self.cat_header_row = cat_header_row
-
-        collapse_glyph = tk.Label(cat_header_row, text="«", bg=COLORS["bg_card"],
-                                  fg=COLORS["text_secondary"], font=glyph_font,
-                                  image=self._left_glyph_pixel, compound="center",
-                                  width=self.LEFT_CONTENT_INSET - 4, padx=0)  # + 2*2 border
-        collapse_glyph.pack(side=tk.LEFT, anchor="n", pady=(0, self.LEFT_HEADER_GAP))
-        self._bind_left_panel_toggle(collapse_glyph, collapse_glyph)
 
         cat_header = tk.Label(
             cat_header_row,
@@ -609,7 +595,9 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             bg=COLORS["bg_card"],
             bd=0, padx=0,   # text starts exactly on the content edge
         )
-        cat_header.pack(side=tk.LEFT, anchor="n", pady=(4, 0))
+        # Top padding lines the title up with the bar's glyph.
+        cat_header.pack(side=tk.LEFT, anchor="n", padx=(self.LEFT_CONTENT_INSET, 0),
+                        pady=(4, self.LEFT_HEADER_GAP))
 
         # Keyboard-focus indicator for the right-hand area (project tracker /
         # sandbox browser). A real layout slot between the two columns rather
@@ -706,7 +694,8 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # OPERATIONS SECTION
         # ═══════════════════════════════════════════════════════════
         self.operations_section = tk.Frame(self.selection_section, bg=COLORS["bg_card"])
-        self.operations_section.pack(fill=tk.X, pady=(14, 0))
+        # More room above a title than below it, so it reads with its buttons.
+        self.operations_section.pack(fill=tk.X, pady=(24, 0))
 
         # Operations header
         ops_header = tk.Label(
@@ -719,7 +708,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         )
         # On the content edge (the buttons' left edge), like "CATEGORIES"
         ops_header.pack(anchor="w", padx=(self.LEFT_CONTENT_INSET - self.LEFT_SECTION_PADX, 0),
-                        pady=(0, 6))
+                        pady=(0, self.LEFT_HEADER_GAP))
 
         # Operations buttons grid (2 columns)
         self.ops_grid = tk.Frame(self.operations_section, bg=COLORS["bg_card"])
@@ -767,7 +756,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             fg=COLORS["text_secondary"],
             bg=COLORS["bg_secondary"]
         )
-        self.tools_header.pack(anchor="w", padx=10, pady=(10, 5))
+        self.tools_header.pack(anchor="w", padx=10, pady=(10, self.LEFT_HEADER_GAP))
 
         # Scrollable tools list. The panel fills the sidebar down to the
         # bottom whatever the list's length, and the canvas asks for a
@@ -1030,29 +1019,16 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
     # title start. Selection frame padding + the buttons' own grid padx.
     LEFT_SECTION_PADX = 15
     LEFT_CONTENT_INSET = LEFT_SECTION_PADX + 4
-    LEFT_HEADER_GAP = 8   # below the "CATEGORIES" row, inside it (focus bar runs through)
-
-    def _bind_left_panel_toggle(self, glyph, *widgets):
-        """Make `widgets` toggle the sidebar on click; `glyph` lights up on hover."""
-        def on_enter(e):
-            glyph.configure(fg=COLORS["text_primary"])
-            self._show_hint("Show/Hide Sidebar: Q")
-
-        def on_leave(e):
-            glyph.configure(fg=COLORS["text_secondary"])
-            self._show_hint("")
-
-        for w in widgets:
-            w.configure(cursor="hand2")
-            w.bind("<Button-1>", lambda e: self.toggle_left_panel())
-            w.bind("<Enter>", on_enter)
-            w.bind("<Leave>", on_leave)
+    # Below each section title (Categories, Operations, Tools) before its
+    # buttons. Under "CATEGORIES" it is padding inside the header row, so
+    # the keyboard-focus bar runs through it without a break.
+    LEFT_HEADER_GAP = 16
 
     def _set_left_panel_collapsed(self, collapsed, save=True):
         self._left_panel_collapsed = bool(collapsed)
+        self.left_bar.set_collapsed(self._left_panel_collapsed)
         if self._left_panel_collapsed:
             self.left_content.pack_forget()
-            self.left_rail.pack(fill=tk.BOTH, expand=True)
             self.left_panel_container.configure(width=self.LEFT_RAIL_WIDTH)
             # Keyboard focus can't stay on a panel that is no longer shown.
             if self.focused_panel in self.LEFT_PANEL_ORDER:
@@ -1061,8 +1037,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
                 self._update_panel_focus()
                 self._focus_tracker_widget()
         else:
-            self.left_rail.pack_forget()
-            self.left_content.pack(fill=tk.BOTH, expand=True)
+            self.left_content.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
             self.left_panel_container.configure(width=self._sidebar_width)
         if save:
             self.config_manager.config["left_panel_collapsed"] = self._left_panel_collapsed

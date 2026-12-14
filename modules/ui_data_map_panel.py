@@ -23,7 +23,8 @@ from typing import Callable, List, Optional
 
 import shared_data_map as dm
 from shared_side_panel import (
-    SIDE_PANEL_BG, SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_PAD, side_panel_width,
+    SIDE_PANEL_BG, SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_PAD, SIDE_PANEL_RAIL_WIDTH,
+    ToggleBar, side_panel_width,
 )
 from shared_scrollable_frame import ScrollableFrame
 from shared_open_path import open_path
@@ -424,37 +425,19 @@ class DataMapPanel(tk.Frame):
         self._details_collapsed = collapsed
         self._details_width = None
 
-        def bind_toggle(*widgets, glyph):
-            def on_enter(_e):
-                glyph.configure(fg="white")
-                self._hint("Show/Hide Dataset Panel")
-
-            def on_leave(_e):
-                glyph.configure(fg=COLORS["text_secondary"])
-                self._hint("")
-
-            for w in widgets:
-                w.configure(cursor="hand2")
-                w.bind("<Button-1>", lambda _e: self.toggle_details_panel())
-                w.bind("<Enter>", on_enter)
-                w.bind("<Leave>", on_leave)
-
-        # Collapsed: a thin rail, clickable anywhere, to bring it back.
-        self.details_rail = tk.Frame(self.details_frame, bg=bg)
-        expand_glyph = tk.Label(self.details_rail, text="«", bg=bg, fg=COLORS["text_secondary"],
-                                font=("Arial", 13))
-        expand_glyph.pack(fill=tk.X, pady=(6, 0))
-        bind_toggle(self.details_rail, expand_glyph, glyph=expand_glyph)
+        # Fold handle: a full-height bar down the panel's left edge; folded,
+        # the panel is just this bar.
+        self.details_bar = ToggleBar(
+            self.details_frame, on_toggle=self.toggle_details_panel,
+            fold_glyph="»", unfold_glyph="«",
+            hint="Show/Hide Dataset Panel: E", hint_callback=self._hint)
+        self.details_bar.frame.pack(side=tk.LEFT, fill=tk.Y)
 
         self.details_content = tk.Frame(self.details_frame, bg=bg)
         header = tk.Frame(self.details_content, bg=bg)
-        header.pack(fill=tk.X, padx=(SIDE_PANEL_PAD, 4), pady=(6, 0))
+        header.pack(fill=tk.X, padx=SIDE_PANEL_PAD, pady=(10, 0))
         tk.Label(header, text="SELECTED DATASET", bg=bg, fg=COLORS["text_secondary"],
                  font=self._f_section).pack(side=tk.LEFT)
-        collapse_glyph = tk.Label(header, text="»", bg=bg, fg=COLORS["text_secondary"],
-                                  font=("Arial", 13), padx=8)
-        collapse_glyph.pack(side=tk.RIGHT)
-        bind_toggle(collapse_glyph, glyph=collapse_glyph)
         self._detail_scroll = ScrollableFrame(self.details_content, bg=bg)
         self._detail_scroll.pack(fill=tk.BOTH, expand=True, pady=(4, 8))
         self._detail = self._detail_scroll.scrollable_frame
@@ -468,7 +451,8 @@ class DataMapPanel(tk.Frame):
             self._apply_details_width(event.width)
 
     def _wrap(self):
-        return (self._details_width or SIDE_PANEL_MIN_WIDTH) - 2 * SIDE_PANEL_PAD - 24
+        width = self._details_width or SIDE_PANEL_RAIL_WIDTH + SIDE_PANEL_MIN_WIDTH
+        return width - SIDE_PANEL_RAIL_WIDTH - 2 * SIDE_PANEL_PAD - 24
 
     def _apply_details_width(self, outer_width=None):
         """Size the panel for the view's width (or to the collapsed rail),
@@ -490,10 +474,9 @@ class DataMapPanel(tk.Frame):
     def _apply_details_state(self):
         if self._details_collapsed:
             self.details_content.pack_forget()
-            self.details_rail.pack(fill=tk.BOTH, expand=True)
         else:
-            self.details_rail.pack_forget()
-            self.details_content.pack(fill=tk.BOTH, expand=True)
+            self.details_content.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.details_bar.set_collapsed(self._details_collapsed)
         self._details_width = None
         self._apply_details_width()
 
