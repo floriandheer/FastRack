@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -511,6 +512,175 @@ def resolve_exe_path(app: App) -> Optional[str]:
                 if candidate.is_file():
                     return str(candidate)
     return _resolve_from_registry(app)
+
+
+# Exe folders that sit one level below the app's own install folder
+# (Houdini\bin, Ableton Live 12 Suite\Program, ...)
+_EXE_SUBDIRS = {"bin", "bin64", "program", "x64", "x86", "win64", "app"}
+
+
+def install_dir_from_exe(exe: Optional[str]) -> Optional[str]:
+    """The app's install folder for its resolved exe: the exe's folder, or
+    the one above it when that is just a bin/Program subfolder. None for
+    Windows Store execution aliases (an exe in a WindowsApps folder): that
+    folder holds stubs, not the app."""
+    if not exe:
+        return None
+    folder = os.path.dirname(os.path.normpath(exe))
+    if os.path.basename(folder).lower() == "windowsapps":
+        return None
+    if os.path.basename(folder).lower() in _EXE_SUBDIRS:
+        folder = os.path.dirname(folder)
+    return folder or None
+
+
+def install_dir(name: str) -> Optional[str]:
+    """Install folder of the catalog app called ``name`` (None: unknown
+    app, not installed, or no real folder). Can hit the registry: call it
+    off the UI thread."""
+    app = next((a for a in load_apps() if a.name == name), None)
+    if app is None:
+        return None
+    folder = install_dir_from_exe(resolve_exe_path(app))
+    return folder if folder and os.path.isdir(folder) else None
+
+
+# Folders under the AppData roots that never hold one app's settings
+_APPDATA_SKIP = {"programs", "packages", "temp", "microsoft", "application data", "crashdumps",
+                 "temporary internet files", "virtualstore", "pipelinemanager", "history",
+                 "package cache", "downloaded installations", "publishers", "d3dscache",
+                 "my music", "my pictures", "my videos"}
+# Install-path parents that are roots, not a vendor's folder
+_NOT_VENDORS = {"program files", "program files (x86)", "programdata", "programs", "local",
+                "appdata", "roaming", "windowsapps", "users"}
+
+
+def _settings_roots() -> list[Path]:
+    """Where apps keep their own settings: Roaming and Local AppData, then
+    Documents (Houdini, Resolume, Native Instruments...)."""
+    roots = []
+    for raw in (os.environ.get("APPDATA"), os.environ.get("LOCALAPPDATA")):
+        if raw:
+            roots.append(Path(raw))
+    if sys.platform == "darwin":
+        roots.append(Path.home() / "Library" / "Application Support")
+    roots.append(Path.home() / "Documents")
+    return [r for r in roots if r.is_dir()]
+
+
+def _natural_key(text: str):
+    return [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", text.lower())]
+
+
+def find_settings_dir(names: list[str], vendor: Optional[str] = None,
+                      roots: Optional[list[Path]] = None) -> Optional[str]:
+    """The settings folder of an app known by ``names`` (most specific
+    first): a folder in one of the settings roots resembling one of the
+    names - an exact name beats a longer one ("calibre" over
+    "calibre-ebook.com"), and among versions the highest wins
+    ("houdini22.0"). With no hit, the ``vendor``'s folder ("Derivative")
+    and in it the app's subfolder. A vendor-ish hit ("Blender Foundation")
+    goes one level down when the app has its own folder there."""
+    from shared_pipeline_files import resembles, _norm
+
+    roots = _settings_roots() if roots is None else roots
+    names = [n for n in names if n and len(_norm(n)) >= 4]
+
+    def children(folder: Path) -> list[Path]:
+        try:
+            return [c for c in folder.iterdir() if c.is_dir() and c.name.lower() not in _APPDATA_SKIP]
+        except OSError:
+            return []
+
+    def best(folders: list[Path], name: str) -> Optional[Path]:
+        hits = [f for f in folders if resembles(f.name, name)]
+        if not hits:
+            return None
+        exact = [f for f in hits if _norm(f.name) == _norm(name)]
+        return exact[0] if exact else max(hits, key=lambda f: _natural_key(f.name))
+
+    def descend(found: Path) -> Path:
+        if any(_norm(found.name) == _norm(n) for n in names):
+            return found
+        for n in names:
+            inner = best(children(found), n)
+            if inner is not None:
+                return inner
+        return found
+
+    listing = {root: children(root) for root in roots}
+    for root in roots:
+        for name in names:
+            found = best(listing[root], name)
+            if found is not None:
+                return str(descend(found))
+    if vendor and len(_norm(vendor)) >= 4:
+        for root in roots:
+            found = best(listing[root], vendor)
+            if found is not None:
+                return str(descend(found))
+    return None
+
+
+def _manifest_config_dir(name: str) -> Optional[str]:
+    """The config folder Software Config Sync's manifest knows for ``name``
+    (Houdini: the newest Documents\\houdiniXX.X), else None."""
+    from shared_pipeline_files import SYNC_MANIFEST, resembles
+
+    try:
+        with open(SYNC_MANIFEST, "r", encoding="utf-8") as fh:
+            manifest = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    for sw in manifest.values() if isinstance(manifest, dict) else []:
+        if not isinstance(sw, dict) or not resembles(sw.get("label", ""), name):
+            continue
+        scan = sw.get("config_scan") or {}
+        folder = Path(os.path.expandvars(str(scan.get("path", "")).replace("%USERPROFILE%", str(Path.home()))))
+        try:
+            pattern = re.compile(scan.get("pattern", ""), re.IGNORECASE)
+            hits = [c for c in folder.iterdir() if c.is_dir() and pattern.match(c.name)]
+        except (OSError, re.error):
+            hits = []
+        if hits:
+            return str(max(hits, key=lambda c: _natural_key(c.name)))
+    return None
+
+
+def app_folders(name: str) -> dict:
+    """``{"program": install folder, "appdata": settings folder}`` for the
+    catalog app called ``name``; a folder that can't be found is left out.
+    Only an app that is installed (its exe resolves) gets a settings folder:
+    a guess for an app that isn't there would point at another program's
+    folder (Fusion -> Fusion360). Hits the disk and registry: call it off
+    the UI thread."""
+    app = next((a for a in load_apps() if a.name == name), None)
+    if app is None:
+        return {}
+    exe = resolve_exe_path(app)
+    if not exe:
+        return {}
+    out = {}
+    program = install_dir_from_exe(exe)
+    if program and os.path.isdir(program):
+        out["program"] = program
+    names = [os.path.basename(program)] if program else []
+    names += [name, app.exe.rsplit(".", 1)[0] if app.exe else "",
+              os.path.splitext(os.path.basename(exe))[0]]
+    vendor = None
+    if program:
+        parent = os.path.basename(os.path.dirname(program))
+        if parent.lower() not in _NOT_VENDORS and os.path.dirname(program) != str(Path.home()):
+            vendor = parent
+    seen, ordered = set(), []
+    for n in names:
+        if n and n.lower() not in seen:
+            seen.add(n.lower())
+            ordered.append(n)
+    settings = _manifest_config_dir(name) or find_settings_dir(ordered, vendor)
+    if settings and os.path.normcase(settings) != os.path.normcase(program or ""):
+        out["appdata"] = settings
+    return out
 
 
 def launch_app(name: str) -> Optional[str]:

@@ -94,7 +94,10 @@ def _invoice_manager_class():
 # category is selected (in place of the project tracker).
 from ui_sandbox_browser import SandboxBrowserPanel
 from ui_data_map_panel import DataMapPanel
-from workstation_apps import launch_app as launch_workstation_app, load_apps as load_workstation_apps
+from workstation_apps import (
+    app_folders as workstation_app_folders, launch_app as launch_workstation_app,
+    load_apps as load_workstation_apps,
+)
 
 
 def event_has_shift(event) -> bool:
@@ -846,7 +849,24 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self.root.after(self.AUTO_SYNC_DELAY_MS, self._auto_sync_projects)
         self.root.bind("<Activate>", self._on_window_activate, add="+")
 
+        # Startup apps closed and opened again later go back to their
+        # monitor + desktop (StartupLauncher.ps1 -Watch). Off the UI thread:
+        # it redeploys the launcher script first.
+        self.root.after(self.REOPEN_WATCH_DELAY_MS, self._start_reopen_watch)
+
     AUTO_SYNC_DELAY_MS = 1000
+    REOPEN_WATCH_DELAY_MS = 4000
+
+    def _start_reopen_watch(self):
+        def work():
+            try:
+                import startup_apps_manager as sam
+                ok, detail = sam.start_reopen_watch()
+                logger.info("Reopen watch: %s", detail)
+            except Exception:
+                logger.exception("Could not start the reopen watch")
+
+        threading.Thread(target=work, daemon=True).start()
     AUTO_SYNC_MIN_GAP_S = 5.0
 
     def _on_window_activate(self, event=None):
@@ -1290,6 +1310,10 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             on_details_collapsed=self._set_shared_details_collapsed,
             hint=self._show_hint,
             build_now=False,
+            # Each folder in the mapped software path (P:\Software) is a
+            # software setup: its pipeline files
+            pipeline_root=self.settings.get_mapped_software_path,
+            app_folders=workstation_app_folders,
         )
         panel.pack(fill=tk.BOTH, expand=True)
         try:

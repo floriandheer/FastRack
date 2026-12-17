@@ -1901,6 +1901,17 @@ class SettingsDialog:
                  textvariable=self._startup_display_watch_var),
              unit="min")
 
+        self._startup_reopen_var = tk.BooleanVar(
+            value=bool(self._startup_cfg.get("reopen_watch", True))
+        )
+        self._startup_reopen_var.trace_add(
+            "write", lambda *_a: self._startup_cfg.__setitem__(
+                "reopen_watch", bool(self._startup_reopen_var.get())))
+        _row(3, "Put reopened apps back",
+             "Close a startup app and open it again: its first window goes "
+             "to its monitor + desktop",
+             lambda p: self._startup_make_toggle(p, self._startup_reopen_var))
+
     def _build_startup_apps_tab(self, parent):
         try:
             import startup_apps_manager as sam  # noqa: WPS433
@@ -3750,6 +3761,9 @@ class SettingsDialog:
             try:
                 self._startup_cfg["enabled"] = bool(self._startup_enabled_var.get())
                 self._sam.save_config(self._startup_cfg)
+                # Switched on: start it. Already running: it restarts
+                # itself on the new config (and exits if switched off).
+                self._sam.start_reopen_watch()
             except OSError as e:
                 messagebox.showerror(
                     "Startup apps save failed",

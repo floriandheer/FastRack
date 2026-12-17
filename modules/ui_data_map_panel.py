@@ -14,14 +14,23 @@ a row to see details. Rows are split into groups (Collections: data that is
 yours; Software setups: what an app works from), each under a header with
 its own ＋. "Groups", "Locations" and "Transports" open list editors.
 Replaces the static app cards (ui_data_apps_panel).
+
+Pipeline files: given ``pipeline_root`` (the mapped software path,
+P:\\Software), every folder there becomes a Software setup dataset, linked
+to a catalog app when its name resembles one (shared_pipeline_files). The
+folder is scanned off the UI thread; the Selected Dataset panel lists its
+files and copies new ones in.
 """
 
 import os
+import shutil
+import threading
 import tkinter as tk
-from tkinter import font
+from tkinter import filedialog, font
 from typing import Callable, List, Optional
 
 import shared_data_map as dm
+import shared_pipeline_files as pf
 from shared_side_panel import (
     SIDE_PANEL_BG, SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_PAD, SIDE_PANEL_RAIL_WIDTH,
     ToggleBar, side_panel_width,
@@ -60,7 +69,8 @@ class DataMapPanel(tk.Frame):
                  tool_refs: Callable = None, status: Callable = None, accent: str = None,
                  map_file=None, details_collapsed: bool = False,
                  on_details_collapsed: Callable = None, hint: Callable = None,
-                 build_now: bool = True):
+                 build_now: bool = True, pipeline_root: Callable = None,
+                 app_folders: Callable = None):
         super().__init__(parent, bg=COLORS["bg_primary"])
         self._make_tool_row = make_tool_row
         self._resolve_tool = resolve_tool
@@ -86,6 +96,20 @@ class DataMapPanel(tk.Frame):
         self._detail_stack = None
         self._shown_page = None
         self._building_sync = False
+        self._refreshing = False
+        self._built = False  # refresh_steps has run to the end once
+        # Pipeline files (see module doc). state: "off" (no root given),
+        # "idle" (not read yet), "scanning", "ok" or "offline" (root
+        # couldn't be read)
+        self._pipeline_root = pipeline_root
+        self._pipeline_state = "off" if pipeline_root is None else "idle"
+        self._pipeline = {}          # folder name, lower-cased -> pf.SoftwareFolder
+        self._pipeline_busy = False  # a copy into a folder is running
+        # app_folders(app name) -> {"program": install folder, "appdata":
+        # settings folder}, either missing when unknown. It hits the disk and
+        # registry, so it runs with the pipeline scan, off the UI thread.
+        self._app_folders = app_folders
+        self._folders = {}           # app name -> that dict
 
         self._f_title = font.Font(family="Segoe UI", size=14, weight="bold")
         self._f_sub = font.Font(family="Segoe UI", size=9)
@@ -113,11 +137,20 @@ class DataMapPanel(tk.Frame):
         if build_now:
             self.refresh()
         # else: the caller drives refresh_steps() to build it in slices
+        self.rescan_pipeline()
 
     def refresh_steps(self):
         """refresh() in slices: a generator that yields after each part (a
         transport chip, a matrix row, ...), so a background preload can build
         the panel between key presses."""
+        self._refreshing = True
+        try:
+            yield from self._refresh_body_steps()
+            self._built = True
+        finally:
+            self._refreshing = False
+
+    def _refresh_body_steps(self):
         for child in self._content.winfo_children():
             child.destroy()
         self._rows = {}
@@ -154,6 +187,10 @@ class DataMapPanel(tk.Frame):
                  anchor="w").pack(fill=tk.X)
         bar = tk.Frame(header, bg=COLORS["bg_primary"])
         bar.pack(side=tk.RIGHT, anchor="n")
+        if self._pipeline_root is not None:
+            chip = self._chip(bar, "⟳ Pipeline files", lambda: self.rescan_pipeline(announce=True))
+            chip.pack(side=tk.LEFT, padx=(6, 0))
+            chip.bind("<Enter>", lambda _e: self._status(self._pipeline_hint()), add="+")
         for label, command in (("＋ Dataset", self._new_dataset),
                                ("Groups", self._edit_groups),
                                ("Locations", self._edit_locations),
@@ -318,10 +355,14 @@ class DataMapPanel(tk.Frame):
         label = tk.Label(name, text=ds["name"], font=self._f_name,
                          bg=row_bg, fg=COLORS["text_primary"], anchor="w")
         label.pack(side=tk.LEFT, fill=tk.X, expand=True, pady=12)
-        for w in (name, icon, label):
+        # Folder shortcuts (pipeline files, install folder), right-aligned in
+        # the name cell; filled in once the scan knows them (_fill_row_links)
+        links = tk.Frame(name, bg=row_bg)
+        links.pack(side=tk.RIGHT, padx=(4, 8), before=label)
+        for w in (name, icon, label, links):
             w.bind("<Button-1>", lambda _e, k=ds["key"]: self._select(k))
             w.bind("<Double-Button-1>", lambda _e, d=ds: self._edit_dataset(d))
-        painted = [name, icon, label]
+        painted = [name, icon, label, links]
 
         for col, loc in enumerate(locations, start=1):
             painted += self._build_cell(grid, row, col, ds, loc, row_bg)
@@ -335,7 +376,8 @@ class DataMapPanel(tk.Frame):
             self._hover_status(health, " · ".join(warnings))
         painted.append(health)
         self._rows[ds["key"]] = {"name": name, "bar": bar, "icon": icon, "label": label,
-                                 "painted": painted}
+                                 "painted": painted, "links": links, "link_chips": []}
+        self._fill_row_links(ds)
         self._paint_row(ds["key"])
         yield
 
@@ -394,7 +436,7 @@ class DataMapPanel(tk.Frame):
         if row is None:
             return
         bg = self._row_bg(key)
-        for w in row["painted"]:
+        for w in row["painted"] + row["link_chips"]:
             w.configure(bg=bg)
         if key == self.selected:
             row["bar"].pack(side=tk.LEFT, fill=tk.Y, before=row["icon"])
@@ -571,6 +613,19 @@ class DataMapPanel(tk.Frame):
         if ds.get("app") and self._launch_app:
             self._chip(actions, f"Launch {ds['app']} ↗", lambda: self._launch_app(ds["app"]),
                        fg=self._accent, bg=bg).pack(side=tk.LEFT, padx=(6, 0))
+        # The app's folders on a line of their own: the side panel is too
+        # narrow for them next to Edit and Launch
+        folders = self._folders.get(ds.get("app", ""), {})
+        links = [(text, folders[kind]) for kind, text in (("program", "Program folder"),
+                                                           ("appdata", "AppData folder"))
+                 if folders.get(kind)]
+        if links:
+            line = tk.Frame(inner, bg=bg)
+            line.pack(fill=tk.X, pady=(6, 0))
+            for i, (text, path) in enumerate(links):
+                chip = self._chip(line, text, lambda p=path: self._open(p), bg=bg)
+                chip.pack(side=tk.LEFT, padx=(0 if i == 0 else 6, 0))
+                self._hover_status(chip, f"Open {path}")
 
         rows = [r for r in (self._resolve_tool(ref) for ref in ds["tools"]) if r]
         used = {p["transport"] for p in ds["places"] if p["transport"]}
@@ -595,6 +650,8 @@ class DataMapPanel(tk.Frame):
         order = [l["key"] for l in self.data["locations"]]
         for place in sorted(ds["places"], key=lambda p: order.index(p["location"])):
             self._place_row(inner, ds, place)
+
+        self._pipeline_section(inner, ds)
 
         warnings = dm.warnings_for(ds, {l["key"]: l["name"] for l in self.data["locations"]})
         if warnings:
@@ -736,15 +793,27 @@ class DataMapPanel(tk.Frame):
 
     def _edit_dataset(self, ds, group=""):
         groups = [(g["key"], f"{g['icon']}  {g['name']}".strip()) for g in self.data["groups"]]
+        folders = None
+        if self._pipeline_root is not None:
+            folders = sorted((f.name for f in self._pipeline.values()), key=str.lower)
         result = DatasetDialog(self, ds, [d["key"] for d in self.data["datasets"]],
-                               self._app_names(), self._tool_refs(), groups, group).show()
+                               self._app_names(), self._tool_refs(), groups, group,
+                               pipeline_folders=folders, pipeline_root=self._root_path()).show()
         if result is None:
             return
         if result == "delete":
             self.data["datasets"] = [d for d in self.data["datasets"] if d["key"] != ds["key"]]
             self.selected = self.data["datasets"][0]["key"] if self.data["datasets"] else None
-            self._save(f"{ds['name']} removed")
+            message = f"{ds['name']} removed"
+            if ds.get("folder"):
+                # Else the next scan adds it right back. The files stay.
+                pf.ignore_folder(self.data, ds["folder"])
+                message += (f"; its folder {ds['folder']} is left alone and won't be added again "
+                            "(link it from a dataset's Edit to bring it back)")
+            self._save(message)
             return
+        if result.get("folder"):
+            pf.unignore_folder(self.data, result["folder"])
         existing = dm.find(self.data["datasets"], result["key"])
         if existing:
             existing.update(result)
@@ -802,3 +871,296 @@ class DataMapPanel(tk.Frame):
                 remove(self.data, item["key"])
         self.data[field] = result
         self._save(f"{title} saved")
+
+    # ----------------------------------------------------- pipeline files
+
+    def _root_path(self) -> str:
+        if self._pipeline_root is None:
+            return ""
+        try:
+            return os.path.expandvars(self._pipeline_root() or "")
+        except Exception:
+            return ""
+
+    def _pipeline_hint(self) -> str:
+        root = self._root_path() or "(no software path set)"
+        text = f"Rescan {root}: every folder there is a software setup"
+        ignored = self.data.get("ignored_folders", [])
+        if ignored:
+            text += f"  ·  not shown (deleted): {', '.join(ignored)}"
+        return text
+
+    def rescan_pipeline(self, announce=False):
+        """Read the pipeline root off the UI thread, then add a dataset for
+        each new folder (see _apply_scan)."""
+        if self._pipeline_root is None or self._pipeline_state == "scanning":
+            return
+        root = self._root_path()
+        self._pipeline_state = "scanning"
+        if announce:
+            self._status(f"Scanning {root}...")
+
+        def work():
+            folders = pf.scan(root)
+            try:
+                apps = list(self._app_names())
+            except Exception:
+                apps = []
+            dirs = {}
+            if self._app_folders is not None:
+                for app in apps:
+                    try:
+                        found = self._app_folders(app)
+                    except Exception:
+                        found = None
+                    if found:
+                        dirs[app] = found
+            return folders, apps, dirs
+
+        def then(result):
+            folders, apps, dirs = result
+            self._folders = dirs
+            self._apply_scan(root, folders, apps, announce)
+
+        self._in_background(work, then)
+
+    def _in_background(self, work, then):
+        """Run ``work()`` on a thread and ``then(result)`` on the UI thread.
+        Tk must only be touched from its own thread, so the UI side polls
+        for the result instead of the thread calling into Tk."""
+        box = []
+        threading.Thread(target=lambda: box.append(work()), daemon=True).start()
+
+        def poll():
+            try:
+                if not self.winfo_exists():
+                    return
+            except tk.TclError:
+                return  # the panel closed meanwhile
+            if box:
+                then(box[0])
+            else:
+                self.after(40, poll)
+
+        self.after(40, poll)
+
+    def _apply_scan(self, root, folders, apps, announce):
+        if self._refreshing:
+            # Mid-build (the hub's preload): don't change the data under it
+            self.after(150, lambda: self._apply_scan(root, folders, apps, announce))
+            return
+        if folders is None:
+            self._pipeline_state, self._pipeline = "offline", {}
+        else:
+            self._pipeline_state = "ok"
+            self._pipeline = {f.name.lower(): f for f in folders}
+        changes = []
+        # A map that couldn't be read is never saved over from here
+        if folders is not None and not self.data.get("_load_error"):
+            changes = pf.merge(self.data, [f.name for f in folders], apps, root)
+        message = "Pipeline files: " + "; ".join(changes)
+        if not self._built:
+            # Not drawn yet (the hub builds it later): just keep the data
+            if changes:
+                try:
+                    dm.save(self.data, self._map_file)
+                    self.data = dm.load(self._map_file)
+                    self._status(message, "success")
+                except OSError as exc:
+                    self._status(f"Couldn't save data map: {exc}", "error")
+            return
+        if changes:
+            self._save(message)
+            return
+        self._refresh_row_links()
+        self._reset_detail_pages()
+        self._build_detail()
+        if announce:
+            if folders is None:
+                self._status(f"{root or 'The software path'} isn't reachable from this machine", "warning")
+            else:
+                self._status(f"Pipeline files up to date: {len(folders)} software folders in {root}",
+                             "success")
+
+    def _pipeline_section(self, inner, ds):
+        """PIPELINE FILES: the dataset's folder under the pipeline root, its
+        top-level contents and ways to add to it. Shown for datasets with a
+        folder and for every software-setup dataset (to create one)."""
+        if self._pipeline_root is None:
+            return
+        group = dm.find(self.data["groups"], ds.get("group", ""))
+        folder = ds.get("folder", "")
+        if not folder and not (group and group["kind"] == "software"):
+            return
+        bg = SIDE_PANEL_BG
+        root = self._root_path()
+        self._section(inner, "PIPELINE FILES")
+        if not folder:
+            self._wrapped(inner, f"No folder for {ds['name']} in {root or 'the software path'} yet.",
+                          fg=COLORS["text_secondary"], font=self._f_sub)
+            bar = tk.Frame(inner, bg=bg)
+            bar.pack(fill=tk.X, pady=(6, 0))
+            self._chip(bar, "＋ Create folder", lambda: self._create_pipeline_folder(ds),
+                       bg=bg).pack(side=tk.LEFT)
+            return
+
+        path = pf.folder_path(root, folder)
+        link = self._wrapped(inner, path, fg=self._accent, font=self._f_sub)
+        link.configure(cursor="hand2")
+        link.bind("<Button-1>", lambda _e: self._open(path))
+        state = self._pipeline_state
+        if state in ("idle", "scanning"):
+            self._wrapped(inner, "Reading the folder...", fg=COLORS["text_secondary"], font=self._f_sub)
+            return
+        if state == "offline":
+            self._wrapped(inner, f"⚠  {root} isn't reachable from this machine", fg=COLORS["warning"],
+                          font=self._f_sub)
+            return
+        found = self._pipeline.get(folder.lower())
+        bar = tk.Frame(inner, bg=bg)
+        if found is None:
+            self._wrapped(inner, "⚠  The folder isn't there (renamed or moved?)", fg=COLORS["warning"],
+                          font=self._f_sub)
+            bar.pack(fill=tk.X, pady=(6, 0))
+            self._chip(bar, "＋ Create folder", lambda: self._create_pipeline_folder(ds),
+                       bg=bg).pack(side=tk.LEFT)
+            return
+
+        listing = tk.Frame(inner, bg=bg)
+        listing.pack(fill=tk.X, pady=(4, 0))
+        if not found.entries:
+            self._wrapped(listing, "Empty: add files below", fg=COLORS["text_secondary"], font=self._f_sub)
+        shown = 14
+        for entry in found.entries[:shown]:
+            self._pipeline_entry_row(listing, path, entry)
+        if len(found.entries) > shown:
+            more = self._wrapped(listing, f"+ {len(found.entries) - shown} more: open the folder",
+                                 fg=COLORS["text_secondary"], font=self._f_sub)
+            more.configure(cursor="hand2")
+            more.bind("<Button-1>", lambda _e: self._open(path))
+
+        bar.pack(fill=tk.X, pady=(8, 0))
+        self._chip(bar, "Open folder", lambda: self._open(path), bg=bg).pack(side=tk.LEFT)
+        self._chip(bar, "＋ Files", lambda: self._add_pipeline_files(ds, path, False),
+                   bg=bg).pack(side=tk.LEFT, padx=(6, 0))
+        self._chip(bar, "＋ Folder", lambda: self._add_pipeline_files(ds, path, True),
+                   bg=bg).pack(side=tk.LEFT, padx=(6, 0))
+
+    def _pipeline_entry_row(self, parent, folder, entry):
+        bg = SIDE_PANEL_BG
+        row = tk.Frame(parent, bg=bg, cursor="hand2")
+        row.pack(fill=tk.X)
+        name = tk.Label(row, text=f"{'📁' if entry.is_dir else '📄'}  {entry.name}", font=self._f_sub,
+                        fg=COLORS["text_primary"], bg=bg, anchor="w")
+        name.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        widgets = [row, name]
+        if not entry.is_dir:
+            size = tk.Label(row, text=pf.human_size(entry.size), font=self._f_small,
+                            fg=COLORS["text_secondary"], bg=bg)
+            size.pack(side=tk.RIGHT)
+            widgets.append(size)
+        target = os.path.join(folder, entry.name)
+
+        def enter(_e):
+            for w in widgets:
+                w.configure(bg=COLORS["bg_hover"])
+            self._status(target)
+
+        def leave(_e):
+            for w in widgets:
+                w.configure(bg=bg)
+
+        for w in widgets:
+            w.bind("<Button-1>", lambda _e: self._open(target))
+            w.bind("<Enter>", enter)
+            w.bind("<Leave>", leave)
+
+    def _create_pipeline_folder(self, ds):
+        root = self._root_path()
+        if not root:
+            self._status("No software path set (Settings > software sync)", "warning")
+            return
+        name = ds.get("folder") or ds["name"]
+        try:
+            path = pf.create_folder(root, name)
+        except (OSError, ValueError) as exc:
+            self._status(f"Couldn't create the folder: {exc}", "error")
+            return
+        target = dm.find(self.data["datasets"], ds["key"])
+        target["folder"] = os.path.basename(path)
+        pf.unignore_folder(self.data, target["folder"])
+        self.selected = ds["key"]
+        self._save(f"Created {path}")
+        self.rescan_pipeline()
+
+    def _add_pipeline_files(self, ds, dest, folder):
+        """Copy picked files (or one folder) into the dataset's pipeline
+        folder, off the UI thread: a NAS copy of an installer takes a while.
+        Nothing there is overwritten (copy_into numbers a clashing name)."""
+        if self._pipeline_busy:
+            self._status("Still copying the last files...", "warning")
+            return
+        if folder:
+            picked = filedialog.askdirectory(parent=self, title=f"Add a folder to {ds['name']}")
+            sources = [picked] if picked else []
+        else:
+            sources = list(filedialog.askopenfilenames(parent=self, title=f"Add files to {ds['name']}"))
+        if not sources:
+            return
+        self._pipeline_busy = True
+        self._status(f"Copying {len(sources)} item(s) to {dest}...")
+
+        def work():
+            try:
+                made = pf.copy_into(dest, sources)
+                return f"Added {len(made)} item(s) to {ds['name']}'s pipeline files", "success"
+            except (OSError, shutil.Error) as exc:
+                return f"Copy to {dest} failed: {exc}", "error"
+
+        def done(result):
+            self._pipeline_busy = False
+            self._status(*result)
+            self.rescan_pipeline()
+
+        self._in_background(work, done)
+
+    # ------------------------------------------- folder shortcuts in rows
+
+    def _row_link_targets(self, ds):
+        """(text, path, hint) for the folder shortcuts in a dataset's row:
+        its pipeline files, its app's program (install) folder and its
+        settings folder (AppData; Documents for some apps)."""
+        out = []
+        root = self._root_path()
+        if ds.get("folder") and root:
+            path = pf.folder_path(root, ds["folder"])
+            out.append(("Pipeline", path, f"{ds['name']} pipeline files: {path}"))
+        folders = self._folders.get(ds.get("app", ""), {})
+        if folders.get("program"):
+            out.append(("Program", folders["program"], f"{ds['app']} is installed in {folders['program']}"))
+        if folders.get("appdata"):
+            out.append(("AppData", folders["appdata"], f"{ds['app']} keeps its settings in {folders['appdata']}"))
+        return out
+
+    def _fill_row_links(self, ds):
+        row = self._rows.get(ds["key"])
+        if row is None:
+            return
+        for chip in row["link_chips"]:
+            chip.destroy()
+        row["link_chips"] = []
+        bg = self._row_bg(ds["key"])
+        for text, path, hint in self._row_link_targets(ds):
+            chip = tk.Label(row["links"], text=text, font=self._f_small, fg=COLORS["text_secondary"],
+                            bg=bg, padx=6, pady=1, cursor="hand2", highlightthickness=1,
+                            highlightbackground=COLORS["border"])
+            chip.pack(side=tk.LEFT, padx=(4, 0))
+            chip.bind("<Button-1>", lambda _e, p=path: self._open(p))
+            chip.bind("<Enter>", lambda _e, c=chip, h=hint: (c.configure(fg=self._accent),
+                                                             self._status(h + "  ·  click to open")))
+            chip.bind("<Leave>", lambda _e, c=chip: c.configure(fg=COLORS["text_secondary"]))
+            row["link_chips"].append(chip)
+
+    def _refresh_row_links(self):
+        for ds in self.data["datasets"]:
+            self._fill_row_links(ds)

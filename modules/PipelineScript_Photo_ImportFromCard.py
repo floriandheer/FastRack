@@ -7,6 +7,7 @@ Description: Import the pictures on a camera card (e.g. the Nikon's SD card)
 into an existing photo project: JPGs go in the project folder, RAW files
 (.NEF) in its RAW subfolder. Shots that are already in the project are
 skipped, so the same card can be imported again after shooting more.
+Optionally the pictures are deleted from the card once they're copied.
 
 Usage:
     PipelineScript_Photo_ImportFromCard.py <project_folder>
@@ -19,7 +20,8 @@ from tkinter import filedialog, messagebox, ttk
 
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_photo_import import (
-    RAW_FOLDER_NAME, find_card_dcim, import_with_progress_window, plan_import,
+    RAW_FOLDER_NAME, find_card_dcim, import_with_progress_window, load_delete_from_card,
+    plan_import, save_delete_from_card,
 )
 from shared_window_icon import apply_category_icon
 
@@ -56,13 +58,19 @@ class ImportFromCardDialog:
         ttk.Label(frame, textvariable=self.summary_var, justify=tk.LEFT,
                   font=("Consolas", 9)).grid(row=2, column=0, columnspan=3, sticky="w", pady=15)
 
+        self.delete_var = tk.BooleanVar(value=load_delete_from_card())
+        ttk.Checkbutton(frame, text="Delete pictures from the card after copying",
+                        variable=self.delete_var).grid(row=3, column=0, columnspan=3,
+                                                       sticky="w", pady=(0, 15))
+
         buttons = ttk.Frame(frame)
-        buttons.grid(row=3, column=0, columnspan=3, sticky="e")
+        buttons.grid(row=4, column=0, columnspan=3, sticky="e")
         ttk.Button(buttons, text="Cancel", command=root.destroy).pack(side=tk.RIGHT)
         self.import_btn = ttk.Button(buttons, text="Import", command=self.do_import)
         self.import_btn.pack(side=tk.RIGHT, padx=(0, 5))
 
         self.source_var.trace_add("write", lambda *a: self.refresh())
+        self.delete_var.trace_add("write", lambda *a: self.refresh())
         root.bind("<Return>", lambda e: self.do_import())
         root.bind("<Escape>", lambda e: root.destroy())
         self.refresh()
@@ -83,31 +91,34 @@ class ImportFromCardDialog:
             self.summary_var.set(f"Folder not found:\n{source}")
         else:
             self.plan = plan_import(source, self.project_dir)
-            self.summary_var.set(self.plan.summary())
-        ok = self.plan is not None and bool(self.plan.copies)
-        self.import_btn.config(state=tk.NORMAL if ok else tk.DISABLED)
+            self.summary_var.set(self.plan.summary(self.delete_var.get()))
+        self.import_btn.config(state=tk.NORMAL if self._has_work() else tk.DISABLED)
+
+    def _has_work(self):
+        # With delete on, a card that's already fully imported can still be cleared.
+        return self.plan is not None and bool(
+            self.plan.copies or (self.delete_var.get() and self.plan.in_project))
 
     def do_import(self):
-        if not self.plan or not self.plan.copies:
+        if not self._has_work():
             return
         plan = self.plan
-        logger.info(f"Importing {len(plan.copies)} file(s) from {plan.source} into {self.project_dir}")
-        errors = import_with_progress_window(self.root, plan)
-        copied = len(plan.copies) - len(errors)
-        logger.info(f"Imported {copied} file(s), {len(errors)} error(s)")
-        if errors:
+        delete = self.delete_var.get()
+        save_delete_from_card(delete)
+        logger.info(f"Importing {len(plan.copies)} file(s) from {plan.source} into {self.project_dir}"
+                    f"{' (deleting from card)' if delete else ''}")
+        result = import_with_progress_window(self.root, plan, delete_from_card=delete)
+        logger.info(f"Imported {result.copied} file(s), deleted {result.deleted} from card, "
+                    f"{len(result.errors)} error(s)")
+        if result.errors:
             messagebox.showwarning(
-                TITLE,
-                f"Copied {copied}/{len(plan.copies)} files.\n\n" + "\n".join(errors[:10]),
+                TITLE, result.summary() + "\n\n" + "\n".join(result.errors[:10]),
                 parent=self.root,
             )
         else:
-            messagebox.showinfo(
-                TITLE,
-                f"Imported {plan.root_count} picture/video file(s) and "
-                f"{plan.raw_count} RAW file(s) (in {RAW_FOLDER_NAME}\\).",
-                parent=self.root,
-            )
+            lines = [f"Imported {plan.root_count} picture/video file(s) and "
+                     f"{plan.raw_count} RAW file(s) (in {RAW_FOLDER_NAME}\\)."]
+            messagebox.showinfo(TITLE, "\n".join(lines + result.card_lines()), parent=self.root)
         self.root.destroy()
 
 

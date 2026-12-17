@@ -79,6 +79,12 @@ class KeyboardNavigatorMixin:
                  for row in pipeline_layout.grid_rows(self.OPERATIONS_ORDER, self._is_banner, cols)]
         return rows
 
+    # A banner (Sandbox) spans the whole row, so "the square below it" is
+    # ambiguous. Up onto a banner remembers where it came from:
+    # (banner index, square index), and Down from that banner goes back
+    # there. Left/Right on a banner pick the square below-left/below-right.
+    _grid_return = None
+
     def _category_row_col(self, rows):
         """(row, col) of the currently focused category within `rows`."""
         for r, indices in enumerate(rows):
@@ -219,7 +225,11 @@ class KeyboardNavigatorMixin:
             row, col = self._category_row_col(rows)
             if row > 0:
                 prev_row = rows[row - 1]
+                origin = self.category_focus_index
                 self.category_focus_index = prev_row[min(col, len(prev_row) - 1)]
+                # Onto a narrower row (a banner): Down comes back here
+                self._grid_return = ((self.category_focus_index, origin)
+                                     if len(prev_row) < len(rows[row]) else None)
                 self._select_focused_category()
         elif self.focused_panel == "details":
             self._details_move(-1, 0)
@@ -253,7 +263,12 @@ class KeyboardNavigatorMixin:
             row, col = self._category_row_col(rows)
             if row < len(rows) - 1:
                 next_row = rows[row + 1]
-                self.category_focus_index = next_row[min(col, len(next_row) - 1)]
+                back = self._grid_return
+                self._grid_return = None
+                if back and back[0] == self.category_focus_index and back[1] in next_row:
+                    self.category_focus_index = back[1]
+                else:
+                    self.category_focus_index = next_row[min(col, len(next_row) - 1)]
                 self._select_focused_category()
         elif self.focused_panel == "details":
             self._details_move(1, 0)
@@ -282,6 +297,10 @@ class KeyboardNavigatorMixin:
         if not self._should_handle_keyboard():
             return
         if self.focused_panel == "categories":
+            self._grid_return = None
+            # On a banner (Sandbox): down to the left square of the row below
+            if self._banner_step_down(first=True):
+                return
             # Flat order: left moves by 1 (crosses rows, Sandbox and the
             # operations included)
             if self.category_focus_index > 0:
@@ -303,6 +322,10 @@ class KeyboardNavigatorMixin:
         if not self._should_handle_keyboard():
             return
         if self.focused_panel == "categories":
+            self._grid_return = None
+            # On a banner (Sandbox): down to the right square of the row below
+            if self._banner_step_down(first=False):
+                return
             # Flat order: right moves by 1 (crosses rows, Sandbox and the
             # operations included)
             if self.category_focus_index < len(self.NAV_ORDER) - 1:
@@ -316,6 +339,18 @@ class KeyboardNavigatorMixin:
             tracker = getattr(self, 'project_tracker', None)
             if tracker is not None and tracker.view_mode.get() != "list":
                 tracker._on_grid_right(None)
+
+    def _banner_step_down(self, first):
+        """Left/Right on a banner row: move to the first/last square of the
+        row below. False when not on a banner, or nothing is below it."""
+        rows = self._category_grid_rows()
+        row, _col = self._category_row_col(rows)
+        if len(rows[row]) != 1 or row >= len(rows) - 1:
+            return False
+        below = rows[row + 1]
+        self.category_focus_index = below[0] if first else below[-1]
+        self._select_focused_category()
+        return True
 
     def _select_focused_category(self):
         """Select the focused square, category or operation (auto-select on

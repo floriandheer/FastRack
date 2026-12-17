@@ -15,7 +15,8 @@ from shared_form_keyboard import (
     create_styled_checkbox, create_styled_entry, create_styled_label,
 )
 from shared_photo_import import (
-    find_card_dcim, import_with_progress_window, plan_import,
+    find_card_dcim, import_with_progress_window, load_delete_from_card,
+    plan_import, save_delete_from_card,
 )
 from . import FolderStructureExtension
 
@@ -77,7 +78,16 @@ class PhotoExtension(FolderStructureExtension):
         self.import_path_var = tk.StringVar(value=card or DEFAULT_SD_PATH)
         import_entry = create_styled_entry(parent_frame, textvariable=self.import_path_var, width=14)
         import_entry.pack(side=tk.LEFT)
-        return [self.import_check, import_entry]
+
+        self.delete_var = tk.BooleanVar(value=load_delete_from_card())
+        self.delete_check = create_styled_checkbox(
+            parent_frame, text="Delete from card after copying", variable=self.delete_var,
+        )
+        self.delete_check.pack(side=tk.LEFT, padx=(10, 0))
+        self.delete_check.bind(
+            "<Return>", lambda e: self.delete_var.set(not self.delete_var.get())
+        )
+        return [self.import_check, import_entry, self.delete_check]
 
     def after_structure_created(self, project_dir):
         if not self.import_var.get():
@@ -86,17 +96,20 @@ class PhotoExtension(FolderStructureExtension):
         if not os.path.isdir(source):
             messagebox.showwarning("Import skipped", f"Source folder not found:\n{source}")
             return
+        delete = self.delete_var.get()
+        save_delete_from_card(delete)
         plan = plan_import(source, project_dir)
-        if not plan.copies:
+        if not plan.copies and not (delete and plan.in_project):
             messagebox.showinfo("Import", plan.summary())
             return
-        errors = import_with_progress_window(self.creator.root, plan)
-        if errors:
+        result = import_with_progress_window(self.creator.root, plan, delete_from_card=delete)
+        if result.errors:
             messagebox.showwarning(
                 "Import finished with errors",
-                f"Copied {len(plan.copies) - len(errors)}/{len(plan.copies)} files.\n\n"
-                + "\n".join(errors[:10]),
+                result.summary() + "\n\n" + "\n".join(result.errors[:10]),
             )
+        elif delete and (result.protected or result.write_protected):
+            messagebox.showinfo("Import", result.summary())
 
     def build_folder_name(self):
         date = _sanitize(self.creator.date_var.get())

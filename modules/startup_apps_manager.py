@@ -126,6 +126,11 @@ DEFAULT_CONFIG: dict = {
     # keeps watching this many minutes and moves those apps over as soon
     # as it turns on. 0 = off. Capped at 55 (the task's 1h time limit).
     "display_watch_minutes": 45,
+    # Keep watching after logon (StartupLauncher.ps1 -Watch, started by
+    # FastRack): when a startup app is closed and opened again, its first
+    # window is put back on its monitor + desktop. Windows of an app that
+    # stays open are never touched.
+    "reopen_watch": True,
     "apps": [],
 }
 
@@ -541,6 +546,45 @@ def arrange_windows_now() -> tuple[bool, str]:
     except (OSError, subprocess.SubprocessError) as exc:
         return False, f"failed to launch: {exc}"
     return True, "Moving startup apps to their displays."
+
+
+def start_reopen_watch() -> tuple[bool, str]:
+    """Start the reopen watcher (``StartupLauncher.ps1 -Watch``) hidden and
+    detached, so it outlives FastRack: closing and reopening FastRack itself
+    is one of the things it handles. Safe to call every time FastRack
+    starts: a second watcher sees the first one's mutex and exits, and a
+    running one restarts itself when the config or the script changes."""
+    if sys.platform != "win32":
+        return False, "Launcher is Windows-only."
+    cfg = load_config()
+    if not cfg.get("enabled") or not cfg.get("reopen_watch", True):
+        return False, "Reopen watch is off."
+    if not any(a.get("enabled", True) for a in cfg.get("apps", [])):
+        return False, "No startup apps to watch."
+    ok, detail = deploy_launcher_script()
+    if not ok:
+        return False, f"could not deploy launcher: {detail}"
+    args = [
+        "powershell.exe", "-ExecutionPolicy", "Bypass", "-NoProfile",
+        "-WindowStyle", "Hidden", "-File", str(deployed_launcher_path()), "-Watch",
+    ]
+    base = (getattr(subprocess, "CREATE_NO_WINDOW", 0)
+            | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+    breakaway = getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0x01000000)
+    # Out of FastRack's job object when allowed (so it survives FastRack
+    # being closed by whatever started it); a job that forbids breaking
+    # away refuses the flag, then it starts without.
+    for flags in (base | breakaway, base):
+        try:
+            subprocess.Popen(args, creationflags=flags, close_fds=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL)
+            return True, "Reopen watch running."
+        except OSError as exc:
+            last = exc
+        except subprocess.SubprocessError as exc:
+            return False, f"failed to start: {exc}"
+    return False, f"failed to start: {last}"
 
 
 # ============================================================

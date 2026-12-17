@@ -19,7 +19,9 @@ Four lists, all edited from the Data Manager UI and saved to
   datasets    a piece of data owned by an app (music library, notes vault,
               Kodi database ...) with, per location, the role that copy
               plays, the transport that gets it there, its path and notes.
-              These are the matrix's rows.
+              These are the matrix's rows. ``folder`` links a dataset to
+              its folder of pipeline files under the mapped software path
+              (P:\\Software\\<folder>, see shared_pipeline_files).
 
 Every item has a free ``notes`` field. The point is to write down the facts
 that are easy to forget: the NAS address, which database Kodi points at,
@@ -187,7 +189,14 @@ def normalize(data: Any) -> Dict[str, Any]:
     transports that exist."""
     data = data if isinstance(data, dict) else {}
     out: Dict[str, Any] = {"version": MAP_VERSION, "groups": [], "locations": [], "transports": [],
-                           "datasets": []}
+                           "datasets": [], "ignored_folders": []}
+    # Pipeline-file folders (shared_pipeline_files) whose dataset was
+    # deleted: the next scan must not add them back
+    seen_ignored = set()
+    for name in data.get("ignored_folders", []) if isinstance(data.get("ignored_folders"), list) else []:
+        if isinstance(name, str) and name.strip() and name.lower() not in seen_ignored:
+            seen_ignored.add(name.lower())
+            out["ignored_folders"].append(name.strip())
     # A map saved before groups existed gets the default ones (an empty
     # list saved on purpose stays empty: no group headers then).
     migrating = "groups" not in data
@@ -219,7 +228,7 @@ def normalize(data: Any) -> Dict[str, Any]:
     group_keys = [g["key"] for g in out["groups"]]
     software_group = next((g["key"] for g in out["groups"] if g["kind"] == "software"), None)
     for item, raw in unique_items(data.get("datasets"),
-                                  ("key", "name", "icon", "app", "description", "group", "notes")):
+                                  ("key", "name", "icon", "app", "description", "group", "notes", "folder")):
         if migrating and software_group and item["key"] in _SOFTWARE_DATASET_KEYS:
             item["group"] = software_group
         elif item["group"] not in group_keys:

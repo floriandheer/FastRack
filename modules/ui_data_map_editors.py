@@ -227,7 +227,8 @@ class DatasetDialog(_Modal):
 
     def __init__(self, parent, dataset: Optional[Dict[str, Any]], taken_keys,
                  app_names: Sequence[str], tool_refs: Sequence[Tuple[list, str]],
-                 groups: Sequence[Tuple[str, str]] = (), group: str = ""):
+                 groups: Sequence[Tuple[str, str]] = (), group: str = "",
+                 pipeline_folders: Optional[Sequence[str]] = None, pipeline_root: str = ""):
         is_new = dataset is None
         super().__init__(parent, "Dataset", "New dataset" if is_new else f"Edit {dataset['name']}",
                          "A piece of data an app owns: a library, vault, database or config folder.",
@@ -240,6 +241,7 @@ class DatasetDialog(_Modal):
         self.icon = tk.StringVar(value=self._dataset.get("icon", ""))
         self.app = tk.StringVar(value=self._dataset.get("app", ""))
         self.desc = tk.StringVar(value=self._dataset.get("description", ""))
+        self.folder = tk.StringVar(value=self._dataset.get("folder", ""))
         name_entry = _entry(self.body, self.name)
         self.field(0, "Name", name_entry)
         self.field(1, "Icon", _entry(self.body, self.icon, width=6), "an emoji")
@@ -256,9 +258,22 @@ class DatasetDialog(_Modal):
                  on_change=self.app.set, width=10).pack(side=tk.LEFT, padx=(6, 0))
         self.field(row, "App", app_row, "launched from the row")
         self.field(row + 1, "Description", _entry(self.body, self.desc))
+        row += 2
+        # Only when the pipeline root is known (the hub passes it): which
+        # folder under it holds this software's pipeline files
+        self._has_folder = pipeline_folders is not None
+        if self._has_folder:
+            folder_row = tk.Frame(self.body, bg=BG_DARKEST)
+            _entry(folder_row, self.folder).pack(side=tk.LEFT, fill=tk.X, expand=True)
+            if pipeline_folders:
+                Dropdown(folder_row, [(n, n) for n in pipeline_folders], None, placeholder="folders",
+                         on_change=self.folder.set, width=10).pack(side=tk.LEFT, padx=(6, 0))
+            self.field(row, "Pipeline folder", folder_row,
+                       f"in {pipeline_root}" if pipeline_root else "under the software path")
+            row += 1
         self.notes = _text(self.body, height=6)
         self.notes.insert("1.0", self._dataset.get("notes", ""))
-        self.field(row + 2, "Notes", self.notes)
+        self.field(row, "Notes", self.notes)
 
         tools_box = tk.Frame(self.body, bg=BG_DARKEST)
         self.tools = [list(r) for r in self._dataset.get("tools", [])]
@@ -271,7 +286,7 @@ class DatasetDialog(_Modal):
         Dropdown(tool_bar, [(tuple(r), l) for r, l in tool_refs], None, grouped=True,
                  placeholder="＋ Add a tool", on_change=self._add_tool, width=24).pack(side=tk.LEFT)
         _button(tool_bar, "Remove selected", self._remove_tool).pack(side=tk.LEFT, padx=(6, 0))
-        self.field(row + 3, "Tools", tools_box)
+        self.field(row + 1, "Tools", tools_box)
         self._refresh_tools()
 
         if not is_new:
@@ -309,6 +324,8 @@ class DatasetDialog(_Modal):
             "notes": self.notes.get("1.0", "end-1c").strip(),
             "tools": self.tools,
         })
+        if self._has_folder:
+            ds["folder"] = self.folder.get().strip().strip("\\/")
         if self.group is not None:
             ds["group"] = self.group.get() or ""
         if not ds.get("key"):

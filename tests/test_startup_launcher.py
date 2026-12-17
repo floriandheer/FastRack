@@ -85,6 +85,13 @@ foreach ($c in $cases) {
             $pick = Select-ExistingAppWindow -Spec $spec -Windows @($c.windows)
             if ($pick) { $out[$c.id] = @{ hwnd = $pick.Window.Hwnd; rule = $pick.Rule } } else { $out[$c.id] = $null }
         }
+        'reopen' {
+            $spec = @{ Label = [string]$c.spec.Label; Title = [string]$c.spec.Title; ProcessNames = @($c.spec.ProcessNames); Hints = @($c.spec.Hints); KnownTitles = @($c.spec.KnownTitles) }
+            $others = @($c.others | ForEach-Object { @{ ProcessNames = @($_) } })
+            $shared = Get-SharedProcessNames -Specs (@($spec) + $others)
+            $pick = Select-ReopenedWindow -Spec $spec -Windows @($c.windows) -SharedNames $shared
+            if ($pick) { $out[$c.id] = @{ hwnd = $pick.Window.Hwnd; rule = $pick.Rule; provisional = $pick.Provisional } } else { $out[$c.id] = $null }
+        }
         'spec' {
             $s = Get-AppSpec -AppEntry $c.app -ProcessRemap (ConvertTo-Table $c.remap) -WindowTitleRemap (ConvertTo-Table $c.titles)
             $out[$c.id] = @{ label = $s.Label; title = $s.Title; names = @($s.ProcessNames); hints = @($s.Hints) }
@@ -251,6 +258,47 @@ CASES = [
     {"id": "ex_title_remap", "fn": "existing",
      "spec": dict(_spec(names=["pythonw"], title="FastRack"), Label="launcher"),
      "windows": [_win(51, 70, "pythonw", "Track"), _win(52, 71, "pythonw", "FastRack v0.5.0")]},
+
+    # --- Select-ReopenedWindow (-Watch) -------------------------------
+    # Obsidian reopened: its main window beats the splash, then the bigger.
+    {"id": "re_own_process", "fn": "reopen",
+     "spec": dict(_spec(names=["obsidian"], hints=["Obsidian"]), Label="Obsidian"),
+     "windows": [_win(81, 90, "obsidian", "Obsidian", framed=False, area=90_000),
+                 _win(82, 90, "obsidian", "Vault - Obsidian v1.6", area=2_000_000)]},
+    {"id": "re_splash_only", "fn": "reopen",
+     "spec": dict(_spec(names=["obsidian"], hints=["Obsidian"]), Label="Obsidian"),
+     "windows": [_win(81, 90, "obsidian", "Obsidian", framed=False, area=90_000)]},
+    # A plain browser window is not the closed "2_Wiki" web app...
+    {"id": "re_browser_is_not_the_web_app", "fn": "reopen",
+     "spec": dict(_spec(names=["msedge"], hints=["2_Wiki", "msedge_proxy"]), Label="2_Wiki"),
+     "windows": [_win(91, 40, "msedge", "New tab - Microsoft Edge")]},
+    # ...but the web app's own window, titled after it, is.
+    {"id": "re_web_app_by_title", "fn": "reopen",
+     "spec": dict(_spec(names=["msedge"], hints=["2_Wiki", "msedge_proxy"]), Label="2_Wiki"),
+     "windows": [_win(91, 40, "msedge", "New tab - Microsoft Edge"), _win(92, 41, "msedge", "Wiki")]},
+    # Another program's window titled after the app is never taken.
+    {"id": "re_no_hand_off", "fn": "reopen",
+     "spec": dict(_spec(names=["syncthing"], hints=["syncthing"]), Label="syncthing"),
+     "windows": [_win(93, 78, "firefox", "Syncthing - Mozilla Firefox")]},
+    {"id": "re_title_remap", "fn": "reopen",
+     "spec": dict(_spec(names=["pythonw"], title="FastRack"), Label="launcher"),
+     "windows": [_win(94, 70, "pythonw", "Track"), _win(95, 71, "pythonw", "FastRack v0.5.0", framed=False)]},
+    # Two apps expecting the same exe: its windows need the app's name.
+    {"id": "re_name_shared_by_two_apps", "fn": "reopen",
+     "spec": dict(_spec(names=["resolume"], hints=["Avenue"]), Label="Avenue"),
+     "others": [["resolume"]],
+     "windows": [_win(96, 80, "resolume", "Arena")]},
+    # run_track.bat: known by the pythonw window titled "Track" it had
+    # (exactly: FastRack's "FastRack v0.5.0" contains "track" but is not it).
+    {"id": "re_known_title", "fn": "reopen",
+     "spec": dict(_spec(names=["pythonw"], hints=["run_track"]), Label="run_track", KnownTitles=["Track"]),
+     "windows": [_win(98, 71, "pythonw", "FastRack v0.5.0", area=9_000_000), _win(99, 72, "pythonw", "Track")]},
+    {"id": "re_known_title_absent", "fn": "reopen",
+     "spec": dict(_spec(names=["pythonw"], hints=["run_track"]), Label="run_track", KnownTitles=["Track"]),
+     "windows": [_win(98, 71, "pythonw", "FastRack v0.5.0")]},
+    {"id": "re_untitled_ignored", "fn": "reopen",
+     "spec": dict(_spec(names=["obsidian"], hints=["Obsidian"]), Label="Obsidian"),
+     "windows": [_win(97, 90, "obsidian", "")]},
 
     # --- Get-AppSpec / Get-AppWaitMs ----------------------------------
     {"id": "spec_lnk_to_pyw", "fn": "spec", "remap": PROCESS_REMAP,
@@ -436,6 +484,72 @@ def test_existing_window_fallback_uses_process_name_not_hints(ps):
 
 def test_no_windows_means_no_match(ps):
     assert ps["sel_nothing"] is None
+
+
+# ============================================================
+# Reopen watch (-Watch)
+# ============================================================
+
+def test_reopened_app_gets_its_main_window_not_the_splash(ps):
+    assert ps["re_own_process"] == {"hwnd": 82, "rule": "process name", "provisional": False}
+
+
+def test_a_lone_splash_is_only_a_provisional_match(ps):
+    assert ps["re_splash_only"]["provisional"] is True
+
+
+def test_a_browser_window_never_passes_for_a_closed_web_app(ps):
+    assert ps["re_browser_is_not_the_web_app"] is None
+    assert ps["re_web_app_by_title"]["hwnd"] == 92
+
+
+def test_reopen_never_takes_another_programs_window(ps):
+    assert ps["re_no_hand_off"] is None
+
+
+def test_reopen_honours_title_remap(ps):
+    assert ps["re_title_remap"]["hwnd"] == 95
+
+
+def test_a_process_name_two_apps_share_needs_the_title(ps):
+    assert ps["re_name_shared_by_two_apps"] is None
+
+
+def test_a_bat_app_is_recognised_by_its_remembered_window_title(ps):
+    assert ps["re_known_title"]["hwnd"] == 99
+    assert ps["re_known_title_absent"] is None
+
+
+def test_untitled_windows_are_not_an_apps_window(ps):
+    assert ps["re_untitled_ignored"] is None
+
+
+@needs_launcher_source
+def test_watch_waits_for_the_logon_run_and_is_single_instance():
+    code = _code_lines(LAUNCHER, "#")
+    assert "FastRack_ReopenWatch" in code
+    assert code.count("FastRack_StartupLaunching") == 1
+    assert "Test-LogonLaunchRunning" in code
+    # The logon run releases its mutex once every window is placed
+    assert "LaunchingMutex.ReleaseMutex()" in code
+    # FastRack starts the watcher after its own window exists: a window
+    # whose process started after the last placement is placed at start-up
+    init = code[code.index("function Initialize-WatchStates"):code.index("function Invoke-ReopenWatch")]
+    assert "Get-ProcessStart" in init and "Set-AppWindow" in init
+
+
+def test_reopen_watch_is_on_by_default_and_respects_the_switch(tmp_path, monkeypatch):
+    monkeypatch.setattr(sam, "config_path", lambda: tmp_path / "startup_apps.json")
+    assert sam.load_config()["reopen_watch"] is True
+    cfg = sam.load_config()
+    cfg.update(enabled=True, reopen_watch=False,
+               apps=[sam.new_app_entry(label="x", source="custom_path", custom_path="C:/x.exe")])
+    monkeypatch.setattr(sam, "refresh_resolved_paths", lambda c: None)
+    sam.save_config(cfg)
+    called = []
+    monkeypatch.setattr(sam.subprocess, "Popen", lambda *a, **k: called.append(a))
+    ok, _detail = sam.start_reopen_watch()
+    assert not ok and not called
 
 
 # ============================================================

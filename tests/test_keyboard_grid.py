@@ -81,16 +81,56 @@ def test_up_from_an_operation_returns_to_the_categories():
 
 
 def test_left_and_right_run_through_every_square():
-    nav = Nav(("SANDBOX",))
+    nav = Nav(("VISUAL",))
     seen = [nav.at()]
-    for _ in range(10):
+    for _ in range(9):
         press(nav, "right")
         seen.append(nav.at())
-    assert seen[:9] == nav.NAV_ORDER and seen[9:] == ["DATA", "DATA"]   # stops at the end
+    assert seen[:8] == nav.NAV_ORDER[1:] and seen[8:] == ["DATA", "DATA"]   # stops at the end
     press(nav, "left")
     assert nav.at() == "BUSINESS"
     press(nav, "left")
     assert nav.at() == "WEB"
+    press(nav, "left", "left", "left", "left", "left", "left")   # ... PHYSICAL, AUDIO, REALTIME, VISUAL
+    assert nav.at() == "SANDBOX"
+
+
+def test_left_and_right_on_sandbox_go_down_left_and_down_right():
+    nav = Nav(("SANDBOX",))
+    press(nav, "left")
+    assert nav.at() == "VISUAL"
+    nav = Nav(("SANDBOX",))
+    press(nav, "right")
+    assert nav.at() == "REALTIME"
+
+
+def test_down_from_sandbox_returns_to_the_square_it_came_from():
+    nav = Nav(("REALTIME",))
+    press(nav, "up")
+    assert nav.at() == "SANDBOX"
+    press(nav, "down")
+    assert nav.at() == "REALTIME"
+    nav = Nav(("VISUAL",))
+    press(nav, "up", "down")
+    assert nav.at() == "VISUAL"
+    # From further down too: up the right column, then straight back
+    nav = Nav(("PHYSICAL",))
+    press(nav, "up", "up")
+    assert nav.at() == "SANDBOX"
+    press(nav, "down")
+    assert nav.at() == "REALTIME"
+
+
+def test_down_from_sandbox_without_a_way_up_takes_the_first_square():
+    nav = Nav(("SANDBOX",))
+    press(nav, "down")
+    assert nav.at() == "VISUAL"
+    # Up from REALTIME, then a sideways step: the way back is forgotten
+    nav = Nav(("REALTIME",))
+    press(nav, "up", "left")
+    assert nav.at() == "VISUAL"
+    press(nav, "up", "down")
+    assert nav.at() == "VISUAL"
 
 
 def test_s_goes_straight_from_the_grid_to_tools_and_w_back():
