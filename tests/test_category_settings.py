@@ -58,3 +58,21 @@ def test_settings_window_saves_field(tmp_path, tk_window):
     dialog._save()
     assert dialog.result is True
     assert s.get_affinity_template() == str(template)
+
+
+def test_affinity_template_lives_with_affinitys_pipeline_files(tmp_path):
+    s = _settings(tmp_path)
+    software, active = tmp_path / "Software", tmp_path / "Active"
+    s.set_mapped_software_path(str(software))
+    s.set_active_base(str(active))
+    current = software / "Affinity" / "Templates" / "FD_StandardInsta.af"
+    legacy = active / "_LIBRARY" / "Templates" / "Affinity" / "FD_StandardInsta.af"
+    assert Path(s.default_affinity_template()) == current
+    # Not moved yet on this machine: the old place still works
+    legacy.parent.mkdir(parents=True)
+    legacy.write_bytes(b"af")
+    assert Path(s.default_affinity_template()) == legacy
+    # Moved: the software folder wins
+    current.parent.mkdir(parents=True)
+    current.write_bytes(b"af")
+    assert Path(s.get_affinity_template()) == current

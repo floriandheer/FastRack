@@ -65,8 +65,9 @@ def make_flat_button(parent, text, command, bg, fg, font, hover_bg=None,
 
     Supports the same .config(state=tk.NORMAL/tk.DISABLED) toggling that
     callers already do on tk.Button, plus .configure(bg=...) to recolor it
-    (e.g. a "selected" highlight) — both are intercepted on the returned
-    widget so existing call sites don't need to change.
+    (e.g. a "selected" highlight; hover_bg=... changes its hover color) —
+    both are intercepted on the returned widget so existing call sites
+    don't need to change.
     """
     hover_bg = bg if hover_bg is None else hover_bg
     hover_fg = fg if hover_fg is None else hover_fg
@@ -80,6 +81,7 @@ def make_flat_button(parent, text, command, bg, fg, font, hover_bg=None,
 
     btn._normal_bg = bg
     btn._normal_fg = fg
+    btn._hover_bg = hover_bg
     btn._state = state
 
     def on_click(event):
@@ -90,7 +92,7 @@ def make_flat_button(parent, text, command, bg, fg, font, hover_bg=None,
     def on_enter(event):
         if btn._state == tk.DISABLED:
             return
-        tk.Label.configure(btn, bg=hover_bg, fg=hover_fg)
+        tk.Label.configure(btn, bg=btn._hover_bg, fg=hover_fg)
 
     def on_leave(event):
         if btn._state == tk.DISABLED:
@@ -110,6 +112,8 @@ def make_flat_button(parent, text, command, bg, fg, font, hover_bg=None,
                 tk.Label.configure(btn, fg=disabled_fg, cursor="arrow")
             else:
                 tk.Label.configure(btn, fg=btn._normal_fg, cursor="hand2")
+        if "hover_bg" in kw:
+            btn._hover_bg = kw.pop("hover_bg")
         if "bg" in kw:
             btn._normal_bg = kw["bg"]
         if "fg" in kw and btn._state != tk.DISABLED:

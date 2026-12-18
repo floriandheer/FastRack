@@ -59,6 +59,7 @@ from invoice_manager.order_project_linker import (
     resolve_or_migrate_project_details, resolve_or_fetch_order_details, resolve_or_fetch_invoice,
     project_details_exists, ensure_project_details, get_website_url, set_website_url,
 )
+import project_workflow
 from shared_color_button import make_toggle_button
 from shared_scrollable_frame import ScrollableFrame
 from shared_wheel_scroll import install_wheel_scrolling
@@ -2041,10 +2042,12 @@ class ProjectTrackerApp:
     def _build_details_panel(self):
         """Build the collapsible Selected Project panel inside details_frame.
 
-        One vertical column: title, a few facts, the primary action, then
-        Paths / Documents / Actions / Manage sections. Rows and buttons that
-        don't apply to the selected project are hidden rather than shown
-        disabled, and the body scrolls when the window is too short for it.
+        One vertical column: title, a few facts, the project's progress
+        through its workflow, the primary action (its next step, or Open
+        Folder), then Paths / Documents / Actions / Manage sections. Rows
+        and buttons that don't apply to the selected project are hidden
+        rather than shown disabled, and the body scrolls when the window is
+        too short for it.
         """
         bg = SIDE_PANEL_BG
         muted = "#8b949e"
@@ -2148,16 +2151,55 @@ class ProjectTrackerApp:
             self.detail_labels[key] = value_label
             self._detail_meta_rows[key] = (caption, value_label)
 
-        # Primary action: Open Folder, full width.
+        # Progress: where the project is in its workflow (project_workflow),
+        # read from its folder each time - a checklist of the steps, each
+        # with what the folder showed. Only for types that have a workflow.
+        self.progress_frame = tk.Frame(sections, bg=bg)
+        progress_head = tk.Frame(self.progress_frame, bg=bg)
+        progress_head.pack(fill=tk.X, pady=(0, 6))
+        tk.Label(progress_head, text="PROGRESS", bg=bg, fg=muted,
+                 font=("Arial", 8, "bold"), anchor="w").pack(side=tk.LEFT)
+        self.progress_count_label = tk.Label(progress_head, text="", bg=bg, fg=muted,
+                                             font=("Arial", 8))
+        self.progress_count_label.pack(side=tk.RIGHT)
+        self.progress_rows = tk.Frame(self.progress_frame, bg=bg)
+        self.progress_rows.pack(fill=tk.X)
+        self._workflow = None
+
+        # Primary action: the next step of the workflow when there is one
+        # (Open Folder then steps back to a secondary button), else Open
+        # Folder. Full width.
         primary = tk.Frame(sections, bg=bg)
         primary.pack(fill=tk.X, padx=pad, pady=(14, 0))
+        self._primary_frame = primary
+
+        # The next step, with a small ✓ beside it that ticks the step by
+        # hand, for work the folder can't show (an invoice sent by mail).
+        self.next_step_row = tk.Frame(primary, bg=bg)
+        self.tick_btn = make_flat_button(
+            self.next_step_row, "✓", self._tick_next_step,
+            bg=self._SECONDARY_BG, fg="white", hover_bg=self._SECONDARY_HOVER,
+            font=("Arial", 10, "bold"), padx=10, pady=6,
+        )
+        self.tick_btn.pack(side=tk.RIGHT, fill=tk.Y, padx=(4, 0))
+        self.next_step_btn = make_icon_button(
+            self.next_step_row, "", "", self._run_next_step,
+            bg=self._PRIMARY_BG, fg="white", hover_bg=self._PRIMARY_HOVER,
+            font=("Arial", 10, "bold"), icon_font=("Segoe UI Emoji", 11),
+            padx=12, pady=6, icon_width=22, gap=6,
+        )
+        self.next_step_btn.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        self._hint_on_hover(self.tick_btn, lambda: (
+            f"Mark \u201c{self._workflow.next_step.name}\u201d as done"
+            if self._workflow and self._workflow.next_step else ""))
+        self._hint_on_hover(self.next_step_btn, self._next_step_hint)
 
         self.open_btn = make_flat_button(
             primary, "📂 Open Folder", self._open_folder,
-            bg="#238636", fg="white", hover_bg="#2ea043", font=("Arial", 10, "bold"),
-            state=tk.DISABLED, padx=12, pady=6,
+            bg=self._PRIMARY_BG, fg="white", hover_bg=self._PRIMARY_HOVER,
+            font=("Arial", 10, "bold"), state=tk.DISABLED, padx=12, pady=6,
         )
-        self.open_btn.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.open_btn.pack(side=tk.TOP, fill=tk.X)
 
         def add_section(title):
             """A titled block under a hairline divider. Returns (frame, pack
@@ -2286,6 +2328,17 @@ class ProjectTrackerApp:
         self.tracker_outer.bind("<Configure>", self._on_tracker_outer_resize, add="+")
 
     _DETAILS_ROW_PACK = dict(fill=tk.X, pady=(0, 6))
+    # The side panel has one primary (green) button; the rest are secondary.
+    _PRIMARY_BG, _PRIMARY_HOVER = "#238636", "#2ea043"
+    _SECONDARY_BG, _SECONDARY_HOVER = "#262c36", "#30363d"
+    # Progress checklist: (glyph, glyph colour, name colour) per step state.
+    _STEP_LOOK = {
+        project_workflow.DONE: ("✓", "#3fb950", "#c9d1d9"),
+        project_workflow.SKIPPED: ("–", "#6e7681", "#6e7681"),
+        project_workflow.NEXT: ("●", "white", "white"),
+        project_workflow.TODO: ("○", "#6e7681", "#8b949e"),
+    }
+    _STEP_NOTE_MAX = 30
 
     def details_nav_area(self):
         """(frame holding the side panel's clickables, its scroll canvas,
@@ -3872,6 +3925,8 @@ class ProjectTrackerApp:
         self.invoice_btn.config(state=tk.DISABLED)
         self.print_details_btn.config(state=tk.DISABLED)
 
+        # Hide the progress and the next step; Open Folder is primary again.
+        self._show_workflow(None)
         # Hide and clear the project-context Actions section.
         self._populate_actions_section(None)
         self._notify_details_changed()
@@ -4011,7 +4066,10 @@ class ProjectTrackerApp:
             (self.log_note_btn, True),
         ])
 
-        # Populate the project-context Actions section based on project_type.
+        # Where the project is in its workflow (its next step becomes the
+        # primary button), then the project-context Actions section, which
+        # turns secondary while there is a next step.
+        self._show_workflow(project, self._assess_workflow(project))
         self._populate_actions_section(project)
 
         # The note-log button is enabled whenever a project is selected; the
@@ -4108,13 +4166,17 @@ class ProjectTrackerApp:
 
         self.actions_frame.pack(before=self.manage_frame, **self._details_section_pack)
 
+        # While the project has a next step, that is the one primary button:
+        # the actions are all still here, but secondary.
+        secondary = self._has_next_step()
+
         for category_key, script_key, subcat_key, script_data in actions:
             color = category_color(category_key.capitalize()) or "#238636"
             btn = self._details_button(
                 self.actions_container, script_data.get("icon", ""),
                 script_data.get("name", script_key),
                 lambda sd=script_data: self._run_project_action(sd),
-                bg=color,
+                **self._action_colors(color, secondary),
             )
             btn.pack(side=tk.TOP, fill=tk.X, pady=2)
             self._action_buttons.append(btn)
@@ -4122,10 +4184,248 @@ class ProjectTrackerApp:
         if show_website_btn:
             website_btn = self._details_button(
                 self.actions_container, "🌐", "Visit Website", self._open_website,
-                bg="#ea580c",
+                **self._action_colors("#ea580c", secondary),
             )
             website_btn.pack(side=tk.TOP, fill=tk.X, pady=2)
             self._action_buttons.append(website_btn)
+
+    def _action_colors(self, color: str, secondary: bool) -> Dict[str, str]:
+        if secondary:
+            return {"bg": self._SECONDARY_BG, "hover_bg": self._SECONDARY_HOVER}
+        return {"bg": color}
+
+    # --- Workflow: where the project is, and its next step ---------------
+
+    def _assess_workflow(self, project: Optional[Dict]):
+        """project_workflow.assess for the project's folder on disk, or None
+        (no project, a type without a workflow, or the probe failed)."""
+        if not project:
+            return None
+        try:
+            return project_workflow.assess(project, self._resolve_project_folder(project))
+        except Exception as e:
+            logger.warning(f"Could not read the workflow of {project.get('path')}: {e}")
+            return None
+
+    def _has_next_step(self) -> bool:
+        state = getattr(self, "_workflow", None)
+        return bool(state and state.next_step)
+
+    @staticmethod
+    def _workflow_signature(state):
+        if state is None:
+            return None
+        return tuple((s.key, s.state, s.note) for s in state.steps)
+
+    def _show_workflow(self, project: Optional[Dict], state=None):
+        """Show `state` (a project_workflow.WorkflowState, None for none):
+        the Progress checklist, the next step as the primary button with
+        Open Folder secondary - or, without a next step, Open Folder
+        primary again."""
+        self._workflow = state
+        for child in self.progress_rows.winfo_children():
+            child.destroy()
+
+        if state is None or not state.steps:
+            self.progress_frame.pack_forget()
+        else:
+            self.progress_frame.pack(before=self._primary_frame, **self._details_section_pack)
+            total = len(state.steps)
+            self.progress_count_label.configure(
+                text="all done" if state.complete else f"{state.done_count} of {total}")
+            for step in state.steps:
+                self._add_progress_row(project, step)
+
+        step = state.next_step if state else None
+        if step is not None:
+            self.next_step_btn.configure(icon=step.icon, text=step.name)
+            self.next_step_row.pack(side=tk.TOP, fill=tk.X, pady=(0, 4), before=self.open_btn)
+            self.open_btn.configure(bg=self._SECONDARY_BG, hover_bg=self._SECONDARY_HOVER,
+                                    font=("Arial", 10))
+        else:
+            self.next_step_row.pack_forget()
+            self.open_btn.configure(bg=self._PRIMARY_BG, hover_bg=self._PRIMARY_HOVER,
+                                    font=("Arial", 10, "bold"))
+
+    def _add_progress_row(self, project: Dict, step):
+        """One checklist row: glyph, step name, and on the right what the
+        folder showed. A step the folder doesn't show as done can be ticked
+        (and a ticked one unticked) by clicking its row."""
+        bg = SIDE_PANEL_BG
+        glyph, glyph_fg, name_fg = self._STEP_LOOK[step.state]
+        note = step.note or ""
+        if len(note) > self._STEP_NOTE_MAX:
+            note = note[:self._STEP_NOTE_MAX - 1] + "…"
+
+        row = tk.Frame(self.progress_rows, bg=bg)
+        row.pack(fill=tk.X, pady=1)
+        parts = [row]
+        glyph_lbl = tk.Label(row, text=glyph, bg=bg, fg=glyph_fg, font=("Segoe UI Symbol", 9),
+                             width=2, anchor="w", padx=0)
+        glyph_lbl.pack(side=tk.LEFT)
+        weight = "bold" if step.state == project_workflow.NEXT else "normal"
+        name_lbl = tk.Label(row, text=step.name, bg=bg, fg=name_fg, font=("Arial", 9, weight),
+                            anchor="w", padx=0)
+        name_lbl.pack(side=tk.LEFT)
+        parts += [glyph_lbl, name_lbl]
+        if note:
+            note_lbl = tk.Label(row, text=note, bg=bg, fg="#6e7681", font=("Arial", 8),
+                                anchor="e", padx=0)
+            note_lbl.pack(side=tk.RIGHT, padx=(6, 0))
+            parts.append(note_lbl)
+
+        # Steps the folder showed as done are facts, not toggles.
+        if step.done and not step.ticked:
+            return
+        tick = not step.ticked
+        hint = (f"Click: mark \u201c{step.name}\u201d as done" if tick
+                else f"Click: untick \u201c{step.name}\u201d")
+
+        def on_click(_e=None, key=step.key, value=tick):
+            self._set_step_ticked(key, value)
+
+        def on_enter(_e=None):
+            for w in parts:
+                w.configure(bg=self._SECONDARY_BG)
+            if self.hint_callback:
+                self.hint_callback(hint)
+
+        def on_leave(_e=None):
+            x, y = row.winfo_pointerxy()
+            if row.winfo_containing(x, y) in parts:
+                return
+            for w in parts:
+                w.configure(bg=bg)
+            if self.hint_callback:
+                self.hint_callback("")
+
+        for w in parts:
+            w.configure(cursor="hand2")
+            w.bind("<Button-1>", on_click)
+            w.bind("<Enter>", on_enter, add="+")
+            w.bind("<Leave>", on_leave, add="+")
+
+    def refresh_progress(self):
+        """Read the selected project's folder again and update its progress
+        when it changed (the hub calls this when the window comes back to
+        the front: an export made in Darktable meanwhile shows up)."""
+        project = getattr(self, "selected_project", None)
+        if not project or not self.details_sections.winfo_manager():
+            return
+        state = self._assess_workflow(project)
+        if self._workflow_signature(state) == self._workflow_signature(self._workflow):
+            return
+        had_next = self._has_next_step()
+        self._show_workflow(project, state)
+        if had_next != self._has_next_step():
+            self._populate_actions_section(project)  # primary <-> secondary
+        self._notify_details_changed()
+
+    def _set_step_ticked(self, key: str, ticked: bool):
+        """Tick (or untick) a workflow step by hand for the selected project;
+        saved in its metadata, so it sticks."""
+        project = self.selected_project
+        if not project:
+            return
+        keys = project_workflow.with_tick(project, key, ticked)
+        try:
+            self.db.update_project_metadata(project["id"], {project_workflow.TICKED_KEY: keys})
+        except Exception as e:
+            logger.error(f"Could not save the step tick: {e}")
+            messagebox.showerror("Progress", f"Could not save:\n{e}")
+            return
+        project.setdefault("metadata", {})[project_workflow.TICKED_KEY] = keys
+        if self.hint_callback:
+            self.hint_callback("")
+        self._show_workflow(project, self._assess_workflow(project))
+        self._populate_actions_section(project)
+        self._notify_details_changed()
+
+    def _tick_next_step(self):
+        step = self._workflow.next_step if self._workflow else None
+        if step is not None:
+            self._set_step_ticked(step.key, True)
+
+    def _find_project_script(self, project: Dict, script_key: str) -> Optional[Dict]:
+        """The script entry `script_key` of the project's category (also when
+        its applies_when would hide it from Actions), or None."""
+        cat = archive_category_for(project.get("project_type", ""))
+        cat_data = PIPELINE_CATEGORIES.get((cat or "").upper(), {})
+        if script_key in cat_data.get("scripts", {}):
+            return cat_data["scripts"][script_key]
+        for subcat_data in cat_data.get("subcategories", {}).values():
+            if script_key in subcat_data.get("scripts", {}):
+                return subcat_data["scripts"][script_key]
+        return None
+
+    def _next_step_hint(self) -> str:
+        step = self._workflow.next_step if self._workflow else None
+        project = self.selected_project
+        if step is None or not project:
+            return ""
+        if step.action == "archive":
+            return "Click: archive the project"
+        if step.action == "invoice":
+            if project.get("metadata", {}).get("woo_order_number"):
+                return "Click: fetch and open the WooCommerce invoice"
+            return "Click: open the Invoice Manager  ·  ✓ when it's sent"
+        if step.action == "open_folder":
+            return f"Click: open {step.folder or 'the project folder'}"
+        script = self._find_project_script(project, step.action)
+        return f"Click: {script.get('name')}" if script else ""
+
+    def _hint_on_hover(self, widget, text_fn):
+        """Show text_fn() in the hint line while the pointer (or the keyboard
+        cursor) is on widget."""
+        def on_enter(_e=None):
+            if self.hint_callback:
+                self.hint_callback(text_fn())
+
+        def on_leave(_e=None):
+            if self.hint_callback:
+                self.hint_callback("")
+
+        for w in [widget, *widget.winfo_children()]:
+            w.bind("<Enter>", on_enter, add="+")
+            w.bind("<Leave>", on_leave, add="+")
+
+    def _run_next_step(self):
+        step = self._workflow.next_step if self._workflow else None
+        if step is not None and self.selected_project:
+            self._run_workflow_step(self.selected_project, step)
+
+    def _run_workflow_step(self, project: Dict, step):
+        """Do what a workflow step's action says (see project_workflow)."""
+        action = step.action
+        if action == "archive":
+            self._archive_project()
+        elif action == "invoice":
+            if project.get("metadata", {}).get("woo_order_number"):
+                self._open_invoice()
+            elif callable(getattr(self, "open_invoice_manager", None)):
+                self.open_invoice_manager()
+            else:
+                messagebox.showinfo(
+                    "Invoice",
+                    "Make the invoice in the Invoice Manager, then put it (or a "
+                    "shortcut to it) in the project's _LIBRARY folder - or tick "
+                    "the step with \u2713 once it's sent.")
+        elif action == "open_folder":
+            folder = self._resolve_project_folder(project)
+            target = None
+            if step.folder:
+                target = project_workflow.ProjectProbe(project, folder).find_folder(step.folder)
+            if target is None:
+                self._open_project_folder(project)
+            else:
+                self._open_in_file_manager(target)
+        else:
+            script = self._find_project_script(project, action)
+            if script is None:
+                logger.warning(f"Workflow step {step.key!r}: no script {action!r}")
+                messagebox.showerror("Next step", f"No tool called {action!r} in this category.")
+                return
+            self._run_project_action_for(project, script)
 
     def _log_to_category_notes(self):
         """Append a timestamped, project-tagged line to the category notes
@@ -4351,6 +4651,10 @@ class ProjectTrackerApp:
             )
             return
 
+        self._open_in_file_manager(path)
+
+    def _open_in_file_manager(self, path: Path):
+        """Open a folder in the file manager (the custom one when set)."""
         try:
             # Check for custom file manager setting
             custom_file_manager = self.settings.get("file_manager", "")

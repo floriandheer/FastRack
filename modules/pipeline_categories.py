@@ -38,7 +38,10 @@ to know about a category and its subtypes:
       legacy_project_types, autocomplete_category,
       work_path_category, software_defaults_args, software_chips,
       extra_fields, supports_personal, supports_sandbox,
-      creates_specs_file, extension
+      creates_specs_file, extension,
+      workflow (the project's steps in order; the Selected Project panel
+      shows which are done, read from the folder, and offers the next one
+      as its main button - see project_workflow.py for the step fields)
 
   Note: the importer's regex patterns (ProjectImporter.PATTERNS) are NOT
   derived from this file — each subtype's parsing logic has multi-pattern
@@ -334,6 +337,41 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                         "description": "Create stems for a playlist, re-link stems to their tracks, or clean up stem links and stem files - all in one place",
                         "icon": "🎚️",
                     },
+                    {
+                        "key": "import_recording",
+                        "name": "Import Recording",
+                        "module": "PipelineScript_Audio_ImportRecording",
+                        "description": "Move a set from Audio/_REC into a new or existing DJ project, and publish it to HYPHEN-V in the same step",
+                        "icon": "🎙️",
+                    },
+                    # The same two tools for the selected DJ project.
+                    {
+                        "key": "import_recording_here",
+                        "name": "Import Recording",
+                        "module": "PipelineScript_Audio_ImportRecording",
+                        "description": "Move a set from Audio/_REC into this DJ project",
+                        "icon": "🎙️",
+                        "context": "project",
+                        "project_types": ["Audio-DJ"],
+                    },
+                    {
+                        "key": "publish_hyphenv",
+                        "name": "Publish to HYPHEN-V",
+                        "module": "PipelineScript_Business_Channels",
+                        "script_args": ["--channel", "hyphenv"],
+                        "description": "Link this project's _publish folder into the hyphen-v site (Business > Channels > HYPHEN-V)",
+                        "icon": "🎧",
+                        "context": "project",
+                        "project_types": ["Audio-DJ"],
+                    },
+                ],
+                "workflow": [
+                    {"key": "record", "name": "Import the recording", "icon": "🎙️",
+                     "action": "import_recording_here", "done_when": "dj_recording"},
+                    {"key": "publish", "name": "Publish to HYPHEN-V", "icon": "🎧",
+                     "action": "publish_hyphenv", "done_when": "hyphenv_published"},
+                    {"key": "archive", "name": "Archive", "icon": "📦",
+                     "action": "archive", "done_when": "archived"},
                 ],
             },
             "PROD": {
@@ -399,13 +437,37 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                     {
                         "key": "publish_photos_to_webshop",
                         "name": "Publish Photos to Webshop",
-                        "module": "PipelineScript_Physical_PublishToWebshop",
-                        "description": "Sync .lnk shortcuts from Documentation/Product_Photo/Publish into Web/_Personal/alles3d/products/<name>/photos",
+                        "module": "PipelineScript_Business_Channels",
+                        "script_args": ["--channel", "webshop"],
+                        "description": "Link Documentation/Product_Photo/Publish into the alles3d site (Business > Channels > Webshop): no copy, the project stays the original",
                         "icon": "🔗",
                         "context": "project",
                         "project_types": ["Physical"],
                         "applies_when": "physical_product",
                     },
+                ],
+                # Products stay on sale, so they are never archived; orders
+                # and client projects end with Archive, then the Invoice
+                # (WooCommerce orders get theirs with the order).
+                "workflow": [
+                    {"key": "model", "name": "Model", "icon": "📐",
+                     "action": "open_folder", "folder": "Production",
+                     "done_when": "physical_modelled"},
+                    {"key": "outgoing", "name": "Print files to Outgoing", "icon": "🖨️",
+                     "action": "open_folder", "folder": "Outgoing",
+                     "done_when": "physical_outgoing"},
+                    {"key": "photos", "name": "Pick product photos", "icon": "📸",
+                     "action": "open_folder", "folder": "Production/Documentation/Product_Photo",
+                     "done_when": "product_photos_picked", "applies_when": "physical_product"},
+                    {"key": "webshop", "name": "Publish to webshop", "icon": "🔗",
+                     "action": "publish_photos_to_webshop", "done_when": "webshop_published",
+                     "applies_when": "physical_product"},
+                    {"key": "archive", "name": "Archive", "icon": "📦",
+                     "action": "archive", "done_when": "archived",
+                     "applies_when": "!physical_product"},
+                    {"key": "invoice", "name": "Invoice", "icon": "💳",
+                     "action": "invoice", "done_when": "invoice_filed",
+                     "applies_when": "client_work", "anytime": True},
                 ],
             },
         },
@@ -477,6 +539,19 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "creates_specs_file": False,
                 "extension": "folder_structure_extensions.photo:PhotoExtension",
                 "scripts": [],
+                "workflow": [
+                    {"key": "import", "name": "Import from card", "icon": "📥",
+                     "action": "import_from_card", "done_when": "photo_imported"},
+                    {"key": "develop", "name": "Develop in Darktable", "icon": "🎞️",
+                     "action": "open_root_darktable", "done_when": "photo_in_darktable"},
+                    {"key": "export", "name": "Export to _export", "icon": "🎞️",
+                     "action": "open_root_darktable", "done_when": "photo_exported"},
+                    {"key": "archive", "name": "Archive", "icon": "📦",
+                     "action": "archive", "done_when": "archived"},
+                    {"key": "invoice", "name": "Invoice", "icon": "💳",
+                     "action": "invoice", "done_when": "invoice_filed",
+                     "applies_when": "client_work", "anytime": True},
+                ],
             },
         },
     },
@@ -580,6 +655,30 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
             },
         ],
         "subtypes": {
+            # Where finished work leaves a project (shared_channels): one
+            # window, opened on the channel clicked.
+            "Channels": {
+                "display_name": "Channels",
+                "emoji": "📣",
+                "description": "Publish finished work from projects to the websites and socials",
+                "tools_header": True,
+                "scripts": [
+                    {
+                        "key": f"channel_{key}",
+                        "name": name,
+                        "module": "PipelineScript_Business_Channels",
+                        "description": description,
+                        "icon": icon,
+                        "script_args": ["--channel", key],
+                    }
+                    for key, name, icon, description in (
+                        ("webshop", "Webshop", "🛒", "Product photos from Physical products on the alles3d site"),
+                        ("portfolio", "Portfolio", "🖼️", "Renders from Visual projects on floriandheer.com"),
+                        ("hyphenv", "HYPHEN-V", "🎧", "DJ sets on hyphen-v.com"),
+                        ("social", "Social post", "📱", "Post images from photo shoots, ready to post"),
+                    )
+                ],
+            },
             # Tools-only group (no tree_template / project_type): shown as its
             # own headed section in the Business tools list.
             "Inventory": {

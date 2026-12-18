@@ -796,6 +796,9 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # D can step into its Selected Project panel; keep that focus lit
         # when the panel's contents change.
         self.project_tracker.on_details_changed = self._refresh_details_focus
+        # A project's Invoice step (without a WooCommerce order) opens the
+        # Invoice Manager, which lives in the Business category.
+        self.project_tracker.open_invoice_manager = lambda: self._select_category("BUSINESS")
 
         # Invoice Manager panel — created here but built lazily on
         # first Business selection so launch stays fast for users who
@@ -873,6 +876,14 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         if event is not None and event.widget is not self.root:
             return  # <Activate> reaches every child through the root's tag
         self._auto_sync_projects()
+        # Back from Darktable, Explorer, ...: the selected project may have
+        # moved on a step.
+        tracker = getattr(self, "project_tracker", None)
+        if tracker is not None and hasattr(tracker, "refresh_progress"):
+            try:
+                tracker.refresh_progress()
+            except Exception:
+                logger.exception("Could not refresh the project's progress")
 
     def _auto_sync_projects(self):
         """Background project sync, at most every AUTO_SYNC_MIN_GAP_S."""
@@ -3487,7 +3498,9 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # Run the script
         self.update_status(f"Starting: {script_data['name']}", "info")
 
-        args = list(script_config.get("args", []))
+        # The tool's own fixed arguments (one script behind several tools,
+        # e.g. Business > Channels), then any set in its settings.
+        args = list(script_data.get("script_args", [])) + list(script_config.get("args", []))
         if direct_run:
             args.append("--auto-run")
 

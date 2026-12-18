@@ -348,7 +348,10 @@ class RackSettings:
         },
         # Photo — affinity_template is the master .af copied into a
         # project's _aff folder by "Edit in Affinity". Empty = derive
-        # <active_base>/_LIBRARY/Templates/Affinity/FD_StandardInsta.af.
+        # <mapped software path>/Affinity/Templates/FD_StandardInsta.af
+        # (P:\Software\Affinity\Templates: the template is pipeline
+        # material, listed with Affinity's pipeline files in the Data
+        # Manager).
         "photo": {
             "affinity_template": ""
         }
@@ -709,8 +712,17 @@ class RackSettings:
         logger.info(f"{category} setting {key} set to: {value or '(default)'}")
 
     def default_affinity_template(self) -> str:
-        return join_native_path(self.get_active_base(), "_LIBRARY", "Templates",
-                                "Affinity", "FD_StandardInsta.af")
+        """Affinity's pipeline files: <software path>/Affinity/Templates/
+        FD_StandardInsta.af. Where it isn't (yet), e.g. a machine whose
+        software folder hasn't synced: the old place under the active
+        base's _LIBRARY, when the template is still there."""
+        current = join_native_path(self.get_mapped_software_path(), "Affinity", "Templates",
+                                   "FD_StandardInsta.af")
+        legacy = join_native_path(self.get_active_base(), "_LIBRARY", "Templates",
+                                  "Affinity", "FD_StandardInsta.af")
+        if not os.path.isfile(current) and os.path.isfile(legacy):
+            return legacy
+        return current
 
     def get_affinity_template(self) -> str:
         """Master Affinity template for "Edit in Affinity": the explicit

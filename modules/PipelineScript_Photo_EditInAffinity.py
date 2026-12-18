@@ -16,7 +16,8 @@ _aff is just opened again, never overwritten.
 
 The master template is chosen in Photo Settings (right-click the Photo
 category button, or the Photo Settings button under its tools); by default
-<active base>/_LIBRARY/Templates/Affinity/FD_StandardInsta.af.
+<software path>/Affinity/Templates/FD_StandardInsta.af (P:\Software\...,
+with Affinity's pipeline files in the Data Manager).
 Its photo must be a linked image (Affinity: Resource Manager > Placement
 "Linked"), not embedded.
 

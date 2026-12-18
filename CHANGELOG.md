@@ -8,6 +8,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Import Recording (Audio > DJ)** — moves a set from `Audio/_REC` into a new DJ project
+  (`<date>_DJ_<Name>`, made from the DJ folder template, date and name taken from the file name)
+  or an existing one, and can publish it to HYPHEN-V in the same step. It is moved, never copied
+  (same drive), with its Ableton `.asd` file: web-ready audio (mp3/m4a) goes to the project's
+  `_publish` folder, lossless masters to `02_Recordings/<date>`, session folders whole into
+  `02_Recordings/<date>`. Nothing is overwritten. DJ projects also get "Import Recording" and
+  "Publish to HYPHEN-V" actions and a Progress workflow (Import the recording → Publish to
+  HYPHEN-V → Archive); a recording already in the project counts, including what an Ableton
+  project in it recorded (`Samples/Recorded`). The HYPHEN-V channel shows how many sets still wait
+  in `_REC`, with a button to import them.
+- **Business > Channels: publish finished work without copying it** — one window
+  (`PipelineScript_Business_Channels.py`) for four channels: Webshop (Physical products'
+  `Product_Photo/Publish` → the alles3d site), Portfolio (Visual projects' `_publish` →
+  floriandheer), HYPHEN-V (DJ projects' `_publish` → hyphen-v) and Social post (the images Edit in
+  Affinity made in a shoot's `_aff`). Publish links the project's publish folder into the site's
+  `wp-content/uploads/fastrack/<channel>/<project>` as a folder junction: the files stay in the
+  project, nothing is stored twice, and a file changed in the project is what the site serves.
+  Take off site removes only the link. A project that moved (archived) shows "Link broken" until
+  published again. Each site needs the FastRack Media helper once (Install helper, a must-use
+  plugin from `modules/channels_assets`): opening wp-admin then adds the linked files to the Media
+  Library; WordPress makes no resized copies of them and never deletes them from disk. Social
+  posts are marked posted per image, kept in the project (`_aff/.fastrack_posted.json`). The
+  Physical product action "Publish Photos to Webshop" and its Progress step now use the Webshop
+  channel instead of `.lnk` shortcuts. Business tools also pass their own `script_args`.
+- **FastRack knows where a project is in its process** — the Selected Project panel has a
+  Progress checklist of the project's steps, each ticked or not from what its folder shows, and
+  the next step is the panel's one primary (green) button; Open Folder and the Actions stay, as
+  secondary buttons. Photo: Import from card (pictures in the folder or RAW) → Develop in
+  Darktable (.xmp sidecars) → Export to _export (pictures in it) → Archive → Invoice (client work
+  only: an invoice or `Factuur` shortcut in `_LIBRARY` or an Outgoing folder). Physical: Model (files in *_Production)
+  → Print files to Outgoing → Archive → Invoice; products instead go Pick product photos
+  (Product_Photo/Publish) → Publish to webshop and are never archived. Steps the project skipped
+  (an archived shoot that was never exported) show as skipped rather than as next; the invoice can
+  come at any point. What the folder can't show can be ticked by hand with the ✓ beside the
+  button, or by clicking its row (click again to untick); ticks are saved with the project. The
+  panel reads the folder again when FastRack comes back to the front, so an export made in
+  Darktable meanwhile moves the project on. Workflows are defined per subtype (`workflow` in
+  `pipeline_categories.py`), with the folder checks in `modules/project_workflow.py`.
 - **Print notes on the receipt printer straight from Obsidian** — new Obsidian plugin in
   `tools/obsidian-receipt-printer` (copy `main.js` + `manifest.json` to
   `<vault>/.obsidian/plugins/fastrack-receipt-printer/`). It adds a ribbon button, the commands
