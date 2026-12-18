@@ -1314,6 +1314,9 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             # software setup: its pipeline files
             pipeline_root=self.settings.get_mapped_software_path,
             app_folders=workstation_app_folders,
+            # One folder per device (P:\Hardware): listed for the hardware
+            # datasets the user adds, never scanned into datasets
+            hardware_root=self.settings.get_mapped_hardware_path,
         )
         panel.pack(fill=tk.BOTH, expand=True)
         try:

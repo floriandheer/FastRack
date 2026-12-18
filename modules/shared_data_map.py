@@ -8,10 +8,12 @@ Four lists, all edited from the Data Manager UI and saved to
   groups      how the datasets are split up in the matrix. Each has a kind:
               "data" for collections that are yours (music, notes, books,
               DJ crates), "software" for what an app works from (Resolume's
-              Avenue folder, Houdini/Blender prefs, DaVinci presets). The
-              kind, not the name, is what software-only features (version
-              detection, config profiles, install/launch: today's Software
-              Sync and Software Launcher) will hang off.
+              Avenue folder, Houdini/Blender prefs, DaVinci presets),
+              "hardware" for a device and what it needs (the Wacom tablet's
+              driver, preferences backup, licences, manuals). The kind, not
+              the name, is what kind-only features hang off: software
+              folders come from P:\\Software, device folders from
+              P:\\Hardware (see shared_hardware).
   locations   the places data can live: workstation, laptop, NAS, phone,
               cloud, a USB drive ... (the matrix's columns)
   transports  what moves data between them: Syncthing, Synology Drive,
@@ -20,8 +22,14 @@ Four lists, all edited from the Data Manager UI and saved to
               Kodi database ...) with, per location, the role that copy
               plays, the transport that gets it there, its path and notes.
               These are the matrix's rows. ``folder`` links a dataset to
-              its folder of pipeline files under the mapped software path
-              (P:\\Software\\<folder>, see shared_pipeline_files).
+              its folder of files: under the mapped software path
+              (P:\\Software\\<folder>, see shared_pipeline_files) or, for a
+              hardware dataset, under the hardware path (P:\\Hardware).
+              ``program_dir``, ``settings_dir``, ``configure`` and
+              ``utility`` (both an exe) are set by hand for what the app
+              catalog doesn't know: a device driver's install folder, where
+              it keeps its preferences, the app that configures the device
+              and the tool that backs its preferences up.
 
 Every item has a free ``notes`` field. The point is to write down the facts
 that are easy to forget: the NAS address, which database Kodi points at,
@@ -41,12 +49,13 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from shared_appdata import get_appdata_path
 
-MAP_VERSION = 2
+MAP_VERSION = 3
 
 # group kind -> (label, what it means). The order here is the order in pickers.
 GROUP_KINDS: Dict[str, Tuple[str, str]] = {
     "data": ("Personal data", "Collections that are yours: libraries, vaults, crates, databases"),
     "software": ("Software setup", "What an app works from: presets, configs, its own library"),
+    "hardware": ("Hardware", "A device and what it needs: driver, preferences, licences, manuals"),
 }
 
 # role key -> (glyph, label, hint). The order here is the order in pickers.
@@ -61,6 +70,11 @@ ROLES: Dict[str, Tuple[str, str, str]] = {
 }
 
 
+# A dataset's text fields (tools and places are lists, handled apart)
+DATASET_FIELDS = ("key", "name", "icon", "app", "description", "group", "notes", "folder",
+                  "program_dir", "settings_dir", "configure", "utility")
+
+
 def map_path() -> Path:
     return get_appdata_path() / "data_map.json"
 
@@ -72,6 +86,8 @@ _SEED_GROUPS = [
      "description": "Your libraries, notes and media: the data that is yours"},
     {"key": "software", "name": "Software setups", "icon": "⚙️", "kind": "software",
      "description": "Presets, configs and libraries an app works from"},
+    {"key": "hardware", "name": "Hardware", "icon": "🔌", "kind": "hardware",
+     "description": "Devices: drivers, preferences, licences and manuals"},
 ]
 
 # Maps saved before groups existed: these datasets go to the software group,
@@ -200,6 +216,10 @@ def normalize(data: Any) -> Dict[str, Any]:
     # A map saved before groups existed gets the default ones (an empty
     # list saved on purpose stays empty: no group headers then).
     migrating = "groups" not in data
+    # A map the app saved before hardware groups existed (version 2) gets
+    # one, once: deleted after that, it stays deleted
+    add_hardware = (not migrating and data.get("version") == 2
+                    and isinstance(data.get("groups"), list) and bool(data["groups"]))
 
     def unique_items(raw_list, fields):
         items, taken = [], set()
@@ -217,6 +237,10 @@ def normalize(data: Any) -> Dict[str, Any]:
     for item, _raw in unique_items(raw_groups, ("key", "name", "icon", "kind", "description", "notes")):
         item["kind"] = item["kind"] if item["kind"] in GROUP_KINDS else "data"
         out["groups"].append(item)
+    if add_hardware and not any(g["kind"] == "hardware" for g in out["groups"]):
+        seed = dict(next(g for g in _SEED_GROUPS if g["kind"] == "hardware"), notes="")
+        seed["key"] = slugify(seed["key"], {g["key"] for g in out["groups"]})
+        out["groups"].append(seed)
     for item, _raw in unique_items(data.get("locations"), ("key", "name", "icon", "address", "notes")):
         out["locations"].append(item)
     for item, raw in unique_items(data.get("transports"), ("key", "name", "icon", "app", "notes")):
@@ -228,7 +252,7 @@ def normalize(data: Any) -> Dict[str, Any]:
     group_keys = [g["key"] for g in out["groups"]]
     software_group = next((g["key"] for g in out["groups"] if g["kind"] == "software"), None)
     for item, raw in unique_items(data.get("datasets"),
-                                  ("key", "name", "icon", "app", "description", "group", "notes", "folder")):
+                                  DATASET_FIELDS):
         if migrating and software_group and item["key"] in _SOFTWARE_DATASET_KEYS:
             item["group"] = software_group
         elif item["group"] not in group_keys:
@@ -323,6 +347,12 @@ def set_place(dataset: Dict[str, Any], place: Optional[Dict[str, Any]], location
     dataset["places"] = places
 
 
+def group_kind(data: Dict[str, Any], dataset: Optional[Dict[str, Any]]) -> str:
+    """The kind of the group ``dataset`` is in ("data" when it has none)."""
+    group = find(data.get("groups", []), (dataset or {}).get("group", ""))
+    return group["kind"] if group else "data"
+
+
 def remove_group(data: Dict[str, Any], key: str) -> None:
     """Drop a group; its datasets move to the first group that's left."""
     data["groups"] = [g for g in data["groups"] if g["key"] != key]
@@ -354,11 +384,19 @@ def remove_transport(data: Dict[str, Any], key: str) -> None:
                 p["transport"] = ""
 
 
-def warnings_for(dataset: Dict[str, Any], location_names: Optional[Dict[str, str]] = None) -> List[str]:
+def warnings_for(dataset: Dict[str, Any], location_names: Optional[Dict[str, str]] = None,
+                 kind: str = "data") -> List[str]:
     """Plain-language gaps in how a dataset is set up. Cheap and config-only:
-    nothing here touches the disk or the network."""
+    nothing here touches the disk or the network. A hardware dataset lives
+    in its device folder: it only needs places when its files are copied
+    elsewhere too."""
     names = location_names or {}
     places = dataset.get("places", [])
+    if kind == "hardware":
+        if not dataset.get("folder"):
+            return ["No device folder: the driver and preference backups have nowhere to live"]
+        if not places:
+            return []
     if not places:
         return ["Not mapped yet: click a cell to say where this data lives"]
     roles = [p["role"] for p in places]

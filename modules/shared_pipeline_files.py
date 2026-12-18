@@ -180,8 +180,12 @@ def software_group(data: Dict[str, Any]) -> str:
 
 
 def linked_dataset(data: Dict[str, Any], folder: str) -> Optional[Dict[str, Any]]:
+    """The dataset linked to software folder ``folder``. A hardware
+    dataset's folder is under the hardware path, not this one: a device
+    folder called "Wacom" says nothing about P:\\Software\\Wacom."""
     folder = folder.lower()
-    return next((d for d in data.get("datasets", []) if d.get("folder", "").lower() == folder), None)
+    return next((d for d in data.get("datasets", []) if d.get("folder", "").lower() == folder
+                 and dm.group_kind(data, d) != "hardware"), None)
 
 
 def is_ignored(data: Dict[str, Any], folder: str) -> bool:

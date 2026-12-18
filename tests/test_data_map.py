@@ -176,10 +176,11 @@ def test_an_edit_rebuilds_with_fresh_pages(tk_window, tmp_path):
     panel.destroy()
 
 
-def test_default_map_has_a_collections_and_a_software_group():
+def test_default_map_has_collections_software_and_hardware_groups():
     data = dm.default_map()
     assert [(g["key"], g["kind"]) for g in data["groups"]] == [("collections", "data"),
-                                                                ("software", "software")]
+                                                                ("software", "software"),
+                                                                ("hardware", "hardware")]
     groups = {d["key"]: d["group"] for d in data["datasets"]}
     assert groups["resolume"] == "software"
     assert all(g == "collections" for k, g in groups.items() if k != "resolume")
@@ -194,7 +195,7 @@ def test_a_map_from_before_groups_is_migrated():
         "datasets": [{"key": "resolume", "name": "Resolume"}, {"key": "notes", "name": "Notes"},
                      {"key": "houdini", "name": "Houdini"}],
     })
-    assert [g["key"] for g in data["groups"]] == ["collections", "software"]
+    assert [g["key"] for g in data["groups"]] == ["collections", "software", "hardware"]
     assert [(d["key"], d["group"]) for d in data["datasets"]] == [
         ("notes", "collections"), ("resolume", "software"), ("houdini", "software")]
 
@@ -220,6 +221,7 @@ def test_removing_a_group_moves_its_datasets_to_the_first_one_left():
     assert dm.find(data["datasets"], "resolume")["group"] == "collections"
     assert [g for g, _ds in dm.grouped_datasets(data)] == data["groups"]
     dm.remove_group(data, "collections")
+    dm.remove_group(data, "hardware")
     assert dm.grouped_datasets(data) == [(None, data["datasets"])]
 
 

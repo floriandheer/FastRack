@@ -162,12 +162,17 @@ class _Modal(tk.Toplevel):
         self.destroy()
 
     def field(self, row, label, widget, hint=""):
-        _label(self.body, label, dim=True, font=SMALL).grid(row=row, column=0, sticky="nw",
-                                                              padx=(0, 12), pady=4)
+        """Grid a labelled row; returns its widgets (label, widget, hint
+        label or None) so a caller can hide and show the row."""
+        name = _label(self.body, label, dim=True, font=SMALL)
+        name.grid(row=row, column=0, sticky="nw", padx=(0, 12), pady=4)
         widget.grid(row=row, column=1, sticky="ew", pady=4)
+        hint_label = None
         if hint:
-            _label(self.body, hint, dim=True, font=SMALL).grid(row=row, column=2, sticky="w", padx=(8, 0))
+            hint_label = _label(self.body, hint, dim=True, font=SMALL)
+            hint_label.grid(row=row, column=2, sticky="w", padx=(8, 0))
         self.body.columnconfigure(1, weight=1)
+        return name, widget, hint_label
 
 
 # ---------------------------------------------------------- place editor
@@ -228,7 +233,9 @@ class DatasetDialog(_Modal):
     def __init__(self, parent, dataset: Optional[Dict[str, Any]], taken_keys,
                  app_names: Sequence[str], tool_refs: Sequence[Tuple[list, str]],
                  groups: Sequence[Tuple[str, str]] = (), group: str = "",
-                 pipeline_folders: Optional[Sequence[str]] = None, pipeline_root: str = ""):
+                 pipeline_folders: Optional[Sequence[str]] = None, pipeline_root: str = "",
+                 hardware_folders: Optional[Sequence[str]] = None, hardware_root: str = "",
+                 group_kinds: Optional[Dict[str, str]] = None):
         is_new = dataset is None
         super().__init__(parent, "Dataset", "New dataset" if is_new else f"Edit {dataset['name']}",
                          "A piece of data an app owns: a library, vault, database or config folder.",
@@ -242,13 +249,19 @@ class DatasetDialog(_Modal):
         self.app = tk.StringVar(value=self._dataset.get("app", ""))
         self.desc = tk.StringVar(value=self._dataset.get("description", ""))
         self.folder = tk.StringVar(value=self._dataset.get("folder", ""))
+        self._group_kinds = dict(group_kinds or {})
+        # kind -> (folders to pick from or None when that root isn't known,
+        # the root they're in)
+        self._folder_sources = {"software": (pipeline_folders, pipeline_root),
+                                "hardware": (hardware_folders, hardware_root)}
         name_entry = _entry(self.body, self.name)
         self.field(0, "Name", name_entry)
         self.field(1, "Icon", _entry(self.body, self.icon, width=6), "an emoji")
         row = 2
         self.group = None
         if groups:
-            self.group = Dropdown(self.body, list(groups), self._dataset.get("group") or groups[0][0])
+            self.group = Dropdown(self.body, list(groups), self._dataset.get("group") or groups[0][0],
+                                  on_change=lambda _v: self._kind_changed())
             self.field(row, "Group", self.group)
             row += 1
 
@@ -259,18 +272,35 @@ class DatasetDialog(_Modal):
         self.field(row, "App", app_row, "launched from the row")
         self.field(row + 1, "Description", _entry(self.body, self.desc))
         row += 2
-        # Only when the pipeline root is known (the hub passes it): which
-        # folder under it holds this software's pipeline files
-        self._has_folder = pipeline_folders is not None
+        # Only when a root is known (the hub passes them): which folder
+        # under the software path holds this software's pipeline files, or
+        # under the hardware path this device's files. Which one follows
+        # the group's kind.
+        self._has_folder = pipeline_folders is not None or hardware_folders is not None
+        self._folder_row = None
         if self._has_folder:
-            folder_row = tk.Frame(self.body, bg=BG_DARKEST)
-            _entry(folder_row, self.folder).pack(side=tk.LEFT, fill=tk.X, expand=True)
-            if pipeline_folders:
-                Dropdown(folder_row, [(n, n) for n in pipeline_folders], None, placeholder="folders",
-                         on_change=self.folder.set, width=10).pack(side=tk.LEFT, padx=(6, 0))
-            self.field(row, "Pipeline folder", folder_row,
-                       f"in {pipeline_root}" if pipeline_root else "under the software path")
+            folder_box = tk.Frame(self.body, bg=BG_DARKEST)
+            _entry(folder_box, self.folder).pack(side=tk.LEFT, fill=tk.X, expand=True)
+            self._folder_pick = Dropdown(folder_box, [], None, placeholder="folders",
+                                         on_change=self.folder.set, width=10)
+            self._folder_row = self.field(row, "Folder", folder_box, " ")
             row += 1
+        # A device's driver and preferences, for what the app catalog
+        # doesn't know (filled in for a known device: shared_hardware)
+        self.device_vars = {f: tk.StringVar(value=self._dataset.get(f, ""))
+                            for f in ("program_dir", "settings_dir", "configure", "utility")}
+        self._device_rows = []
+        for f, label, hint, pick_file in (("program_dir", "Driver folder", "where it's installed", False),
+                                          ("settings_dir", "Preferences", "where it keeps its settings", False),
+                                          ("configure", "Configure app", "opens the device's settings", True),
+                                          ("utility", "Utility", "e.g. the preferences backup tool", True)):
+            box = tk.Frame(self.body, bg=BG_DARKEST)
+            _entry(box, self.device_vars[f]).pack(side=tk.LEFT, fill=tk.X, expand=True)
+            _button(box, "…", lambda v=self.device_vars[f], pick=pick_file: self._browse(v, pick)).pack(
+                side=tk.LEFT, padx=(6, 0))
+            self._device_rows.append(self.field(row, label, box, hint))
+            row += 1
+        self._kind_changed()
         self.notes = _text(self.body, height=6)
         self.notes.insert("1.0", self._dataset.get("notes", ""))
         self.field(row, "Notes", self.notes)
@@ -295,6 +325,52 @@ class DatasetDialog(_Modal):
         _button(self.bar, "Cancel", self.cancel).pack(side=tk.RIGHT, padx=(0, 8))
         self.bind("<Control-Return>", lambda _e: self._save())
         name_entry.focus_set()
+
+    def _kind(self) -> str:
+        key = self.group.get() if self.group is not None else self._dataset.get("group", "")
+        return self._group_kinds.get(key or "", "data")
+
+    def _kind_changed(self):
+        """Point the folder row at the software or the hardware path, and
+        show the device rows only for hardware."""
+        kind = self._kind()
+        hardware = kind == "hardware"
+        for widgets in self._device_rows:
+            for w in widgets:
+                if w is not None:
+                    w.grid() if hardware else w.grid_remove()
+        if self._folder_row is None:
+            return
+        folders, root = self._folder_sources["hardware" if hardware else "software"]
+        if folders is None:
+            for w in self._folder_row:
+                if w is not None:
+                    w.grid_remove()
+            return
+        name, _box, hint = self._folder_row
+        for w in self._folder_row:
+            if w is not None:
+                w.grid()
+        name.configure(text="Device folder" if hardware else "Pipeline folder")
+        hint.configure(text=f"in {root}" if root else
+                       ("under the hardware path" if hardware else "under the software path"))
+        self._folder_pick._choices = [(n, n) for n in folders]
+        self._folder_pick.set(None)
+        if folders:
+            self._folder_pick.pack(side=tk.LEFT, padx=(6, 0))
+        else:
+            self._folder_pick.pack_forget()
+
+    def _browse(self, var, pick_file):
+        start = os.path.expandvars(var.get())
+        start_dir = start if os.path.isdir(start) else os.path.dirname(start)
+        start_dir = start_dir if start_dir and os.path.isdir(start_dir) else None
+        if pick_file:
+            chosen = filedialog.askopenfilename(parent=self, initialdir=start_dir)
+        else:
+            chosen = filedialog.askdirectory(parent=self, initialdir=start_dir)
+        if chosen:
+            var.set(os.path.normpath(chosen))
 
     def _refresh_tools(self):
         self.tool_list.delete(0, tk.END)
@@ -324,10 +400,17 @@ class DatasetDialog(_Modal):
             "notes": self.notes.get("1.0", "end-1c").strip(),
             "tools": self.tools,
         })
-        if self._has_folder:
-            ds["folder"] = self.folder.get().strip().strip("\\/")
         if self.group is not None:
             ds["group"] = self.group.get() or ""
+        kind = self._kind()
+        folders, _root = self._folder_sources["hardware" if kind == "hardware" else "software"]
+        # The folder field means something only where its root is known;
+        # elsewhere a stored value is kept as it is
+        if self._has_folder and folders is not None:
+            ds["folder"] = self.folder.get().strip().strip("\\/")
+        if kind == "hardware":
+            for f, var in self.device_vars.items():
+                ds[f] = var.get().strip()
         if not ds.get("key"):
             ds["key"] = slugify(name, self._taken)
         self.finish(ds)

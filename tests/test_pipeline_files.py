@@ -198,6 +198,13 @@ def test_rows_get_pipeline_and_install_shortcuts(tk_window, tmp_path):
 
     assert chips("Ableton") == ["Pipeline", "Program", "AppData"]
     assert chips("Krita") == ["Pipeline"]           # no app: no program/settings folder
+    # Every chip kind lines up across rows: Krita's Pipeline is where Ableton's is
+    for name in ("Ableton", "Krita"):
+        key = pf.linked_dataset(panel.data, name)["key"]
+        panel._rows[key]["links"].update_idletasks()
+    ableton_chip, krita_chip = (panel._rows[pf.linked_dataset(panel.data, n)["key"]]["link_chips"][0]
+                                for n in ("Ableton", "Krita"))
+    assert ableton_chip.winfo_rootx() == krita_chip.winfo_rootx()
     ableton = pf.linked_dataset(panel.data, "Ableton")
     assert [t[1] for t in panel._row_link_targets(ableton)] == [
         str(root / "Ableton"), str(install), str(settings)]

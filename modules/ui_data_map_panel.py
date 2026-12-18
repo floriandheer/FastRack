@@ -20,6 +20,12 @@ P:\\Software), every folder there becomes a Software setup dataset, linked
 to a catalog app when its name resembles one (shared_pipeline_files). The
 folder is scanned off the UI thread; the Selected Dataset panel lists its
 files and copies new ones in.
+
+Hardware: given ``hardware_root`` (P:\\Hardware), a dataset in a "hardware"
+group is a device whose folder there (driver, preference backups, manuals)
+is listed the same way. That path is read but never turned into datasets:
+the user adds the devices they want (shared_hardware). A known device
+(Wacom) gets its driver folder, preferences folder and utility filled in.
 """
 
 import os
@@ -30,6 +36,7 @@ from tkinter import filedialog, font
 from typing import Callable, List, Optional
 
 import shared_data_map as dm
+import shared_hardware as hw
 import shared_pipeline_files as pf
 from shared_side_panel import (
     SIDE_PANEL_BG, SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_PAD, SIDE_PANEL_RAIL_WIDTH,
@@ -51,6 +58,11 @@ ROLE_COLORS = {
 }
 
 _NAME_COL_MIN = 180
+# The shortcut chips in a dataset's row, each in its own fixed-width slot
+# in this order, so a chip sits at the same place in every row (a row
+# without one leaves its slot empty). Configure (a device's settings app)
+# only takes a slot when some dataset has one.
+LINK_SLOTS = ("Pipeline", "Program", "AppData", "Configure")
 _CELL_MIN = 92
 
 
@@ -70,7 +82,7 @@ class DataMapPanel(tk.Frame):
                  map_file=None, details_collapsed: bool = False,
                  on_details_collapsed: Callable = None, hint: Callable = None,
                  build_now: bool = True, pipeline_root: Callable = None,
-                 app_folders: Callable = None):
+                 app_folders: Callable = None, hardware_root: Callable = None):
         super().__init__(parent, bg=COLORS["bg_primary"])
         self._make_tool_row = make_tool_row
         self._resolve_tool = resolve_tool
@@ -105,6 +117,11 @@ class DataMapPanel(tk.Frame):
         self._pipeline_state = "off" if pipeline_root is None else "idle"
         self._pipeline = {}          # folder name, lower-cased -> pf.SoftwareFolder
         self._pipeline_busy = False  # a copy into a folder is running
+        # Device folders under the hardware path: read with the pipeline
+        # scan, same states, never merged into datasets
+        self._hardware_root = hardware_root
+        self._hardware_state = "off" if hardware_root is None else "idle"
+        self._hardware = {}          # folder name, lower-cased -> pf.SoftwareFolder
         # app_folders(app name) -> {"program": install folder, "appdata":
         # settings folder}, either missing when unknown. It hits the disk and
         # registry, so it runs with the pipeline scan, off the UI thread.
@@ -187,8 +204,8 @@ class DataMapPanel(tk.Frame):
                  anchor="w").pack(fill=tk.X)
         bar = tk.Frame(header, bg=COLORS["bg_primary"])
         bar.pack(side=tk.RIGHT, anchor="n")
-        if self._pipeline_root is not None:
-            chip = self._chip(bar, "⟳ Pipeline files", lambda: self.rescan_pipeline(announce=True))
+        if self._pipeline_root is not None or self._hardware_root is not None:
+            chip = self._chip(bar, "⟳ Folders", lambda: self.rescan_pipeline(announce=True))
             chip.pack(side=tk.LEFT, padx=(6, 0))
             chip.bind("<Enter>", lambda _e: self._status(self._pipeline_hint()), add="+")
         for label, command in (("＋ Dataset", self._new_dataset),
@@ -267,7 +284,9 @@ class DataMapPanel(tk.Frame):
         corner = tk.Label(grid, text="DATASET", font=self._f_small, fg=COLORS["text_secondary"],
                           bg=bg_head, anchor="w", padx=10)
         corner.grid(row=0, column=0, sticky="nsew", padx=(0, 1), pady=(0, 1))
-        grid.grid_columnconfigure(0, minsize=_NAME_COL_MIN, weight=2)
+        # No weight: the name column keeps the width its longest name and
+        # shortcut slots need; spare (or missing) room goes to the locations
+        grid.grid_columnconfigure(0, minsize=_NAME_COL_MIN, weight=0)
         for col, loc in enumerate(locations, start=1):
             grid.grid_columnconfigure(col, minsize=_CELL_MIN, weight=1, uniform="loc")
             head = tk.Frame(grid, bg=bg_head, cursor="hand2")
@@ -367,7 +386,7 @@ class DataMapPanel(tk.Frame):
         for col, loc in enumerate(locations, start=1):
             painted += self._build_cell(grid, row, col, ds, loc, row_bg)
 
-        warnings = dm.warnings_for(ds, names)
+        warnings = dm.warnings_for(ds, names, dm.group_kind(self.data, ds))
         text, fg = ("✓", COLORS["success"]) if not warnings else (f"⚠ {len(warnings)}", COLORS["warning"])
         health = tk.Label(grid, text=text, font=self._f_sub, fg=fg, bg=row_bg, cursor="hand2")
         health.grid(row=row, column=health_col, sticky="nsew", pady=(0, 1))
@@ -613,12 +632,25 @@ class DataMapPanel(tk.Frame):
         if ds.get("app") and self._launch_app:
             self._chip(actions, f"Launch {ds['app']} ↗", lambda: self._launch_app(ds["app"]),
                        fg=self._accent, bg=bg).pack(side=tk.LEFT, padx=(6, 0))
+        # A device's own apps: the one that configures it, and its utility
+        # (Wacom: Tablet Properties, the preferences backup tool). On a line
+        # of their own when there's an app to launch too: the panel is narrow
+        device_apps = [(f, ds[f]) for f in ("configure", "utility") if ds.get(f)]
+        if device_apps:
+            line = actions
+            if ds.get("app") and self._launch_app:
+                line = tk.Frame(inner, bg=bg)
+                line.pack(fill=tk.X, pady=(6, 0))
+            for i, (f, path) in enumerate(device_apps):
+                chip = self._chip(line, f"{hw.app_label(ds, f)} ↗", lambda p=path: self._open(p),
+                                  fg=self._accent, bg=bg)
+                chip.pack(side=tk.LEFT, padx=(0 if i == 0 and line is not actions else 6, 0))
+                self._hover_status(chip, f"Run {path}")
         # The app's folders on a line of their own: the side panel is too
         # narrow for them next to Edit and Launch
-        folders = self._folders.get(ds.get("app", ""), {})
-        links = [(text, folders[kind]) for kind, text in (("program", "Program folder"),
-                                                           ("appdata", "AppData folder"))
-                 if folders.get(kind)]
+        names = {"program": "Program folder", "appdata": "AppData folder"}
+        folders = self._app_dirs(ds)
+        links = [(names[kind], folders[kind]) for kind in ("program", "appdata") if folders.get(kind)]
         if links:
             line = tk.Frame(inner, bg=bg)
             line.pack(fill=tk.X, pady=(6, 0))
@@ -653,7 +685,8 @@ class DataMapPanel(tk.Frame):
 
         self._pipeline_section(inner, ds)
 
-        warnings = dm.warnings_for(ds, {l["key"]: l["name"] for l in self.data["locations"]})
+        warnings = dm.warnings_for(ds, {l["key"]: l["name"] for l in self.data["locations"]},
+                                   dm.group_kind(self.data, ds))
         if warnings:
             self._section(inner, "SETUP GAPS")
             for w in warnings:
@@ -710,7 +743,7 @@ class DataMapPanel(tk.Frame):
             w.bind("<Button-1>", lambda _e: self._edit_place(ds, loc))
 
     def _open(self, path):
-        expanded = os.path.expandvars(path)
+        expanded = hw.expand(path)
         if os.path.exists(expanded):
             open_path(expanded)
         else:
@@ -796,23 +829,38 @@ class DataMapPanel(tk.Frame):
         folders = None
         if self._pipeline_root is not None:
             folders = sorted((f.name for f in self._pipeline.values()), key=str.lower)
+        hardware_folders = None
+        if self._hardware_root is not None:
+            hardware_folders = sorted((f.name for f in self._hardware.values()), key=str.lower)
         result = DatasetDialog(self, ds, [d["key"] for d in self.data["datasets"]],
                                self._app_names(), self._tool_refs(), groups, group,
-                               pipeline_folders=folders, pipeline_root=self._root_path()).show()
+                               pipeline_folders=folders, pipeline_root=self._root_path(),
+                               hardware_folders=hardware_folders,
+                               hardware_root=self._hardware_path(),
+                               group_kinds={g["key"]: g["kind"] for g in self.data["groups"]}).show()
         if result is None:
             return
+        was_hardware = ds is not None and dm.group_kind(self.data, ds) == "hardware"
         if result == "delete":
             self.data["datasets"] = [d for d in self.data["datasets"] if d["key"] != ds["key"]]
             self.selected = self.data["datasets"][0]["key"] if self.data["datasets"] else None
             message = f"{ds['name']} removed"
-            if ds.get("folder"):
+            if ds.get("folder") and not was_hardware:
                 # Else the next scan adds it right back. The files stay.
                 pf.ignore_folder(self.data, ds["folder"])
                 message += (f"; its folder {ds['folder']} is left alone and won't be added again "
                             "(link it from a dataset's Edit to bring it back)")
             self._save(message)
             return
-        if result.get("folder"):
+        message = f"{result['name']} saved"
+        if dm.group_kind(self.data, result) == "hardware":
+            # A device Fastrack knows: fill in its driver/preferences folders
+            # and utility, when it's new or just got linked to its folder
+            if ds is None or not was_hardware or result.get("folder") != (ds or {}).get("folder"):
+                filled = hw.apply_preset(result)
+                if any(f in filled for f in hw.PATH_FIELDS):
+                    message += "; found its driver and preferences on this machine"
+        elif result.get("folder"):
             pf.unignore_folder(self.data, result["folder"])
         existing = dm.find(self.data["datasets"], result["key"])
         if existing:
@@ -820,7 +868,7 @@ class DataMapPanel(tk.Frame):
         else:
             self.data["datasets"].append(result)
         self.selected = result["key"]
-        self._save(f"{result['name']} saved")
+        self._save(message)
 
     def _edit_groups(self, select_key=None):
         kinds = [(k, label) for k, (label, _hint) in dm.GROUP_KINDS.items()]
@@ -829,7 +877,8 @@ class DataMapPanel(tk.Frame):
                   ("description", "Description", "entry", None), ("notes", "Notes", "text", None)]
         self._edit_list("groups", "Groups", "How the datasets are split up",
                         "Sections of the matrix, in this order. Kind: personal data is a collection "
-                        "that is yours; a software setup is what an app works from (presets, configs). "
+                        "that is yours; a software setup is what an app works from (presets, configs); "
+                        "hardware is a device and its folder of drivers and preference backups. "
                         "Deleting a group moves its datasets to the first one left.",
                         fields, "New group", select_key, dm.remove_group,
                         new_defaults={"kind": "data"})
@@ -882,26 +931,64 @@ class DataMapPanel(tk.Frame):
         except Exception:
             return ""
 
+    def _hardware_path(self) -> str:
+        if self._hardware_root is None:
+            return ""
+        try:
+            return hw.expand(self._hardware_root() or "")
+        except Exception:
+            return ""
+
+    def _is_hardware(self, ds) -> bool:
+        return dm.group_kind(self.data, ds) == "hardware"
+
+    def _folder_root(self, ds) -> str:
+        """Where ``ds``'s folder is: the hardware path for a device, else
+        the software path."""
+        return self._hardware_path() if self._is_hardware(ds) else self._root_path()
+
+    def _app_dirs(self, ds) -> dict:
+        """{"program", "appdata"} folders for ``ds``: what was set by hand
+        (a device driver the catalog doesn't know) wins over what the
+        catalog app's install says."""
+        out = dict(self._folders.get(ds.get("app", ""), {}))
+        for field, kind in (("program_dir", "program"), ("settings_dir", "appdata")):
+            if ds.get(field):
+                out[kind] = ds[field]
+        return out
+
     def _pipeline_hint(self) -> str:
-        root = self._root_path() or "(no software path set)"
-        text = f"Rescan {root}: every folder there is a software setup"
-        ignored = self.data.get("ignored_folders", [])
-        if ignored:
-            text += f"  ·  not shown (deleted): {', '.join(ignored)}"
-        return text
+        parts = []
+        if self._pipeline_root is not None:
+            root = self._root_path() or "(no software path set)"
+            text = f"Rescan {root}: every folder there is a software setup"
+            ignored = self.data.get("ignored_folders", [])
+            if ignored:
+                text += f" (not shown, deleted: {', '.join(ignored)})"
+            parts.append(text)
+        if self._hardware_root is not None:
+            parts.append(f"reread the device folders in {self._hardware_path() or '(no hardware path set)'}")
+        return "  ·  ".join(parts)
 
     def rescan_pipeline(self, announce=False):
         """Read the pipeline root off the UI thread, then add a dataset for
         each new folder (see _apply_scan)."""
-        if self._pipeline_root is None or self._pipeline_state == "scanning":
+        if self._pipeline_state == "scanning" or self._hardware_state == "scanning":
+            return
+        if self._pipeline_root is None and self._hardware_root is None:
             return
         root = self._root_path()
-        self._pipeline_state = "scanning"
+        hardware_root = self._hardware_path()
+        if self._pipeline_root is not None:
+            self._pipeline_state = "scanning"
+        if self._hardware_root is not None:
+            self._hardware_state = "scanning"
         if announce:
-            self._status(f"Scanning {root}...")
+            self._status(f"Scanning {' and '.join(p for p in (root, hardware_root) if p)}...")
 
         def work():
-            folders = pf.scan(root)
+            folders = pf.scan(root) if self._pipeline_root is not None else None
+            devices = pf.scan(hardware_root) if self._hardware_root is not None else None
             try:
                 apps = list(self._app_names())
             except Exception:
@@ -915,11 +1002,14 @@ class DataMapPanel(tk.Frame):
                         found = None
                     if found:
                         dirs[app] = found
-            return folders, apps, dirs
+            return folders, devices, apps, dirs
 
         def then(result):
-            folders, apps, dirs = result
+            folders, devices, apps, dirs = result
             self._folders = dirs
+            if self._hardware_root is not None:
+                self._hardware_state = "offline" if devices is None else "ok"
+                self._hardware = {f.name.lower(): f for f in devices or []}
             self._apply_scan(root, folders, apps, announce)
 
         self._in_background(work, then)
@@ -949,7 +1039,9 @@ class DataMapPanel(tk.Frame):
             # Mid-build (the hub's preload): don't change the data under it
             self.after(150, lambda: self._apply_scan(root, folders, apps, announce))
             return
-        if folders is None:
+        if self._pipeline_root is None:
+            pass  # hardware only: no software folders to read or merge
+        elif folders is None:
             self._pipeline_state, self._pipeline = "offline", {}
         else:
             self._pipeline_state = "ok"
@@ -976,27 +1068,38 @@ class DataMapPanel(tk.Frame):
         self._reset_detail_pages()
         self._build_detail()
         if announce:
-            if folders is None:
+            if self._pipeline_root is not None and folders is None:
                 self._status(f"{root or 'The software path'} isn't reachable from this machine", "warning")
+            elif self._hardware_state == "offline":
+                self._status(f"{self._hardware_path() or 'The hardware path'} isn't reachable "
+                             "from this machine", "warning")
             else:
-                self._status(f"Pipeline files up to date: {len(folders)} software folders in {root}",
-                             "success")
+                parts = []
+                if folders is not None:
+                    parts.append(f"{len(folders)} software folders in {root}")
+                if self._hardware_state == "ok":
+                    parts.append(f"{len(self._hardware)} device folders in {self._hardware_path()}")
+                self._status("Folders up to date: " + ", ".join(parts), "success")
 
     def _pipeline_section(self, inner, ds):
-        """PIPELINE FILES: the dataset's folder under the pipeline root, its
-        top-level contents and ways to add to it. Shown for datasets with a
-        folder and for every software-setup dataset (to create one)."""
-        if self._pipeline_root is None:
+        """PIPELINE FILES: the dataset's folder under the software path (the
+        hardware path for a device), its top-level contents and ways to add
+        to it. Shown for datasets with a folder and for every
+        software-setup and hardware dataset (to create one)."""
+        kind = dm.group_kind(self.data, ds)
+        hardware = kind == "hardware"
+        if (self._hardware_root if hardware else self._pipeline_root) is None:
             return
-        group = dm.find(self.data["groups"], ds.get("group", ""))
         folder = ds.get("folder", "")
-        if not folder and not (group and group["kind"] == "software"):
+        if not folder and kind not in ("software", "hardware"):
             return
         bg = SIDE_PANEL_BG
-        root = self._root_path()
+        root = self._folder_root(ds)
+        where = root or ("the hardware path" if hardware else "the software path")
         self._section(inner, "PIPELINE FILES")
         if not folder:
-            self._wrapped(inner, f"No folder for {ds['name']} in {root or 'the software path'} yet.",
+            self._wrapped(inner, f"No folder for {ds['name']} in {where} yet."
+                          + (" Pick one with Edit, or:" if hardware else ""),
                           fg=COLORS["text_secondary"], font=self._f_sub)
             bar = tk.Frame(inner, bg=bg)
             bar.pack(fill=tk.X, pady=(6, 0))
@@ -1008,7 +1111,7 @@ class DataMapPanel(tk.Frame):
         link = self._wrapped(inner, path, fg=self._accent, font=self._f_sub)
         link.configure(cursor="hand2")
         link.bind("<Button-1>", lambda _e: self._open(path))
-        state = self._pipeline_state
+        state = self._hardware_state if hardware else self._pipeline_state
         if state in ("idle", "scanning"):
             self._wrapped(inner, "Reading the folder...", fg=COLORS["text_secondary"], font=self._f_sub)
             return
@@ -1016,7 +1119,7 @@ class DataMapPanel(tk.Frame):
             self._wrapped(inner, f"⚠  {root} isn't reachable from this machine", fg=COLORS["warning"],
                           font=self._f_sub)
             return
-        found = self._pipeline.get(folder.lower())
+        found = (self._hardware if hardware else self._pipeline).get(folder.lower())
         bar = tk.Frame(inner, bg=bg)
         if found is None:
             self._wrapped(inner, "⚠  The folder isn't there (renamed or moved?)", fg=COLORS["warning"],
@@ -1076,9 +1179,11 @@ class DataMapPanel(tk.Frame):
             w.bind("<Leave>", leave)
 
     def _create_pipeline_folder(self, ds):
-        root = self._root_path()
+        hardware = self._is_hardware(ds)
+        root = self._folder_root(ds)
         if not root:
-            self._status("No software path set (Settings > software sync)", "warning")
+            self._status(f"No {'hardware' if hardware else 'software'} path set (Settings > Paths)",
+                         "warning")
             return
         name = ds.get("folder") or ds["name"]
         try:
@@ -1088,7 +1193,8 @@ class DataMapPanel(tk.Frame):
             return
         target = dm.find(self.data["datasets"], ds["key"])
         target["folder"] = os.path.basename(path)
-        pf.unignore_folder(self.data, target["folder"])
+        if not hardware:
+            pf.unignore_folder(self.data, target["folder"])
         self.selected = ds["key"]
         self._save(f"Created {path}")
         self.rescan_pipeline()
@@ -1127,20 +1233,43 @@ class DataMapPanel(tk.Frame):
     # ------------------------------------------- folder shortcuts in rows
 
     def _row_link_targets(self, ds):
-        """(text, path, hint) for the folder shortcuts in a dataset's row:
-        its pipeline files, its app's program (install) folder and its
-        settings folder (AppData; Documents for some apps)."""
+        """(text, path, hint) for the shortcuts in a dataset's row, in
+        LINK_SLOTS order: its pipeline files (P:\\Software, or P:\\Hardware
+        for a device), its app's program (install) folder, its settings
+        folder (AppData; Documents for some apps) and a device's settings
+        app."""
         out = []
-        root = self._root_path()
+        root = self._folder_root(ds)
         if ds.get("folder") and root:
             path = pf.folder_path(root, ds["folder"])
             out.append(("Pipeline", path, f"{ds['name']} pipeline files: {path}"))
-        folders = self._folders.get(ds.get("app", ""), {})
+        folders = self._app_dirs(ds)
+        who = ds.get("app") or ds["name"]
         if folders.get("program"):
-            out.append(("Program", folders["program"], f"{ds['app']} is installed in {folders['program']}"))
+            out.append(("Program", folders["program"], f"{who} is installed in {folders['program']}"))
         if folders.get("appdata"):
-            out.append(("AppData", folders["appdata"], f"{ds['app']} keeps its settings in {folders['appdata']}"))
+            out.append(("AppData", folders["appdata"], f"{who} keeps its settings in {folders['appdata']}"))
+        if ds.get("configure"):
+            out.append(("Configure", ds["configure"],
+                        f"{hw.app_label(ds, 'configure')}: {ds['configure']}"))
         return out
+
+    def _slot_width(self, slot):
+        """The width of ``slot``'s column: what its chip asks for (measured
+        on a real chip, borders included) plus the 4px gap before it."""
+        widths = self.__dict__.setdefault("_slot_widths", {})
+        if slot not in widths:
+            probe = tk.Label(self, text=slot, font=self._f_small, padx=6, pady=1, highlightthickness=1)
+            widths[slot] = probe.winfo_reqwidth() + 4
+            probe.destroy()
+        return widths[slot]
+
+    def _link_slots(self):
+        """The row shortcut slots in use: Configure only when some dataset
+        has a settings app."""
+        if any(ds.get("configure") for ds in self.data["datasets"]):
+            return LINK_SLOTS
+        return tuple(s for s in LINK_SLOTS if s != "Configure")
 
     def _fill_row_links(self, ds):
         row = self._rows.get(ds["key"])
@@ -1150,15 +1279,31 @@ class DataMapPanel(tk.Frame):
             chip.destroy()
         row["link_chips"] = []
         bg = self._row_bg(ds["key"])
+        links = row["links"]
+        # One fixed-width column per slot, empty ones included, so every
+        # chip lines up with its kind in the other rows
+        slots = self._link_slots()
+        for i, slot in enumerate(slots):
+            links.grid_columnconfigure(i, minsize=self._slot_width(slot))
+        for i in range(len(slots), len(LINK_SLOTS)):
+            links.grid_columnconfigure(i, minsize=0)
         for text, path, hint in self._row_link_targets(ds):
-            chip = tk.Label(row["links"], text=text, font=self._f_small, fg=COLORS["text_secondary"],
+            if text not in slots:
+                continue
+            # Configure runs the device's settings app instead of opening a
+            # folder: it gets the accent colour to tell it apart
+            action = text == "Configure"
+            fg = self._accent if action else COLORS["text_secondary"]
+            hover = COLORS["text_primary"] if action else self._accent
+            chip = tk.Label(links, text=text, font=self._f_small, fg=fg,
                             bg=bg, padx=6, pady=1, cursor="hand2", highlightthickness=1,
-                            highlightbackground=COLORS["border"])
-            chip.pack(side=tk.LEFT, padx=(4, 0))
+                            highlightbackground=self._accent if action else COLORS["border"])
+            chip.grid(row=0, column=slots.index(text), sticky="ew", padx=(4, 0))
             chip.bind("<Button-1>", lambda _e, p=path: self._open(p))
-            chip.bind("<Enter>", lambda _e, c=chip, h=hint: (c.configure(fg=self._accent),
-                                                             self._status(h + "  ·  click to open")))
-            chip.bind("<Leave>", lambda _e, c=chip: c.configure(fg=COLORS["text_secondary"]))
+            verb = "click to run" if action else "click to open"
+            chip.bind("<Enter>", lambda _e, c=chip, h=hint, v=verb, f=hover: (
+                c.configure(fg=f), self._status(f"{h}  ·  {v}")))
+            chip.bind("<Leave>", lambda _e, c=chip, f=fg: c.configure(fg=f))
             row["link_chips"].append(chip)
 
     def _refresh_row_links(self):

@@ -637,6 +637,17 @@ class RackSettings:
         return self.config.get("software_sync", {}).get(
             "mapped_software_path") or _default_software_sync()["mapped_software_path"]
 
+    def get_mapped_hardware_path(self) -> str:
+        """The hardware path: one folder per device (drivers, preference
+        backups, manuals), e.g. 'P:\\Hardware'. Unset: "Hardware" next to the
+        mapped software path."""
+        path = self.config.get("software_sync", {}).get("mapped_hardware_path")
+        if path:
+            return path
+        software = os.path.normpath(self.get_mapped_software_path())
+        parent = os.path.dirname(software)
+        return os.path.join(parent, "Hardware") if parent and parent != software else ""
+
     def get_launchers_base_path(self) -> str:
         """Get the base path for software launchers (e.g., 'D:\\_work\\_PIPELINE\\Launchers')."""
         return self.config.get("software_sync", {}).get(
@@ -858,6 +869,14 @@ class RackSettings:
         self.config["software_sync"]["mapped_software_path"] = path
         self._save()
         logger.info(f"Mapped software path set to: {path}")
+
+    def set_mapped_hardware_path(self, path: str):
+        """Set the hardware path; blank goes back to "Hardware" next to the
+        software path."""
+        path = _normalize_user_path(path) if path and path.strip() else ""
+        self.config.setdefault("software_sync", {})["mapped_hardware_path"] = path
+        self._save()
+        logger.info(f"Mapped hardware path set to: {path or '(next to the software path)'}")
 
     def set_launchers_base_path(self, path: str):
         """Set the base path for software launchers."""

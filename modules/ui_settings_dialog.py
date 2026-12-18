@@ -1026,6 +1026,48 @@ class SettingsDialog:
             bg=COLORS["bg_card"]
         ).pack(anchor="w", padx=(15 * 10, 0), pady=(0, 5))
 
+        # Hardware path row: one folder per device, for the Data Manager
+        hardware_frame = tk.Frame(tools_section, bg=COLORS["bg_card"])
+        hardware_frame.pack(fill=tk.X, pady=5)
+        tk.Label(
+            hardware_frame,
+            text="Hardware:",
+            font=font.Font(family="Segoe UI", size=10),
+            fg=COLORS["text_primary"],
+            bg=COLORS["bg_card"],
+            width=15,
+            anchor="w"
+        ).pack(side=tk.LEFT)
+        self.mapped_hw_var = tk.StringVar(value=self.settings.get_mapped_hardware_path())
+        tk.Entry(
+            hardware_frame,
+            textvariable=self.mapped_hw_var,
+            font=font.Font(family="Segoe UI", size=10),
+            bg=COLORS["bg_secondary"],
+            fg=COLORS["text_primary"],
+            insertbackground=COLORS["text_primary"],
+            width=30
+        ).pack(side=tk.LEFT, padx=(0, 10))
+        make_button(
+            hardware_frame,
+            text="Browse",
+            command=lambda: self._browse_to_var(self.mapped_hw_var, "Select Hardware Directory"),
+            bg=COLORS["bg_secondary"],
+            fg=COLORS["text_primary"],
+            font=font.Font(family="Segoe UI", size=9),
+            relief=tk.FLAT,
+            cursor="hand2",
+            padx=10
+        ).pack(side=tk.LEFT, padx=(0, 10))
+        tk.Label(
+            tools_section,
+            text="One folder per device: drivers, preference backups, manuals (e.g. P:\\Hardware). "
+                 "Blank: Hardware next to the software path",
+            font=font.Font(family="Segoe UI", size=9, slant="italic"),
+            fg=COLORS["text_secondary"],
+            bg=COLORS["bg_card"]
+        ).pack(anchor="w", padx=(15 * 10, 0), pady=(0, 5))
+
         # Launchers Base Path row
         launchers_frame = tk.Frame(tools_section, bg=COLORS["bg_card"])
         launchers_frame.pack(fill=tk.X, pady=5)
@@ -3683,6 +3725,7 @@ class SettingsDialog:
             self.active_base_var.set(defaults["drives"]["active_base"])
             self.archive_base_var.set(defaults["drives"]["archive_base"])
             self.mapped_sw_var.set(defaults["software_sync"]["mapped_software_path"])
+            self.mapped_hw_var.set("")
             self.launchers_var.set(defaults["software_sync"]["launchers_base_path"])
             self.boekhouding_base_var.set(defaults.get("business", {}).get("boekhouding_base", ""))
             self._validate_paths()
@@ -3718,6 +3761,7 @@ class SettingsDialog:
         self.settings.set_active_base(active_base)
         self.settings.set_archive_base(archive_base)
         self.settings.set_mapped_software_path(self.mapped_sw_var.get())
+        self.settings.set_mapped_hardware_path(self.mapped_hw_var.get())
         self.settings.set_launchers_base_path(self.launchers_var.get())
         self.settings.set_boekhouding_base(self.boekhouding_base_var.get().strip())
 
