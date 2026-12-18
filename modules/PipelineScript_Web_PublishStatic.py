@@ -218,6 +218,11 @@ class WebPublishConfig:
         self.config["winscp_path"] = path
         self._save()
 
+    def get_site_backup_dir(self, site_key: str) -> str:
+        from PipelineScript_Web_DevBackup import DevBackupConfig
+        return DevBackupConfig().get_site_backup_dir(
+            site_key, personal=self.get_site_config(site_key).get("is_personal"))
+
     def get_max_backups(self) -> int:
         return self.config.get("backup_max_per_project", 5)
 
@@ -483,13 +488,13 @@ class PublishWorkflow:
                 "Validate",
                 "FTP Upload (excl. wiki)",
                 "Sync wiki to local",
-                "Archive",
+                "Publish Backup",
             ]
         else:
             steps += [
                 "Validate",
                 "FTP Upload",
-                "Archive",
+                "Publish Backup",
             ]
         if has_dev:
             is_wp = site_cfg.get("is_wordpress", False)
@@ -845,18 +850,14 @@ class PublishWorkflow:
 
     def _archive(self) -> bool:
         export_dir = self.site_cfg["export_dir"]
-        archive_base = get_rack_settings().get_archive_path("Web")
-        if self.site_cfg.get("is_personal", False):
-            site_archive_dir = os.path.join(archive_base, "_Personal", self.site_key)
-        else:
-            site_archive_dir = os.path.join(archive_base, self.site_key)
+        site_archive_dir = self.config.get_site_backup_dir(self.site_key)
         os.makedirs(site_archive_dir, exist_ok=True)
 
         timestamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
         zip_name = f"pub_{self.site_key}_{timestamp}.zip"
         zip_path = os.path.join(site_archive_dir, zip_name)
 
-        self._output(f"Creating archive: {zip_path}")
+        self._output(f"Creating backup: {zip_path}")
 
         try:
             with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zf:
@@ -867,7 +868,7 @@ class PublishWorkflow:
                         zf.write(file_path, arcname)
 
             size_mb = os.path.getsize(zip_path) / (1024 * 1024)
-            self._output(f"Archive created: {zip_name} ({size_mb:.1f} MB)")
+            self._output(f"Backup created: {zip_name} ({size_mb:.1f} MB)")
 
             # Rotate old backups
             max_keep = self.config.get_max_backups()
@@ -883,8 +884,8 @@ class PublishWorkflow:
 
             return True
         except Exception as e:
-            self._output(f"Archive failed: {e}")
-            self._complete(False, f"Archive failed: {e}")
+            self._output(f"Backup failed: {e}")
+            self._complete(False, f"Backup failed: {e}")
             return False
 
     def _archive_dev(self) -> bool:
@@ -936,11 +937,7 @@ class PublishWorkflow:
             table_prefix=parsed["table_prefix"],
         )
 
-        archive_base = get_rack_settings().get_archive_path("Web")
-        if self.site_cfg.get("is_personal", False):
-            site_archive_dir = os.path.join(archive_base, "_Personal", self.site_key)
-        else:
-            site_archive_dir = os.path.join(archive_base, self.site_key)
+        site_archive_dir = self.config.get_site_backup_dir(self.site_key)
 
         mysql_mgr = MysqlManager(wp_config.get_laragon_path())
         exclude = wp_config.get_exclude_dirs()
@@ -978,11 +975,7 @@ class PublishWorkflow:
             self._complete(False, "Dev backup failed: directory missing")
             return False
 
-        archive_base = get_rack_settings().get_archive_path("Web")
-        if self.site_cfg.get("is_personal", False):
-            site_archive_dir = os.path.join(archive_base, "_Personal", self.site_key)
-        else:
-            site_archive_dir = os.path.join(archive_base, self.site_key)
+        site_archive_dir = self.config.get_site_backup_dir(self.site_key)
         os.makedirs(site_archive_dir, exist_ok=True)
 
         timestamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
@@ -1420,7 +1413,7 @@ class PublishStaticUI:
                                      fg=colors["fg_dim"], font=("Arial", 9), anchor="w")
         self.export_label.pack(fill=tk.X)
 
-        self.archive_label = tk.Label(info_frame, text="Archive: -", bg=colors["bg"],
+        self.archive_label = tk.Label(info_frame, text="Backup: -", bg=colors["bg"],
                                       fg=colors["fg_dim"], font=("Arial", 9), anchor="w")
         self.archive_label.pack(fill=tk.X)
 
@@ -1462,12 +1455,8 @@ class PublishStaticUI:
         self.config.set_last_selected_site(site_key)
         cfg = self.config.get_site_config(site_key)
         self.export_label.config(text=f"Export: {cfg.get('export_dir', '-')}")
-        archive_base = get_rack_settings().get_archive_path("Web")
-        if cfg.get("is_personal", False):
-            archive_path = os.path.join(archive_base, "_Personal", site_key)
-        else:
-            archive_path = os.path.join(archive_base, site_key)
-        self.archive_label.config(text=f"Archive: {archive_path}")
+        backup_path = self.config.get_site_backup_dir(site_key)
+        self.archive_label.config(text=f"Backup: {backup_path}")
         self._build_steps(site_key)
 
     def _build_steps(self, site_key: str):

@@ -21,8 +21,8 @@ import shared_project_db  # noqa: E402
 from shared_project_db import ProjectDatabase  # noqa: E402
 
 
-@pytest.fixture
-def work(tmp_path, monkeypatch):
+@pytest.fixture(params=["json", "sqlite"])
+def work(tmp_path, monkeypatch, request):
     active, archive = tmp_path / "_work" / "Active", tmp_path / "_work" / "Archive"
     for folder in ("Visual/2024-05-02_Acme_Poster",
                    "Visual/2024-06-01_Beta_Flyer",
@@ -35,7 +35,12 @@ def work(tmp_path, monkeypatch):
     )
     monkeypatch.setattr(fpe, "get_rack_settings", lambda: settings)
     monkeypatch.setattr(shared_project_db, "get_rack_settings", lambda: settings)
-    db = ProjectDatabase(db_path=str(tmp_path / "db.json"))
+    path = tmp_path / "db.json"
+    if request.param == "sqlite":
+        from migrate_projects import migrate
+        ProjectDatabase(path).save()
+        path = Path(migrate(path, tmp_path)["directory"]) / "project_database.sqlite"
+    db = ProjectDatabase(db_path=str(path))
     fpe.ProjectImporter.scan_and_import(db)
     return SimpleNamespace(active=active, archive=archive, db=db)
 
@@ -106,5 +111,73 @@ def test_a_folder_the_scan_does_not_parse_is_kept_while_it_exists(work):
 def test_the_sync_saves_and_survives_a_reload(work, tmp_path):
     (work.active / "Visual" / "2025-02-02_Delta_Sign").mkdir()
     sync(work.db)
-    again = ProjectDatabase(db_path=str(tmp_path / "db.json"))
+    again = ProjectDatabase(db_path=work.db.db_path)
     assert any(p["project_name"] == "Sign" for p in again.data["projects"])
+
+
+@pytest.fixture
+def marked(work):
+    import project_identity as identity
+    if not work.db._sqlite:
+        # Keep legacy coverage above and exercise identity mode on SQLite only.
+        from migrate_projects import migrate
+        path = Path(migrate(work.db.db_path, work.db.db_path.parent)["directory"])
+        work.db = ProjectDatabase(path / "project_database.sqlite")
+    for p in work.db.data["projects"]:
+        identity.ensure(Path(p["path"]), p["id"])
+    identity.activation(work.db.db_path).touch()
+    work.folder = Path(by_name(work.db, "Poster")["path"])
+    work.marker = work.folder / identity.NAME
+    return work
+
+
+def test_manual_move_outside_scan_and_return(marked):
+    db = marked.db
+    before = by_name(db, "Poster").copy()
+    elsewhere = marked.folder.rename(marked.active.parent / "Elsewhere")
+    assert sync(db)["review"] == 1
+    assert by_name(db, "Poster") == before
+    target = elsewhere.rename(marked.archive / "Visual" / "Completely different")
+    assert sync(db) == {"added": 0, "moved": 1, "removed": 0}
+    again = ProjectDatabase(db.db_path).get_project_by_id(before["id"])
+    assert again["path"] == str(target) and again["status"] == "archived"
+
+
+def test_duplicate_identity_never_guesses(marked):
+    duplicate = marked.folder.with_name("2026-01-02_Other_Copy")
+    shutil.copytree(marked.folder, duplicate)
+    assert sync(marked.db)["review"] == 2
+    marked.folder.rename(marked.folder.with_name("Renamed"))
+    assert sync(marked.db)["review"] == 2
+    assert len(marked.db.data["projects"]) == 3
+    assert by_name(marked.db, "Poster")["path"] == str(marked.folder)
+
+
+def test_missing_or_invalid_identity_is_not_overwritten(marked):
+    import project_identity as identity
+    marked.marker.unlink()
+    assert sync(marked.db)["review"] and not marked.marker.exists()
+    marked.marker.write_text("invalid")
+    with pytest.raises(ValueError):
+        identity.ensure(marked.folder, by_name(marked.db, "Poster")["id"])
+    assert sync(marked.db)["review"] and marked.marker.read_text() == "invalid"
+
+
+def test_stale_move_plan_is_ignored(marked):
+    target = marked.folder.rename(marked.folder.with_name("Renamed"))
+    db = marked.db
+    plan = fpe.ProjectImporter.plan_sync(db, snapshot(db))
+    assert len(plan["move"]) == 1
+    target.rename(marked.folder)
+    assert fpe.ProjectImporter.apply_sync(db, plan)["moved"] == 0
+    assert by_name(db, "Poster")["path"] == str(marked.folder)
+
+
+def test_new_import_gets_hidden_identity(marked):
+    import project_identity as identity
+    new = marked.folder.with_name("2026-01-01_Gamma_Logo")
+    new.mkdir()
+    assert sync(marked.db)["added"] == 1
+    assert identity.read(new) == by_name(marked.db, "Logo")["id"]
+    assert identity.hidden(new / identity.NAME)
+    assert sync(marked.db) == {"added": 0, "moved": 0, "removed": 0}

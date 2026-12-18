@@ -44,7 +44,7 @@ logger = get_logger("web_devbackup")
 DEFAULT_EXCLUDE_DIRS = {".git", "node_modules", "vendor", "__pycache__", ".cache", ".tmp"}
 DEFAULT_LARAGON_PATH = r"C:\laragon"
 
-# Sites under these names are treated as personal (archived to _Personal/).
+# Fallback for Laragon sites without a project or a previous backup.
 PERSONAL_SITES = {"floriandheer", "hyphen-v", "alles3d"}
 
 
@@ -62,15 +62,9 @@ class DevBackupConfig:
         self.config = self._load_config()
 
     def _default_config(self) -> Dict:
-        archive_root = ""
-        try:
-            archive_root = get_rack_settings().get_archive_path("Web")
-        except Exception as e:
-            logger.warning(f"Could not resolve default archive path: {e}")
-
         return {
             "laragon_path": DEFAULT_LARAGON_PATH,
-            "backup_root": archive_root,
+            "backup_root": "",  # follow RackSettings unless explicitly overridden
             "backup_max_per_site": 5,
             "backup_max_env": 3,
             "backup_exclude_dirs": sorted(DEFAULT_EXCLUDE_DIRS),
@@ -125,24 +119,29 @@ class DevBackupConfig:
 
     def get_backup_root(self) -> str:
         root = self.config.get("backup_root", "")
-        if not root:
-            try:
-                root = get_rack_settings().get_archive_path("Web")
-            except Exception:
-                root = ""
+        settings = get_rack_settings()
+        if not root or Path(root) == Path(settings.get_archive_path("Web")):
+            return settings.get_web_backup_root()
         return root
 
     def set_backup_root(self, path: str):
-        self.config["backup_root"] = path
+        self.config["backup_root"] = (
+            "" if Path(path) == Path(get_rack_settings().get_web_backup_root()) else path)
         self._save()
 
-    @staticmethod
-    def is_personal_site(site: str) -> bool:
+    def is_personal_site(self, site: str) -> bool:
+        for parent in (get_rack_settings().get_active_path("Web"), self.get_backup_root()):
+            if (Path(parent) / site).is_dir():
+                return False
+            if (Path(parent) / "_Personal" / site).is_dir():
+                return True
         return site.lower() in PERSONAL_SITES
 
-    def get_site_backup_dir(self, site: str) -> str:
+    def get_site_backup_dir(self, site: str, personal: Optional[bool] = None) -> str:
         root = self.get_backup_root()
-        if self.is_personal_site(site):
+        if personal is None:
+            personal = self.is_personal_site(site)
+        if personal:
             return os.path.join(root, "_Personal", site)
         return os.path.join(root, site)
 

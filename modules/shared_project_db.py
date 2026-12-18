@@ -1,10 +1,11 @@
 """
 Shared Project Database Module
 
-Centralized project and client tracking using JSON storage.
+Centralized project and client tracking using JSON or opt-in SQLite storage.
 Handles project registration, client management, archiving, and path normalization.
 """
 
+import copy
 import json
 import uuid
 import os
@@ -15,8 +16,9 @@ from typing import List, Dict, Optional
 import shutil
 
 from shared_logging import get_logger
+import project_identity
 from rack_settings import get_rack_settings
-from shared_appdata import get_appdata_path
+from shared_appdata import get_appdata_path, project_store_dir
 
 logger = get_logger(__name__)
 
@@ -41,18 +43,27 @@ class ProjectDatabase:
         Initialize the project database.
 
         Args:
-            db_path: Path to database file. If None, uses default location
-                    ~/AppData/Local/PipelineManager/project_database.json
+            db_path: Explicit .sqlite or .sqlite3 paths open a migrated store.
+                    If None, follow the current profile's activation.
         """
+        self._profile_default = db_path is None
         if db_path is None:
             # Default location (handles WSL path translation)
             app_data = get_appdata_path()
             app_data.mkdir(parents=True, exist_ok=True)
-            self.db_path = app_data / "project_database.json"
+            active = project_store_dir(app_data)
+            try:
+                active.lstat()
+            except FileNotFoundError:
+                self.db_path = app_data / "project_database.json"
+            else:
+                # Never silently fall back to stale JSON if SQLite is damaged.
+                self.db_path = active / "project_database.sqlite"
         else:
             self.db_path = Path(db_path)
 
-        self.data = self._load_or_create()
+        self._sqlite = self.db_path.suffix.lower() in (".sqlite", ".sqlite3")
+        self.reload()
         logger.info(f"Project database loaded: {self.db_path}")
 
     def _create_empty_db(self) -> Dict:
@@ -124,12 +135,61 @@ class ProjectDatabase:
             except Exception as e:
                 logger.error(f"Failed to persist sandbox migration: {e}")
 
+    @property
+    def uses_identities(self):
+        if not self._sqlite:
+            return False
+        try:
+            project_identity.activation(self.db_path).lstat()
+        except FileNotFoundError:
+            return False
+        return True
+
     def reload(self):
         """Reload database from disk (picks up changes made by other instances)."""
+        if self._sqlite:
+            import project_sqlite
+            self.data = project_sqlite.snapshot(self.db_path)
+            self._baseline = copy.deepcopy(self.data)
+            return
         self.data = self._load_or_create()
 
     def _save(self):
         """Save database to file."""
+        if self._sqlite:
+            import project_sqlite
+            new_ids = set()
+            if self.uses_identities:
+                new_ids = {p["id"] for p in self.data["projects"]}.difference(
+                    p["id"] for p in self._baseline["projects"])
+            try:
+                saved = project_sqlite.commit(self.db_path, self._baseline, self.data)
+            except Exception:
+                self.data = copy.deepcopy(self._baseline)
+                raise
+            # The tracker and invoice tools may still hold a selected row.
+            # Keep those references live when refreshing from the committed batch.
+            self._baseline = copy.deepcopy(saved)
+            for table in ("clients", "projects"):
+                refs = {row["id"]: row for row in self.data[table]}
+                for index, row in enumerate(saved[table]):
+                    ref = refs.get(row["id"])
+                    if ref is not None:
+                        ref.clear()
+                        ref.update(row)
+                        saved[table][index] = ref
+            self.data = saved
+            # Only mark our own newly committed folders. A missing marker on
+            # an existing path could mean it has been replaced by a copy.
+            for pid in new_ids:
+                folder = project_identity.folder_path(self.get_project_by_id(pid)["path"])
+                try:
+                    project_identity.ensure(folder, pid)
+                except (OSError, ValueError) as exc:
+                    logger.warning(f"Saved project without identity at {folder}: {exc}")
+            return
+        if self._profile_default and project_store_dir(self.db_path.parent).exists():
+            raise RuntimeError("Project storage changed. Restart FastRack before saving.")
         try:
             with open(self.db_path, 'w', encoding='utf-8') as f:
                 json.dump(self.data, f, indent=2, ensure_ascii=False)
@@ -339,6 +399,9 @@ class ProjectDatabase:
             if project["path"] == path:
                 return project["id"]
 
+        if self.uses_identities and project_identity.read(project_identity.folder_path(path)):
+            raise ValueError("This folder already has an identity. Sync projects first.")
+
         # Add or update client (don't save yet if we're batching)
         client_name = project_data.get("client_name", "")
         is_personal = client_name.lower() == "personal"
@@ -376,6 +439,27 @@ class ProjectDatabase:
     def save(self):
         """Public method to manually save the database (for bulk operations)."""
         self._save()
+
+    def sync_location(self, project_id, path, base_directory, status, is_sandbox):
+        """Stage a folder move as part of a sync or sandbox promotion."""
+        project = self.get_project_by_id(project_id)
+        if project is None:
+            raise KeyError(project_id)
+        now = datetime.now().isoformat()
+        project["path"] = self.normalize_path(path)
+        project["base_directory"] = self.normalize_path(base_directory)
+        if status != project.get("status"):
+            project["status"] = status
+            project["archived_date"] = now if status == "archived" else None
+        project.setdefault("metadata", {})["is_sandbox"] = is_sandbox
+        project["updated_at"] = now
+
+    def remove_synced_projects(self, ids):
+        """Stage removals identified by the existing folder scanner."""
+        projects = self.data["projects"]
+        before = len(projects)
+        projects[:] = [p for p in projects if p.get("id") not in ids]
+        return before - len(projects)
 
     def get_all_projects(self, status: str = "active") -> List[Dict]:
         """
@@ -483,7 +567,7 @@ class ProjectDatabase:
     def rename_project(self, project_id: str, new_project_name: str,
                         new_path: Optional[str] = None,
                         new_base_directory: Optional[str] = None,
-                        auto_save: bool = True) -> None:
+                        auto_save: bool = True, *, date_created: Optional[str] = None) -> None:
         """
         Update a project's display name and, if the folder was moved on disk,
         its path/base_directory. Pure record update — never touches the
@@ -496,12 +580,15 @@ class ProjectDatabase:
             new_path: New on-disk path, if the folder was renamed/moved
             new_base_directory: New base directory, if it changed
             auto_save: Whether to save after changes
+            date_created: Optional order date when merging an order and project.
         """
         project = self.get_project_by_id(project_id)
         if not project:
             logger.warning(f"Project not found: {project_id}")
             return
         project["project_name"] = new_project_name
+        if date_created is not None:
+            project["date_created"] = date_created
         if new_path is not None:
             project["path"] = self.normalize_path(new_path)
         if new_base_directory is not None:
@@ -562,6 +649,7 @@ class ProjectDatabase:
         project["archived_date"] = datetime.now().isoformat()
         project["archived_from"] = original_path
         project["path"] = self.normalize_path(archive_path)
+        project["base_directory"] = self.normalize_path(str(Path(archive_path).parent))
         project["updated_at"] = datetime.now().isoformat()
 
         # Record in archive history
@@ -596,6 +684,7 @@ class ProjectDatabase:
         project["status"] = "active"
         project["archived_date"] = None
         project["path"] = self.normalize_path(restored_path)
+        project["base_directory"] = self.normalize_path(str(Path(restored_path).parent))
         project["updated_at"] = datetime.now().isoformat()
 
         # Record in archive history

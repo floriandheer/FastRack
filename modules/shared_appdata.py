@@ -15,6 +15,11 @@ import sys
 from pathlib import Path
 
 
+def project_store_dir(profile: Path) -> Path:
+    """Published by migrate_projects.activate as a single directory rename."""
+    return profile / "projects-sqlite"
+
+
 def get_appdata_path() -> Path:
     """Root PipelineManager folder for this platform/user.
 

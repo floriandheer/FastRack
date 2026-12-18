@@ -562,12 +562,23 @@ class KeyboardNavigatorMixin:
         # 2. Ensure the right status toggle is on so the new project is visible
         project_status = project_data.get("status", "active") if project_data else "active"
         target_toggle = project_status if project_status in tracker.filter_toggles else "active"
+        if project_data and project_data.get("metadata", {}).get("is_sandbox"):
+            target_toggle = "sandbox"
         if not tracker.filter_toggles[target_toggle].get():
             tracker.filter_toggles[target_toggle].set(True)
             tracker._update_filter_button_styles()
 
         # 3. Switch scope to match the new project (personal vs work)
         if project_data:
+            query = tracker.search_query.get().strip().lower()
+            if query and not any(query in project_data.get(k, "").lower()
+                                 for k in ("project_name", "client_name")):
+                tracker.search_query.set("")
+            if (project_data.get("project_type") == "Physical" and
+                    tracker.filter_physical_subtype.get() not in
+                    ("all", project_data.get("metadata", {}).get("physical_subtype"))):
+                tracker.filter_physical_subtype.set("all")
+                tracker._update_physical_subtype_styles()
             is_personal = (
                 project_data.get('client_name', '').lower() == 'personal' or
                 project_data.get('metadata', {}).get('is_personal', False)

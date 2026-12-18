@@ -790,6 +790,10 @@ class RackSettings:
 
         return join_native_path(active_base, subpath)
 
+    def get_web_backup_root(self) -> str:
+        """Website snapshots follow the configured active Web directory."""
+        return join_native_path(self.get_active_path("Web"), "_Backups")
+
     def get_archive_path(self, category: str) -> str:
         """
         Get the full archive path for a category.

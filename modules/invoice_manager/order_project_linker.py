@@ -317,6 +317,8 @@ def merge_project_with_order(db, project_row: Dict, order_row: Dict, order: Dict
     copied: List = []
     try:
         for item in order_folder.iterdir():
+            if item.name.casefold() == ".fastrack.json":
+                continue  # The order keeps its own identity in the holding folder.
             if item.is_dir():
                 keyword = next((k for k in _SUBFOLDER_KEYWORDS if k in item.name.lower()), None)
                 if keyword:
@@ -372,19 +374,13 @@ def merge_project_with_order(db, project_row: Dict, order_row: Dict, order: Dict
     db.rename_project(
         project_row["id"], project_row.get("project_name", safe_name),
         new_path=str(target_path), new_base_directory=str(order_folder.parent),
-        auto_save=False,
+        auto_save=False, date_created=order_date,
     )
     db.update_project_metadata(project_row["id"], {
         "physical_subtype": "Order",
         "woo_order_number": order_number,
         "woo_order_id": order.get("id"),
     }, auto_save=False)
-    # date_created isn't touched by the calls above — set it directly to
-    # the order's date, per the "keep the order's date" requirement.
-    fresh_row = db.get_project_by_id(project_row["id"])
-    if fresh_row:
-        fresh_row["date_created"] = order_date
-
     db.archive_project(order_row["id"], str(holding_path))  # persists everything
     db.save()
 

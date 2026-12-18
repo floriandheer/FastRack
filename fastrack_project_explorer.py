@@ -30,6 +30,8 @@ sys.path.insert(0, str(MODULES_DIR))
 
 from shared_logging import get_logger, setup_logging
 from shared_project_db import ProjectDatabase
+import project_identity
+import web_archive
 from shared_wordpress import is_wordpress_project
 from rack_settings import get_rack_settings
 from shared_appdata import get_appdata_path
@@ -276,6 +278,7 @@ class ArchiveManager:
                 )
                 return False
 
+            project_identity.check_source(db, source_path, project["id"])
             # Determine archive category
             project_type = project.get("project_type", "")
 
@@ -288,9 +291,17 @@ class ArchiveManager:
             archive_dir.mkdir(parents=True, exist_ok=True)
 
             archive_path = archive_dir / source_path.name
+            if project_type == "Web" and archive_path.is_dir() and web_archive.backup_files(archive_path):
+                # Profiles that still have snapshots in Archive must never overwrite them.
+                fallback = archive_dir.parent / web_archive.PROJECTS / "_Personal" if is_personal else archive_dir / web_archive.PROJECTS
+                fallback.mkdir(parents=True, exist_ok=True)
+                archive_path = fallback / source_path.name
 
             # Check if archive path already exists
             if archive_path.exists():
+                if project_type == "Web" or db.uses_identities:
+                    messagebox.showerror("Archive conflict", f"Rename one folder before archiving to {archive_path}")
+                    return False
                 response = messagebox.askyesno(
                     "Archive Conflict",
                     f"Archive location already exists:\n{archive_path}\n\n"
@@ -358,6 +369,7 @@ class ArchiveManager:
                 )
                 return False
 
+            project_identity.check_source(db, source_path, project["id"])
             # Compute the active path based on project type
             project_type = project.get("project_type", "")
             metadata = project.get("metadata", {})
@@ -551,6 +563,7 @@ class RenameManager:
                 )
                 return False
 
+            project_identity.check_source(db, source_path, project["id"])
             logger.info(f"Renaming: {source_path} -> {target_path}")
             source_path.rename(target_path)
 
@@ -684,12 +697,14 @@ class ProjectImporter:
             # Web
             "Web": _p(archive_base, r"Web"),
             "Web_Personal": _p(archive_base, r"Web\_Personal"),
+            "Web_Projects": _p(archive_base, rf"Web\{web_archive.PROJECTS}"),
+            "Web_Projects_Personal": _p(archive_base, rf"Web\{web_archive.PROJECTS}\_Personal"),
         }
 
         return active, archive
 
     @classmethod
-    def collect_folders(cls, status_callback=None):
+    def collect_folders(cls, status_callback=None, identities=False):
         """Scan the active and archive project folders without touching the
         database (safe to run on a worker thread).
 
@@ -718,12 +733,25 @@ class ProjectImporter:
                 found = []
                 try:
                     for item in base_dir.iterdir():
+                        if category == "Web" and item.name.casefold() == "_backups":
+                            continue
                         if not item.is_dir():
                             continue
-                        if item.name.startswith('_') or item.name.startswith('.'):
-                            continue
-                        parsed = cls._parse_folder_name(item.name, category)
-                        if not parsed:
+                        marker = None
+                        if identities:
+                            try:
+                                marker = project_identity.read(item)
+                            except (OSError, ValueError) as exc:
+                                logger.warning(f"Cannot read identity in {item}: {exc}")
+                                marker = "invalid"
+                        if status == "archived" and category in ("Web", "Web_Personal"):
+                            backups = web_archive.backup_files(item)
+                            if backups or (backups == [] and marker is None):
+                                continue
+                        parsed = None
+                        if marker is None and not item.name.startswith(('_', '.')):
+                            parsed = cls._parse_folder_name(item.name, category.replace("Web_Projects", "Web"))
+                        if not parsed and marker is None:
                             continue
                         stored_path = str(item)
                         stored_base = str(base_dir)
@@ -736,6 +764,7 @@ class ProjectImporter:
                             "base_dir": stored_base,
                             "scanned_path": str(item),  # original, for the duplicate check
                             "parsed": parsed,
+                            "marker": marker,
                             "status": status,
                             "is_sandbox_origin": is_sandbox_dir,
                         })
@@ -781,7 +810,7 @@ class ProjectImporter:
             Dictionary with import statistics
         """
         stats = {"scanned": 0, "imported": 0, "skipped": 0, "errors": 0}
-        folders, _roots = cls.collect_folders(status_callback)
+        folders, _roots = cls.collect_folders(status_callback, db.uses_identities)
 
         if status_callback:
             status_callback(f"Importing {len(folders)} projects...")
@@ -791,7 +820,7 @@ class ProjectImporter:
             try:
                 stored_path = folder_info["path"]
                 scanned_path = folder_info.get("scanned_path", stored_path)
-                if db.get_project_by_path(stored_path) or db.get_project_by_path(scanned_path):
+                if folder_info.get("marker") or db.get_project_by_path(stored_path) or db.get_project_by_path(scanned_path):
                     stats["skipped"] += 1
                     continue
                 cls._register_folder(db, folder_info)
@@ -824,7 +853,10 @@ class ProjectImporter:
           remove - projects whose folder is gone from a root that was scanned
                    completely, and that no longer exist on disk
         """
-        folders, roots = collected if collected is not None else cls.collect_folders()
+        folders, roots = collected if collected is not None else cls.collect_folders(
+            identities=db.uses_identities)
+        if db.uses_identities:
+            return cls._identity_plan(db, snapshot, folders)
         key = lambda p: cls._path_key(db, p)
 
         known = {key(row.get("path")) for row in snapshot}
@@ -875,12 +907,62 @@ class ProjectImporter:
         }
 
     @classmethod
+    def _identity_plan(cls, db, snapshot, folders):
+        # A missing folder could be in transit or on a disconnected drive.
+        # Never delete or pair by name when identity tracking is active.
+        paths = {cls._path_key(db, p["path"]): p["id"] for p in snapshot}
+        rows = {p["id"]: p for p in snapshot}
+        plan = {"add": [], "move": [], "remove": []}
+        claims = {}
+        review = set()
+        for folder in folders:
+            pid = folder["marker"]
+            owner = paths.get(cls._path_key(db, folder["path"]))
+            if pid is None:
+                if not owner:
+                    plan["add"].append(folder)
+                else:
+                    review.add(folder["path"])
+            elif pid not in rows:
+                review.add(folder["path"])
+            else:
+                claims.setdefault(pid, []).append(folder)
+        for pid, row in rows.items():
+            matches = claims.get(pid, [])
+            if len(matches) != 1:
+                review.update(f["path"] for f in matches)
+                if not matches:
+                    review.add(row["path"])
+                continue
+            folder = matches[0]
+            owner = paths.get(cls._path_key(db, folder["path"]))
+            if owner == pid:
+                continue
+            if owner or not cls._old_location_gone(row["path"]):
+                review.add(folder["path"])
+                continue
+            plan["move"].append((pid, dict(folder, previous_path=row["path"])))
+        if review:
+            plan["review"] = sorted(review)
+        return plan
+
+    @staticmethod
+    def _old_location_gone(path):
+        old = _get_platform_path(path)
+        try:
+            old.lstat()
+        except FileNotFoundError:
+            return old.parent.is_dir()
+        except OSError:
+            pass
+        return False
+
+    @classmethod
     def apply_sync(cls, db: ProjectDatabase, plan: Dict) -> Dict:
         """Apply a plan from plan_sync. Re-checks every change against the
         database as it is now, so a plan made from an older snapshot is safe."""
         stats = {"added": 0, "moved": 0, "removed": 0}
-        projects = db.data["projects"]
-        now = datetime.now().isoformat()
+        review = set(plan.get("review", []))
 
         for folder_info in plan.get("add", []):
             if db.get_project_by_path(folder_info["path"]) or \
@@ -896,25 +978,30 @@ class ProjectImporter:
             row = db.get_project_by_id(project_id)
             if row is None or db.get_project_by_path(folder_info["path"]):
                 continue
-            old_status = row.get("status")
-            row["path"] = db.normalize_path(folder_info["path"])
-            row["base_directory"] = db.normalize_path(folder_info["base_dir"])
-            new_status = folder_info.get("status", old_status)
-            if new_status != old_status:
-                row["status"] = new_status
-                row["archived_date"] = now if new_status == "archived" else None
-            row.setdefault("metadata", {})["is_sandbox"] = folder_info.get("is_sandbox_origin", False)
-            row["updated_at"] = now
+            if db.uses_identities:
+                try:
+                    if (row["path"] != folder_info.get("previous_path")
+                            or not cls._old_location_gone(row["path"])
+                            or project_identity.read(_get_platform_path(folder_info["path"])) != project_id):
+                        review.add(folder_info["path"])
+                        continue
+                except (ValueError, OSError):
+                    review.add(folder_info["path"])
+                    continue
+            db.sync_location(project_id, folder_info["path"], folder_info["base_dir"],
+                             folder_info.get("status", row.get("status")),
+                             folder_info.get("is_sandbox_origin", False))
             stats["moved"] += 1
 
         remove = set(plan.get("remove", []))
-        if remove:
-            before = len(projects)
-            projects[:] = [p for p in projects if p.get("id") not in remove]
-            stats["removed"] = before - len(projects)
+        if remove and not db.uses_identities:
+            stats["removed"] = db.remove_synced_projects(remove)
 
         if any(stats.values()):
             db.save()
+        if review:
+            stats["review"] = len(review)
+            logger.warning(f"Review missing or conflicting project identities: {sorted(review)}")
         return stats
 
     @classmethod
@@ -2737,12 +2824,6 @@ class ProjectTrackerApp:
         """Handle successful project creation from embedded form."""
         logger.info(f"Project created: {project_data.get('project_name')}")
 
-        # Close creation panel without notifying cancel
-        self._close_creation_panel(notify_cancel=False)
-
-        # Show success message
-        self._update_status(f"Created project: {project_data.get('project_name')}")
-
         # Register project in database (centralized for all categories)
         if self.db and project_data:
             try:
@@ -2750,6 +2831,14 @@ class ProjectTrackerApp:
                 logger.info(f"Registered project in database: {project_id}")
             except Exception as e:
                 logger.error(f"Failed to register project in database: {e}")
+                messagebox.showerror("Project registration failed",
+                                     f"The folder was created, but the project could not be saved.\n"
+                                     f"{project_data.get('path')}\n\n{e}")
+                self.db.reload()
+                return
+
+        self._close_creation_panel(notify_cancel=False)
+        self._update_status(f"Created project: {project_data.get('project_name')}")
 
         # Notify parent that creation is done — parent handles
         # filter switching, refresh, and project selection
@@ -2775,19 +2864,15 @@ class ProjectTrackerApp:
     def _select_project_by_path(self, path: str):
         """Select a project by its path in whichever view is active.
 
-        Matches by folder name (basename) since paths may differ in format
-        between WSL (/mnt/d/...) and Windows (D:\\...) representations.
+        Match normalized full paths so active and archived names can coincide.
         """
         if not path:
             return
-        # Match by folder name to avoid WSL vs Windows path format issues
-        target_basename = os.path.basename(path.replace('\\', '/').rstrip('/'))
-        logger.debug(f"_select_project_by_path: looking for basename '{target_basename}'")
+        target = os.path.normcase(self.db.normalize_path(path))
 
         if self.view_mode.get() == "grid":
             for idx, project in enumerate(self.grid_projects):
-                project_path = project.get('path', '').replace('\\', '/')
-                if os.path.basename(project_path.rstrip('/')) == target_basename:
+                if os.path.normcase(project.get('path', '')) == target:
                     logger.debug(f"_select_project_by_path: found at grid index {idx}")
                     self.grid_selected_index = idx
                     self._select_grid_card(idx)
@@ -2795,8 +2880,7 @@ class ProjectTrackerApp:
             logger.debug(f"_select_project_by_path: not found in {len(self.grid_projects)} grid projects")
         else:
             for item_id, project in self.tree_item_to_project.items():
-                project_path = project.get('path', '').replace('\\', '/')
-                if os.path.basename(project_path.rstrip('/')) == target_basename:
+                if os.path.normcase(project.get('path', '')) == target:
                     self.project_tree.selection_set(item_id)
                     self.project_tree.see(item_id)
                     self.selected_project = project
@@ -4972,10 +5056,14 @@ class ProjectTrackerApp:
                 )
                 return
 
+            project_identity.check_source(self.db, source_path, project["id"])
             active_dir.mkdir(parents=True, exist_ok=True)
             active_path = active_dir / source_path.name
 
             if active_path.exists():
+                if self.db.uses_identities:
+                    messagebox.showerror("Promotion conflict", f"Rename one folder before promoting to {active_path}")
+                    return
                 overwrite = messagebox.askyesno(
                     "Path Conflict",
                     f"Active location already exists:\n{active_path}\n\n"
@@ -4991,10 +5079,8 @@ class ProjectTrackerApp:
 
             # Update database: clear sandbox flag, update path. Status is
             # already "active" — sandbox is a flag, not a separate status.
-            metadata["is_sandbox"] = False
-            project["metadata"] = metadata
-            project["path"] = str(active_path)
-            project["updated_at"] = datetime.now().isoformat()
+            self.db.sync_location(project["id"], str(active_path), str(active_dir),
+                                  "active", False)
             self.db.save()
 
             messagebox.showinfo(
@@ -5068,7 +5154,7 @@ class ProjectTrackerApp:
         self._sync_running = True
         snapshot = [
             {"id": p.get("id"), "path": p.get("path", ""), "base_directory": p.get("base_directory", "")}
-            for p in self.db.data.get("projects", [])
+            for p in self.db.get_all_projects(status="all")
         ]
         result = {}
 
@@ -5113,8 +5199,10 @@ class ProjectTrackerApp:
                 if stats is not None and (report or changed):
                     parts = [f"{label} {stats[k]}" for k, label in
                              (("added", "added"), ("moved", "moved"), ("removed", "removed")) if stats[k]]
+                    if stats.get("review"):
+                        parts.append(f"{stats['review']} paths need identity review (see log)")
                     self._update_status("Projects: " + (", ".join(parts) if parts else "up to date"),
-                                        "success")
+                                        "error" if stats.get("review") else "success")
             if on_done:
                 on_done(stats)
 
