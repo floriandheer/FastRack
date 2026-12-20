@@ -123,7 +123,7 @@ def test_a_dj_project_waits_for_its_recording_then_for_hyphen_v(audio, tmp_path,
     project = sr.project_dict(folder)
     touch(folder / "01_Prep" / "Samples" / "Imported", "track.wav")    # samples aren't the recording
     state = pw.assess(project, str(folder))
-    assert [s.key for s in state.steps] == ["record", "publish", "archive"]
+    assert [s.key for s in state.steps] == ["record", "web_audio", "publish"]
     assert state.next_step.key == "record"
 
     sr.import_recording(recordings(audio)["DJSet__2025-12-23_21h59m25s.mp3"], folder)
@@ -131,7 +131,16 @@ def test_a_dj_project_waits_for_its_recording_then_for_hyphen_v(audio, tmp_path,
 
     ch.publish(ch.item_for("hyphenv", project, folder=folder))
     state = pw.assess(project, str(folder))
-    assert state.next_step.key == "archive" and state.steps[1].note == "1 file on the site"
+    assert state.complete and state.next_step is None
+    assert state.steps[-1].note == "Linked to local site"
+
+
+def test_dj_master_completes_required_work_and_web_audio_blocks_linking(tmp_path):
+    touch(tmp_path / "02_Recordings", "master.wav")
+    touch(tmp_path / "_publish", "cover.jpg")
+    state = pw.assess(sr.project_dict(tmp_path), str(tmp_path))
+    assert state.complete and state.next_step.key == "web_audio"
+    assert state.steps[-1].state == pw.BLOCKED
 
 
 def test_older_dj_projects_with_the_set_in_their_folder_count(tmp_path):
@@ -171,7 +180,7 @@ def test_the_window_imports_into_a_new_project_and_publishes(tk_window, audio, t
     assert (folder / "_publish" / "DJSet__2025-12-23_21h59m25s.mp3").is_file()
     link = site / "wp-content" / "uploads" / "fastrack" / "hyphenv" / "2025-12-23_DJ_DJSet"
     assert os.path.isjunction(link) or os.path.islink(link)
-    assert "On HYPHEN-V" in app.status_var.get()
+    assert "Linked to local HYPHEN-V" in app.status_var.get()
     assert "DJSet__2025-12-23_21h59m25s.mp3" not in [r.name for r in app.recordings.values()]
 
 

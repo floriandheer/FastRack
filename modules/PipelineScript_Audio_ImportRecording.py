@@ -291,7 +291,7 @@ class ImportRecordingApp:
             try:
                 item = ch.item_for("hyphenv", sr.project_dict(folder), folder=folder)
                 ch.publish(item)
-                message += " On HYPHEN-V (open wp-admin to see it in the Media Library)."
+                message += " Linked to local HYPHEN-V (open wp-admin to see it in the Media Library)."
                 logger.info(f"Published {folder} to HYPHEN-V")
             except (ch.PublishError, OSError) as e:
                 message += f" Not published: {e}"

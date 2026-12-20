@@ -60,6 +60,17 @@ from typing import Dict, List, Optional, Any, Tuple, Iterable
 # DATA
 # ============================================================================
 
+def _confirm(key, name):
+    return {"key": key, "name": name, "icon": "✓", "action": "confirm",
+            "done_when": "manual", "allow_tick": True}
+
+
+def _output(key, name, prerequisite, *folders, extensions="output", optional=False):
+    return {"key": key, "name": name, "icon": "📁", "action": "open_folder",
+            "folder": folders[0], "done_when": "output_files", "folders": folders,
+            "extensions": extensions, "requires": (prerequisite,), "optional": optional}
+
+
 CATEGORIES: Dict[str, Dict[str, Any]] = {
     "Visual": {
         "color": "#f97316",
@@ -84,6 +95,10 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "tree_template": "visual_gd_structure.txt",
                 "folder_prefix": "GD",
                 "project_type": "Visual-Graphic Design",
+                "workflow": [
+                    _confirm("prepare", "Prepare design"),
+                    _output("delivery", "Add delivery files", "prepare", "Outgoing"),
+                ],
                 "legacy_project_types": ["GD"],
                 "autocomplete_category": "Visual",
                 "work_path_category": "Visual",
@@ -107,6 +122,10 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "tree_template": "visual_fx_structure.txt",
                 "folder_prefix": "FX",
                 "project_type": "Visual-Visual Effects",
+                "workflow": [
+                    _confirm("prepare", "Prepare shot work"),
+                    _output("delivery", "Add delivery files", "prepare", "Outgoing"),
+                ],
                 "legacy_project_types": ["FX", "VFX", "Visual-Computer Graphics"],
                 "autocomplete_category": "Visual",
                 "work_path_category": "Visual",
@@ -130,6 +149,11 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "tree_template": "visual_vj_structure.txt",
                 "folder_prefix": "VJ",
                 "project_type": "Visual-Live Video",
+                "workflow": [
+                    _confirm("prepare", "Prepare compositions"),
+                    _output("delivery", "Add exports or final renders", "prepare",
+                            "_Exports", "_Renders/Final"),
+                ],
                 "legacy_project_types": ["VJ", "Visual-VJ"],
                 "autocomplete_category": "Visual",
                 "work_path_category": "Visual",
@@ -153,6 +177,10 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "tree_template": "visual_pg_structure.txt",
                 "folder_prefix": "PG",
                 "project_type": "Visual-Photogrammetry",
+                "workflow": [
+                    _confirm("prepare", "Prepare processed assets"),
+                    _output("delivery", "Add delivery files", "prepare", "Outgoing"),
+                ],
                 "legacy_project_types": ["PG"],
                 "autocomplete_category": "Visual",
                 "work_path_category": "Visual",
@@ -194,6 +222,11 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "tree_template": "realtime_godot_structure.txt",
                 "folder_prefix": "Godot",
                 "project_type": "Godot",
+                "workflow": [
+                    _confirm("prepare", "Prepare the project"),
+                    _output("delivery", "Add a build or delivery", "prepare",
+                            "Production/Exports/Builds", "_Delivery"),
+                ],
                 "legacy_project_types": [],
                 "autocomplete_category": "RealTime",
                 "work_path_category": "RealTime",
@@ -226,6 +259,11 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "tree_template": "realtime_touchdesigner_structure.txt",
                 "folder_prefix": "TD",
                 "project_type": "TD",
+                "workflow": [
+                    _confirm("prepare", "Prepare the network"),
+                    _output("delivery", "Add exports or delivery", "prepare",
+                            "Production/Exports", "_Delivery"),
+                ],
                 "legacy_project_types": [],
                 "autocomplete_category": "RealTime",
                 "work_path_category": "RealTime",
@@ -255,6 +293,10 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "tree_template": "realtime_resolume_structure.txt",
                 "folder_prefix": "RS",
                 "project_type": "Resolume",
+                "workflow": [
+                    _confirm("prepare", "Prepare the project"),
+                    dict(_confirm("verify", "Verify the setup"), requires=("prepare",)),
+                ],
                 "legacy_project_types": [],
                 "autocomplete_category": "RealTime",
                 "work_path_category": "RealTime",
@@ -368,10 +410,12 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "workflow": [
                     {"key": "record", "name": "Import the recording", "icon": "🎙️",
                      "action": "import_recording_here", "done_when": "dj_recording"},
-                    {"key": "publish", "name": "Publish to HYPHEN-V", "icon": "🎧",
-                     "action": "publish_hyphenv", "done_when": "hyphenv_published"},
-                    {"key": "archive", "name": "Archive", "icon": "📦",
-                     "action": "archive", "done_when": "archived"},
+                    {"key": "web_audio", "name": "Prepare web audio", "icon": "🎧",
+                     "action": "open_folder", "folder": "_publish", "done_when": "dj_web_audio",
+                     "requires": ("record",), "optional": True},
+                    {"key": "publish", "name": "Link to HYPHEN-V", "icon": "🔗",
+                     "action": "publish_hyphenv", "done_when": "hyphenv_published",
+                     "requires": ("web_audio",), "verify_requires": True, "optional": True},
                 ],
             },
             "PROD": {
@@ -381,6 +425,11 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "tree_template": "audio_production_structure.txt",
                 "folder_prefix": "PR",
                 "project_type": "Audio-Production",
+                "workflow": [
+                    _confirm("mix", "Finish the mix"),
+                    _output("delivery", "Add finished audio or delivery files", "mix",
+                            "Finished", "Outgoing", extensions="audio"),
+                ],
                 "legacy_project_types": ["Audio"],
                 "autocomplete_category": "Audio",
                 "work_path_category": "Audio",
@@ -446,28 +495,28 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                         "applies_when": "physical_product",
                     },
                 ],
-                # Products stay on sale, so they are never archived; orders
-                # and client projects end with Archive, then the Invoice
-                # (WooCommerce orders get theirs with the order).
+                # Products have a separate photo publication path. Orders may
+                # arrive with print files, and invoices can be filed at any time.
                 "workflow": [
                     {"key": "model", "name": "Model", "icon": "📐",
                      "action": "open_folder", "folder": "Production",
-                     "done_when": "physical_modelled"},
+                     "done_when": "physical_modelled", "optional_when": "physical_order",
+                     "defer_when_optional": True,
+                     "superseded_by": "outgoing"},
                     {"key": "outgoing", "name": "Print files to Outgoing", "icon": "🖨️",
                      "action": "open_folder", "folder": "Outgoing",
-                     "done_when": "physical_outgoing"},
+                     "done_when": "physical_outgoing", "requires": ("model",),
+                     "requires_when": "!physical_order"},
                     {"key": "photos", "name": "Pick product photos", "icon": "📸",
                      "action": "open_folder", "folder": "Production/Documentation/Product_Photo",
                      "done_when": "product_photos_picked", "applies_when": "physical_product"},
-                    {"key": "webshop", "name": "Publish to webshop", "icon": "🔗",
+                    {"key": "webshop", "name": "Link to webshop", "icon": "🔗",
                      "action": "publish_photos_to_webshop", "done_when": "webshop_published",
-                     "applies_when": "physical_product"},
-                    {"key": "archive", "name": "Archive", "icon": "📦",
-                     "action": "archive", "done_when": "archived",
-                     "applies_when": "!physical_product"},
+                     "applies_when": "physical_product", "requires": ("photos",),
+                     "verify_requires": True},
                     {"key": "invoice", "name": "Invoice", "icon": "💳",
                      "action": "invoice", "done_when": "invoice_filed",
-                     "applies_when": "client_work", "anytime": True},
+                     "applies_when": "client_work", "allow_tick": True, "available_archived": True},
                 ],
             },
         },
@@ -543,14 +592,15 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                     {"key": "import", "name": "Import from card", "icon": "📥",
                      "action": "import_from_card", "done_when": "photo_imported"},
                     {"key": "develop", "name": "Develop in Darktable", "icon": "🎞️",
-                     "action": "open_root_darktable", "done_when": "photo_in_darktable"},
+                     "action": "open_root_darktable", "done_when": "photo_in_darktable",
+                     "requires": ("import",), "optional": True, "allow_tick": True,
+                     "superseded_by": "export"},
                     {"key": "export", "name": "Export to _export", "icon": "🎞️",
-                     "action": "open_root_darktable", "done_when": "photo_exported"},
-                    {"key": "archive", "name": "Archive", "icon": "📦",
-                     "action": "archive", "done_when": "archived"},
+                     "action": "open_root_darktable", "done_when": "photo_exported",
+                     "requires": ("import",)},
                     {"key": "invoice", "name": "Invoice", "icon": "💳",
                      "action": "invoice", "done_when": "invoice_filed",
-                     "applies_when": "client_work", "anytime": True},
+                     "applies_when": "client_work", "allow_tick": True, "available_archived": True},
                 ],
             },
         },
@@ -622,6 +672,12 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "tree_template": "web_structure.txt",
                 "folder_prefix": None,
                 "project_type": "Web",
+                "workflow": [
+                    _confirm("prepare", "Prepare the site"),
+                    dict(_confirm("verify", "Verify the site locally"), requires=("prepare",)),
+                    _output("export", "Add a static export", "verify", "Publish",
+                            extensions="html", optional=True),
+                ],
                 "legacy_project_types": [],
                 "autocomplete_category": "Web",
                 "work_path_category": "Web",

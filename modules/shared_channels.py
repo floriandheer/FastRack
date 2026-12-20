@@ -40,9 +40,9 @@ from typing import Dict, List, Optional
 
 from pipeline_categories import archive_category
 from project_workflow import IMAGE_EXTENSIONS, PREDICATES, ProjectProbe
+from shared_recordings import WEB_AUDIO
 
 VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov"}
-AUDIO_EXTENSIONS = {".mp3", ".m4a", ".ogg", ".wav", ".flac"}
 POST_EXTENSIONS = {".jpg", ".jpeg", ".png"}
 
 UPLOADS_SUBDIR = "fastrack"
@@ -71,7 +71,9 @@ CHANNELS: Dict[str, Dict] = {
         "description": "DJ sets on hyphen-v.com",
         "project_types": ["Audio-DJ"],
         "source": "_publish",
-        "extensions": AUDIO_EXTENSIONS | IMAGE_EXTENSIONS,
+        "extensions": WEB_AUDIO | IMAGE_EXTENSIONS,
+        "required_extensions": WEB_AUDIO,
+        "waiting_for": "Add web audio to _publish",
     },
     "social": {
         "name": "Social post", "icon": "📱", "site": None,
@@ -91,7 +93,7 @@ BROKEN = "broken"         # the site's link points somewhere else or nowhere
 STATE_LABELS = {
     NOT_READY: "Not ready",
     READY: "Ready",
-    LINKED: "On the site",
+    LINKED: "Linked locally",
     BROKEN: "Link broken",
 }
 
@@ -105,6 +107,8 @@ class Item:
     state: str = NOT_READY
     link: Optional[Path] = None     # where the site's link is / would be
     posted: List[str] = field(default_factory=list)  # social: files marked posted
+    channel: str = ""
+    waiting_for: str = ""
 
     @property
     def name(self) -> str:
@@ -114,7 +118,7 @@ class Item:
         n = len(self.files)
         files = f"{n} file" + ("" if n == 1 else "s")
         if self.state == NOT_READY:
-            return "no publish folder yet" if self.source is None else "publish folder is empty"
+            return self.waiting_for
         if self.state == BROKEN:
             return "the site's link points elsewhere - Publish again to fix it"
         if self.posted is not None:  # social
@@ -258,9 +262,9 @@ def source_path_for(channel_key: str, folder: Path) -> Path:
     return folder.joinpath(*[p for p in re.split(r"[\\/]", spec) if p])
 
 
-def _list_files(source: Path, extensions) -> List[str]:
+def _list_files(source: Path, extensions, *, onerror=None) -> List[str]:
     out = []
-    for dirpath, dirnames, filenames in os.walk(source):
+    for dirpath, dirnames, filenames in os.walk(source, onerror=onerror):
         dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
         for name in sorted(filenames):
             if name.startswith("."):
@@ -270,6 +274,10 @@ def _list_files(source: Path, extensions) -> List[str]:
                 if len(out) >= MAX_FILES:
                     return out
     return out
+
+
+def _required_files(spec: Dict, source: Path, *, onerror=None) -> List[str]:
+    return _list_files(source, spec.get("required_extensions", spec["extensions"]), onerror=onerror)
 
 
 def _same_folder(a: Path, b: Path) -> bool:
@@ -301,9 +309,11 @@ def item_for(channel_key: str, project: Dict, folder: Optional[Path] = None,
     spec = CHANNELS[channel_key]
     folder = folder if folder is not None else project_folder(project)
     source = source_folder(channel_key, folder)
-    item = Item(project=project, folder=folder, source=source)
+    item = Item(project=project, folder=folder, source=source, channel=channel_key,
+                waiting_for="no publish folder yet")
     if source is not None:
         item.files = _list_files(source, spec["extensions"])
+        item.waiting_for = spec.get("waiting_for", "no eligible files in the publish folder")
 
     if spec["site"] is None:  # social
         item.posted = read_posted(source)
@@ -319,7 +329,7 @@ def item_for(channel_key: str, project: Dict, folder: Optional[Path] = None,
         item.link = channel_dir(channel_key, root) / link_name(folder.name)
     if item.link is not None and os.path.lexists(item.link):
         item.state = LINKED if source is not None and _same_folder(item.link, source) else BROKEN
-    elif item.files:
+    elif item.files and (not spec.get("required_extensions") or _required_files(spec, source)):
         item.state = READY
     return item
 
@@ -382,6 +392,15 @@ def publish(item: Item) -> Path:
         raise PublishError("This project has no publish folder yet.")
     if item.link is None:
         raise PublishError("The website's WordPress folder wasn't found.")
+    spec = CHANNELS[item.channel]
+    if not feeds(item.channel, item.project):
+        raise PublishError("This project does not feed this channel.")
+
+    def report_error(error):
+        raise error
+
+    if not _required_files(spec, item.source, onerror=report_error):
+        raise PublishError(spec.get("waiting_for", "No eligible files in the publish folder."))
     if os.path.lexists(item.link):
         if _same_folder(item.link, item.source):
             return item.link

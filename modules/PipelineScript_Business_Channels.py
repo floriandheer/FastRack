@@ -327,7 +327,7 @@ class ChannelsApp:
         self.focus_folder = None
         waiting = sum(1 for i in items if i.state in (ch.READY, ch.BROKEN))
         done = sum(1 for i in items if i.state == ch.LINKED)
-        done_word = "on the site" if self.is_site else "all posted"
+        done_word = "linked locally" if self.is_site else "all posted"
         self.status_var.set(f"{waiting} waiting, {done} {done_word}")
         self._show_files()
 
@@ -363,7 +363,7 @@ class ChannelsApp:
         self.refresh()
         installed = self.root_dir is not None and ch.helper_state(self.root_dir) == "installed"
         hint = "" if installed else " Install the helper to see it in the Media Library."
-        self.status_var.set(f"{item.name} is on the site: {link}.{hint}")
+        self.status_var.set(f"{item.name} linked to the local site: {link}.{hint}")
 
     def unpublish(self):
         item = self._need_item()

@@ -81,6 +81,19 @@ def test_publishing_links_the_folder_into_the_site(site, tmp_path):
     assert ch.item_for("hyphenv", dj(folder), folder=folder).state == ch.LINKED
 
 
+def test_publishing_rechecks_for_web_audio_before_creating_a_link(site, tmp_path):
+    folder = tmp_path / "set"
+    source = folder / "_publish"
+    touch(source, "set.opus", "cover.jpg", "master.wav")
+    item = ch.item_for("hyphenv", dj(folder), folder=folder)
+    assert item.state == ch.READY
+    (source / "set.opus").unlink()
+    assert ch.item_for("hyphenv", dj(folder), folder=folder).state == ch.NOT_READY
+    with pytest.raises(ch.PublishError, match="Add web audio"):
+        ch.publish(item)
+    assert not os.path.lexists(item.link)
+
+
 def test_taking_it_off_the_site_removes_only_the_link(site, tmp_path):
     folder = tmp_path / "set"
     touch(folder / "_publish", "set.mp3")

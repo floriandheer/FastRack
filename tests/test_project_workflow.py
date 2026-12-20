@@ -5,8 +5,10 @@ Every folder lives in tmp_path; the real config, project database and tracker
 settings are never touched.
 """
 
+import sqlite3
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,7 +19,7 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "modules"))
 
 import project_workflow as pw  # noqa: E402
-from project_workflow import DONE, NEXT, SKIPPED, TODO  # noqa: E402
+from project_workflow import BLOCKED, DONE, NEXT, SKIPPED, UNKNOWN  # noqa: E402
 
 
 def touch(folder: Path, *names):
@@ -50,7 +52,7 @@ def next_key(state):
 
 def test_a_new_shoot_waits_for_its_import(tmp_path):
     state = pw.assess(photo(tmp_path), str(tmp_path))
-    assert [s.key for s in state.steps] == ["import", "develop", "export", "archive"]
+    assert [s.key for s in state.steps] == ["import", "develop", "export"]
     assert next_key(state) == "import"
     assert state.steps[0].note == "no pictures yet"
 
@@ -76,28 +78,29 @@ def test_older_sidecars_count_too(tmp_path):
     assert states(pw.assess(photo(tmp_path), str(tmp_path)))["develop"] == DONE
 
 
-def test_pictures_in_export_mean_exported_and_archive_is_next(tmp_path):
+def test_pictures_in_export_can_complete_an_active_project(tmp_path):
     touch(tmp_path, "DSC_1.JPG", "DSC_1.JPG.xmp")
     touch(tmp_path / "_Export", "DSC_1.jpg")      # any case
     state = pw.assess(photo(tmp_path), str(tmp_path))
     assert states(state)["export"] == DONE and state.steps[2].note == "1 in _Export"
-    assert next_key(state) == "archive"
+    assert state.complete and state.next_step is None
 
 
 def test_an_empty_export_folder_is_not_an_export(tmp_path):
     touch(tmp_path, "DSC_1.JPG")
     (tmp_path / "_export").mkdir()
-    assert states(pw.assess(photo(tmp_path), str(tmp_path)))["export"] == TODO
+    assert not pw.assess(photo(tmp_path), str(tmp_path)).steps[-1].done
 
 
-def test_an_archived_personal_shoot_is_complete_and_skipped_steps_say_so(tmp_path):
+def test_archiving_does_not_complete_required_steps(tmp_path):
     touch(tmp_path, "DSC_1.JPG")
     state = pw.assess(photo(tmp_path, status="archived"), str(tmp_path))
-    assert states(state) == {"import": DONE, "develop": SKIPPED, "export": SKIPPED, "archive": DONE}
-    assert state.complete and state.done_count == 4
+    assert states(state) == {"import": DONE, "develop": SKIPPED, "export": BLOCKED}
+    assert not state.complete and state.next_step is None and state.done_count == 1
 
 
 def test_client_shoots_end_with_the_invoice(tmp_path):
+    touch(tmp_path, "original.jpg")
     touch(tmp_path / "_export", "a.jpg")
     project = photo(tmp_path, personal=False, status="archived")
     state = pw.assess(project, str(tmp_path))
@@ -131,18 +134,19 @@ def test_physical_folders_are_found_whatever_their_number(tmp_path):
     touch(tmp_path / "01_Production" / "houdini", "part.hiplc")
     touch(tmp_path / "02_Outgoing", "part.3mf")
     state = pw.assess(physical(tmp_path, "Project"), str(tmp_path))
-    assert states(state) == {"model": DONE, "outgoing": DONE, "archive": NEXT, "invoice": TODO}
+    assert states(state) == {"model": DONE, "outgoing": DONE, "invoice": NEXT}
     assert state.steps[1].note == "files in 02_Outgoing"
 
 
-def test_an_order_with_its_woocommerce_invoice_waits_for_archiving(tmp_path):
+def test_an_order_with_its_woocommerce_invoice_can_complete_without_modelling(tmp_path):
     touch(tmp_path / "03_Outgoing" / "2026-05-07", "lamp.3mf")
     touch(tmp_path / "_LIBRARY", "3D_260507_Factuur012_Morraye.lnk", "Order_Details_2068.txt")
     state = pw.assess(physical(tmp_path, "Order", woo_order_number="2068"), str(tmp_path))
-    assert states(state) == {"model": SKIPPED, "outgoing": DONE, "archive": NEXT, "invoice": DONE}
+    assert states(state) == {"model": SKIPPED, "outgoing": DONE, "invoice": DONE}
+    assert state.complete
 
 
-def test_products_go_to_the_webshop_and_are_never_archived(tmp_path, monkeypatch):
+def test_products_go_to_the_local_webshop(tmp_path, monkeypatch):
     import shared_channels
     folder = tmp_path / "2025-04-19_3DPrint_Sleutelhoes"
     touch(folder / "02_Production" / "3D", "case.blend")
@@ -159,12 +163,15 @@ def test_products_go_to_the_webshop_and_are_never_archived(tmp_path, monkeypatch
 
     shared_channels.publish(shared_channels.item_for("webshop", project, folder=folder))
     state = pw.assess(project, str(folder))
-    assert state.complete and state.steps[-1].note == "1 photo on the site"
+    assert state.complete and state.steps[-1].note == "Linked to local site"
+    (folder / "02_Production" / "Documentation" / "Product_Photo" / "Publish" / "front.jpg").unlink()
+    state = pw.assess(project, str(folder))
+    assert states(state)["webshop"] == BLOCKED and not state.complete
 
 
 def test_personal_prints_have_no_invoice(tmp_path):
     state = pw.assess(physical(tmp_path, personal=True), str(tmp_path))
-    assert [s.key for s in state.steps] == ["model", "outgoing", "archive"]
+    assert [s.key for s in state.steps] == ["model", "outgoing"]
 
 
 # --- Ticks, and types without a workflow ---------------------------------------
@@ -190,13 +197,70 @@ def test_a_tick_on_a_step_the_folder_shows_done_is_not_a_tick(tmp_path):
 
 
 def test_types_without_a_workflow_have_none(tmp_path):
-    assert pw.assess({"project_type": "Audio-Production", "path": str(tmp_path)}, str(tmp_path)) is None
     assert pw.assess({"project_type": "Unknown"}, None) is None
 
 
-def test_a_missing_folder_reads_as_nothing_done(tmp_path):
+def test_a_missing_folder_is_unknown_and_has_no_runnable_action(tmp_path):
     state = pw.assess(photo(tmp_path / "gone"), str(tmp_path / "gone"))
-    assert next_key(state) == "import"
+    assert set(states(state).values()) == {UNKNOWN}
+    assert state.next_step is None and not state.complete
+
+
+def test_export_evidence_does_not_backfill_missing_import(tmp_path):
+    touch(tmp_path / "_export", "a.jpg")
+    state = pw.assess(photo(tmp_path), str(tmp_path))
+    assert states(state) == {"import": NEXT, "develop": SKIPPED, "export": DONE}
+    assert not state.complete
+
+
+def test_legacy_ticks_cannot_claim_file_or_publication_evidence(tmp_path, monkeypatch):
+    import shared_channels
+    monkeypatch.setattr(shared_channels, "site_root", lambda name: None)
+    touch(tmp_path / "_publish", "set.mp3")
+    project = {"project_type": "Audio-DJ", "metadata": {pw.TICKED_KEY: ["publish", "archive"]}}
+    state = pw.assess(project, str(tmp_path))
+    assert states(state) == {"record": DONE, "web_audio": DONE, "publish": UNKNOWN}
+    assert state.complete and state.next_step is None
+    assert project["metadata"][pw.TICKED_KEY] == ["publish", "archive"]
+
+
+def test_an_unreadable_export_is_unknown(tmp_path, monkeypatch):
+    touch(tmp_path, "photo.jpg")
+    touch(tmp_path / "_export", "photo.jpg")
+    scandir = pw.os.scandir
+
+    def deny_export(path):
+        if Path(path).name == "_export":
+            raise PermissionError(path)
+        return scandir(path)
+
+    monkeypatch.setattr(pw.os, "scandir", deny_export)
+    state = pw.assess(photo(tmp_path), str(tmp_path))
+    assert states(state)["export"] == UNKNOWN and not state.complete
+
+
+@pytest.mark.parametrize(("project_type", "first", "last", "folder", "filename"), [
+    ("Visual-Graphic Design", "prepare", "delivery", "03_Outgoing", "proof.pdf"),
+    ("Visual-Visual Effects", "prepare", "delivery", "04_Outgoing", "shot.exr"),
+    ("Visual-Live Video", "prepare", "delivery", "_Renders/Final", "clip.mov"),
+    ("Visual-Photogrammetry", "prepare", "delivery", "04_Outgoing", "mesh.obj"),
+    ("Godot", "prepare", "delivery", "Production/Exports/Builds", "game.exe"),
+    ("TD", "prepare", "delivery", "_Delivery", "patch.toe"),
+    ("Audio-Production", "mix", "delivery", "03_Finished", "mix.wav"),
+    ("Resolume", "prepare", "verify", None, None),
+    ("Web", "prepare", "verify", None, None),
+])
+def test_category_milestones(tmp_path, project_type, first, last, folder, filename):
+    project = {"project_type": project_type, "metadata": {}}
+    state = pw.assess(project, str(tmp_path))
+    assert next_key(state) == first and states(state)[last] == BLOCKED
+    project["metadata"][pw.TICKED_KEY] = [first]
+    assert next_key(pw.assess(project, str(tmp_path))) == last
+    if folder:
+        touch(tmp_path / folder, filename)
+    else:
+        project["metadata"][pw.TICKED_KEY].append(last)
+    assert pw.assess(project, str(tmp_path)).complete
 
 
 def test_every_step_names_a_known_detector_action_and_predicate():
@@ -207,13 +271,21 @@ def test_every_step_names_a_known_detector_action_and_predicate():
         for sub in PIPELINE_CATEGORIES.get(cat_name.upper(), {}).get("subcategories", {}).values():
             scripts |= set(sub.get("scripts", {}))
         for sub in cat.get("subtypes", {}).values():
-            keys = [step["key"] for step in sub.get("workflow", [])]
+            workflow = sub.get("workflow", [])
+            if sub.get("tree_template"):
+                assert workflow
+            keys = [step["key"] for step in workflow]
             assert len(keys) == len(set(keys))
-            for step in sub.get("workflow", []):
-                assert step["done_when"] in pw.DETECTORS
+            assert "archive" not in keys
+            for index, step in enumerate(workflow):
+                assert step["done_when"] in {*pw.DETECTORS, "manual", "output_files"}
                 assert step["action"] in pw.BUILTIN_ACTIONS or step["action"] in scripts, step
-                if step.get("applies_when"):
-                    assert step["applies_when"].lstrip("!") in pw.PREDICATES
+                assert set(step.get("requires", ())) <= set(keys[:index])
+                for condition in ("applies_when", "requires_when", "optional_when"):
+                    if condition in step:
+                        assert step[condition].lstrip("!") in pw.PREDICATES
+                if "superseded_by" in step:
+                    assert step["superseded_by"] in keys[index + 1:]
 
 
 # --- The Selected Project panel --------------------------------------------------
@@ -221,6 +293,7 @@ def test_every_step_names_a_known_detector_action_and_predicate():
 @pytest.fixture
 def app(tk_window, tmp_path, monkeypatch):
     import fastrack_project_explorer as fpe
+    import project_sqlite
     import shared_project_db
 
     active, archive = tmp_path / "_work" / "Active", tmp_path / "_work" / "Archive"
@@ -236,8 +309,13 @@ def app(tk_window, tmp_path, monkeypatch):
     monkeypatch.setattr(fpe, "get_rack_settings", lambda: settings)
     monkeypatch.setattr(shared_project_db, "get_rack_settings", lambda: settings)
     monkeypatch.setattr(fpe, "get_appdata_path", lambda: tmp_path)
-    real_db = shared_project_db.ProjectDatabase
-    monkeypatch.setattr(fpe, "ProjectDatabase", lambda *a, **k: real_db(db_path=str(tmp_path / "db.json")))
+    store = tmp_path / "projects-sqlite"
+    store.mkdir()
+    db_path = store / "project_database.sqlite"
+    with closing(sqlite3.connect(db_path)) as db:
+        project_sqlite.initialize(db, {"version": "1.0.0", "projects": [], "clients": [],
+                                      "archive_history": []})
+    monkeypatch.setattr(shared_project_db, "get_appdata_path", lambda: tmp_path)
 
     tracker = fpe.ProjectTrackerApp(tk_window, embedded=True)
     tracker.refresh_and_import(silent=True)
@@ -262,14 +340,15 @@ def test_the_next_step_is_the_one_primary_button(app):
     assert app.next_step_row.winfo_manager() == "pack"
     assert app.next_step_btn.winfo_children()[1].cget("text") == "Develop in Darktable"
     assert app.open_btn._normal_bg == app._SECONDARY_BG
-    assert app.progress_count_label.cget("text") == "1 of 4"
+    assert app.progress_count_label.cget("text") == "1 of 2"
 
 
 def test_ticking_the_next_step_moves_on_and_is_saved(app):
     project = select_shoot(app)
     app._tick_next_step()
     assert app._workflow.next_step.key == "export"
-    assert app.db.get_project_by_id(project["id"])["metadata"][pw.TICKED_KEY] == ["develop"]
+    from shared_project_db import ProjectDatabase
+    assert ProjectDatabase().get_project_by_id(project["id"])["metadata"][pw.TICKED_KEY] == ["develop"]
 
 
 def test_coming_back_to_the_window_picks_up_new_work(app):
@@ -277,8 +356,8 @@ def test_coming_back_to_the_window_picks_up_new_work(app):
     touch(app.shoot / "_export", "DSC_1.jpg")
     touch(app.shoot, "DSC_1.JPG.xmp")
     app.refresh_progress()
-    assert app._workflow.next_step.key == "archive"
-    assert app.next_step_btn.winfo_children()[1].cget("text") == "Archive"
+    assert app._workflow.complete and app._workflow.next_step is None
+    assert app.next_step_row.winfo_manager() == ""
 
 
 def test_the_next_step_runs_its_tool_on_the_project(app, monkeypatch):
@@ -289,8 +368,19 @@ def test_the_next_step_runs_its_tool_on_the_project(app, monkeypatch):
     assert ran == [(project, "Open in Darktable")]
 
 
+def test_stale_primary_action_does_not_launch_a_different_step(app, monkeypatch):
+    select_shoot(app)
+    touch(app.shoot, "DSC_1.JPG.xmp")
+    ran = []
+    monkeypatch.setattr(app, "_run_project_action_for", lambda *args: ran.append(args))
+    app._run_next_step()
+    assert next_key(app._workflow) == "export"
+    assert ran == []
+    assert app.tick_btn.winfo_manager() == ""
+
+
 def test_without_a_workflow_open_folder_stays_primary(app):
-    app.selected_project = {"id": "x", "project_type": "Audio-Production", "path": str(app.shoot),
+    app.selected_project = {"id": "x", "project_type": "Unknown", "path": str(app.shoot),
                             "status": "active", "client_name": "Personal", "metadata": {}}
     app._display_project_details(app.selected_project)
     assert app.next_step_row.winfo_manager() == ""

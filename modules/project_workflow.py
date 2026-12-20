@@ -1,10 +1,9 @@
 """
 Project workflow: where a project is in its process, read from its folder.
 
-A subtype in pipeline_categories may carry a ``workflow``: its steps, in
-order. FastRack doesn't store which step a project has reached; it reads it
-from the folder each time it is asked (RAW files there, pictures in _export,
-an invoice in _LIBRARY, ...), so work done outside FastRack counts too.
+A subtype in pipeline_categories may carry a ``workflow``: its steps in
+display order, with prerequisites declared by key. Each assessment combines
+observed evidence with explicit confirmations saved in project metadata.
 
 Step fields:
     key           unique within the workflow; a tick by hand is saved under it
@@ -15,20 +14,16 @@ Step fields:
                   built-in: "archive", "invoice", "open_folder"
     folder        for "open_folder": the subfolder to open, matched loosely
                   (find_folder), else the project folder itself
-    done_when     a DETECTORS name: reads the project and returns
-                  Evidence(done, note)
+    done_when     a DETECTORS name, or "manual" for a confirmation
     applies_when  optional PREDICATES name ("!name" negates): the step is left
                   out of this project's list when it is False
-    anytime       True for a step that can happen at any point (an invoice
-                  that WooCommerce makes with the order): it doesn't count
-                  for the frontier below
-
-Where a project is: the furthest step done, in order, is the frontier. Steps
-before it that were never done were skipped (an archived shoot that was not
-exported is not waiting for an export). The next step is, in list order, the
-first step that is not done and is past the frontier or an anytime step.
-What the folder can't show can be ticked by hand: the ticked keys are kept in
-the project's metadata under TICKED_KEY.
+    requires      earlier step keys that gate the action
+    requires_when predicate for conditional prerequisites
+    verify_requires   also require those observations for completion
+    optional      omitted from required progress, also set by optional_when
+    superseded_by optional step can be skipped if this step has evidence
+    allow_tick    accepts a confirmation in metadata under TICKED_KEY
+    available_archived   permits a pending action on an archived project
 """
 
 import os
@@ -42,7 +37,7 @@ from shared_photo_import import RAW_EXTENSIONS, ROOT_EXTENSIONS
 
 TICKED_KEY = "workflow_done"
 
-BUILTIN_ACTIONS = ("archive", "invoice", "open_folder")
+BUILTIN_ACTIONS = ("invoice", "open_folder", "confirm")
 
 PICTURE_EXTENSIONS = RAW_EXTENSIONS | ROOT_EXTENSIONS
 IMAGE_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".tif", ".tiff", ".heic", ".bmp"}
@@ -57,12 +52,14 @@ MAX_WALK_ENTRIES = 4000
 
 # Step states, as shown in the checklist.
 DONE, SKIPPED, NEXT, TODO = "done", "skipped", "next", "todo"
+BLOCKED, UNKNOWN = "blocked", "unknown"
 
 
 @dataclass
 class Evidence:
     done: bool
     note: str = ""
+    unavailable: bool = False
 
 
 @dataclass
@@ -72,10 +69,12 @@ class StepState:
     icon: str
     action: str
     folder: str
-    state: str           # DONE / SKIPPED / NEXT / TODO
+    state: str
     note: str            # what the folder showed ("86 shots", "_export is empty")
     ticked: bool = False  # done because it was ticked by hand
-    anytime: bool = False
+    optional: bool = False
+    allow_tick: bool = False
+    reason: str = ""
 
     @property
     def done(self) -> bool:
@@ -92,11 +91,15 @@ class WorkflowState:
 
     @property
     def done_count(self) -> int:
-        return sum(1 for s in self.steps if s.state in (DONE, SKIPPED))
+        return sum(s.done for s in self.steps if not s.optional)
+
+    @property
+    def required_count(self) -> int:
+        return sum(not s.optional for s in self.steps)
 
     @property
     def complete(self) -> bool:
-        return self.next_step is None
+        return self.done_count == self.required_count
 
 
 # ---------------------------------------------------------------------------
@@ -117,6 +120,8 @@ class ProjectProbe:
         self.metadata = project.get("metadata") or {}
         self.root = Path(folder) if folder else None
         self._listings: Dict[str, List[os.DirEntry]] = {}
+        self._unreadable = set()
+        self.incomplete_reads = 0
 
     def entries(self, path: Optional[Path]) -> List[os.DirEntry]:
         if path is None:
@@ -128,6 +133,9 @@ class ProjectProbe:
                     self._listings[key] = list(it)
             except OSError:
                 self._listings[key] = []
+                self._unreadable.add(key)
+        if key in self._unreadable:
+            self.incomplete_reads += 1
         return self._listings[key]
 
     def subdirs(self, path: Optional[Path]) -> List[Path]:
@@ -137,7 +145,7 @@ class ProjectProbe:
                 if e.is_dir():
                     out.append(Path(e.path))
             except OSError:
-                pass
+                self.incomplete_reads += 1
         return out
 
     def files(self, path: Optional[Path], extensions: Optional[Iterable[str]] = None) -> List[str]:
@@ -148,7 +156,7 @@ class ProjectProbe:
                 if e.is_file() and (exts is None or os.path.splitext(e.name)[1].lower() in exts):
                     out.append(e.name)
             except OSError:
-                pass
+                self.incomplete_reads += 1
         return out
 
     def child(self, parent: Optional[Path], name: str) -> Optional[Path]:
@@ -177,7 +185,8 @@ class ProjectProbe:
         return [d for d in self.subdirs(self.root) if _strip_prefix(d.name) in wanted]
 
     def first_file_below(self, path: Optional[Path],
-                         extensions: Optional[Iterable[str]] = None) -> Optional[str]:
+                         extensions: Optional[Iterable[str]] = None,
+                         *, exclude_dirs=()) -> Optional[str]:
         """Name of some file anywhere below `path` (with one of the
         extensions, if given), or None. Bounded by MAX_WALK_ENTRIES."""
         if path is None:
@@ -190,16 +199,20 @@ class ProjectProbe:
                     for e in it:
                         seen += 1
                         if seen > MAX_WALK_ENTRIES:
+                            self.incomplete_reads += 1
                             return None
+                        if e.name.startswith(".") or e.name.lower() in {"desktop.ini", "thumbs.db"}:
+                            continue
                         try:
                             if e.is_dir():
-                                pending.append(e.path)
-                            elif exts is None or os.path.splitext(e.name)[1].lower() in exts:
+                                if e.name.lower() not in exclude_dirs and not e.is_symlink():
+                                    pending.append(e.path)
+                            elif e.is_file() and (exts is None or Path(e.name).suffix.lower() in exts):
                                 return e.name
                         except OSError:
-                            pass
+                            self.incomplete_reads += 1
             except OSError:
-                pass
+                self.incomplete_reads += 1
         return None
 
 
@@ -262,12 +275,6 @@ def photo_exported(p: ProjectProbe) -> Evidence:
     return Evidence(False, "_export is empty")
 
 
-def archived(p: ProjectProbe) -> Evidence:
-    if p.project.get("status") == "archived":
-        return Evidence(True, "archived")
-    return Evidence(False, "")
-
-
 def invoice_filed(p: ProjectProbe) -> Evidence:
     """An invoice (or a shortcut to the filed one in the bookkeeping
     archive) in _LIBRARY - where WooCommerce orders get theirs - in an
@@ -283,7 +290,7 @@ def invoice_filed(p: ProjectProbe) -> Evidence:
 
 def physical_modelled(p: ProjectProbe) -> Evidence:
     for folder in p.find_folders("production"):
-        if p.first_file_below(folder):
+        if p.first_file_below(folder, exclude_dirs={"documentation"}):
             return Evidence(True, f"work in {folder.name}")
     return Evidence(False, "Production is empty")
 
@@ -297,32 +304,32 @@ def physical_outgoing(p: ProjectProbe) -> Evidence:
 
 def product_photos_picked(p: ProjectProbe) -> Evidence:
     publish = p.find_folder("Production/Documentation/Product_Photo/Publish")
-    count = len(p.files(publish, IMAGE_EXTENSIONS)) if publish else 0
-    if count:
-        return Evidence(True, _plural(count, "photo"))
-    return Evidence(False, "Product_Photo/Publish is empty")
+    name = p.first_file_below(publish, IMAGE_EXTENSIONS)
+    return Evidence(bool(name), name or "Add photos to Product_Photo/Publish")
 
 
-def _published(channel: str, p: ProjectProbe, noun: str, missing: str) -> Evidence:
+def _published(channel: str, p: ProjectProbe) -> Evidence:
     """The project's publish folder is linked into the channel's site
     (Business > Channels)."""
     import shared_channels
-    if p.root is None:
-        return Evidence(False, missing)
-    item = shared_channels.item_for(channel, p.project, folder=p.root)
+    spec = shared_channels.CHANNELS[channel]
+    root = shared_channels.site_root(spec["site"])
+    if root is None:
+        return Evidence(False, "Local website unavailable", unavailable=True)
+    item = shared_channels.item_for(channel, p.project, folder=p.root, root=root)
     if item.state == shared_channels.LINKED:
-        return Evidence(True, f"{_plural(len(item.files), noun)} on the site")
+        return Evidence(True, "Linked to local site")
     if item.state == shared_channels.BROKEN:
-        return Evidence(False, "link broken: publish again")
-    return Evidence(False, missing)
+        return Evidence(False, "Local link needs repair")
+    return Evidence(False, "Local link missing")
 
 
 def webshop_published(p: ProjectProbe) -> Evidence:
-    return _published("webshop", p, "photo", "not on the webshop yet")
+    return _published("webshop", p)
 
 
 def hyphenv_published(p: ProjectProbe) -> Evidence:
-    return _published("hyphenv", p, "file", "not on HYPHEN-V yet")
+    return _published("hyphenv", p)
 
 
 DJ_AUDIO = {".mp3", ".m4a", ".ogg", ".opus", ".wav", ".aif", ".aiff", ".flac"}
@@ -364,17 +371,32 @@ def dj_recording(p: ProjectProbe) -> Evidence:
     return Evidence(False, "no recording yet")
 
 
+def dj_web_audio(p: ProjectProbe) -> Evidence:
+    from shared_recordings import WEB_AUDIO
+    name = p.first_file_below(p.child(p.root, "_publish"), WEB_AUDIO)
+    return Evidence(bool(name), name or "Add web audio to _publish")
+
+
+def output_files(p: ProjectProbe, spec: Dict) -> Evidence:
+    extensions = {"audio": DJ_AUDIO, "html": {".htm", ".html"}}.get(spec["extensions"])
+    for folder in spec["folders"]:
+        name = p.first_file_below(p.find_folder(folder), extensions)
+        if name:
+            return Evidence(True, name)
+    return Evidence(False, "No output files found")
+
+
 DETECTORS: Dict[str, Callable[[ProjectProbe], Evidence]] = {
     "photo_imported": photo_imported,
     "photo_in_darktable": photo_in_darktable,
     "photo_exported": photo_exported,
-    "archived": archived,
     "invoice_filed": invoice_filed,
     "physical_modelled": physical_modelled,
     "physical_outgoing": physical_outgoing,
     "product_photos_picked": product_photos_picked,
     "webshop_published": webshop_published,
     "dj_recording": dj_recording,
+    "dj_web_audio": dj_web_audio,
     "hyphenv_published": hyphenv_published,
 }
 
@@ -399,10 +421,15 @@ def woo_order(p: ProjectProbe) -> bool:
     return bool(p.metadata.get("woo_order_number"))
 
 
+def physical_order(p: ProjectProbe) -> bool:
+    return p.metadata.get("physical_subtype") == "Order" or woo_order(p)
+
+
 PREDICATES: Dict[str, Callable[[ProjectProbe], bool]] = {
     "physical_product": physical_product,
     "client_work": client_work,
     "woo_order": woo_order,
+    "physical_order": physical_order,
 }
 
 
@@ -410,10 +437,7 @@ def _applies(name: Optional[str], probe: ProjectProbe) -> bool:
     if not name:
         return True
     negate = name.startswith("!")
-    fn = PREDICATES.get(name.lstrip("!"))
-    if fn is None:
-        return True  # unknown predicate: show the step rather than hide it
-    return fn(probe) != negate
+    return PREDICATES[name.lstrip("!")](probe) != negate
 
 
 # ---------------------------------------------------------------------------
@@ -432,6 +456,22 @@ def ticked_steps(project: Dict) -> List[str]:
     return list((project.get("metadata") or {}).get(TICKED_KEY) or [])
 
 
+def _read_evidence(probe: ProjectProbe, spec: Dict, folder_available: bool) -> Evidence:
+    detector = spec["done_when"]
+    if not folder_available:
+        return Evidence(False, "Project folder unavailable", unavailable=True)
+    if detector == "manual":
+        return Evidence(False, "Needs confirmation")
+    before = probe.incomplete_reads
+    try:
+        evidence = output_files(probe, spec) if detector == "output_files" else DETECTORS[detector](probe)
+    except OSError:
+        return Evidence(False, "Could not check files", unavailable=True)
+    if not evidence.done and probe.incomplete_reads != before:
+        return Evidence(False, "File check incomplete", unavailable=True)
+    return evidence
+
+
 def assess(project: Dict, folder: Optional[str]) -> Optional[WorkflowState]:
     """Where `project` is in its workflow, read from `folder` (its folder on
     disk). None when its type has no workflow."""
@@ -439,43 +479,75 @@ def assess(project: Dict, folder: Optional[str]) -> Optional[WorkflowState]:
     if not specs:
         return None
     probe = ProjectProbe(project, folder)
+    probe.entries(probe.root)
+    folder_available = probe.root is not None and not probe.incomplete_reads
+    is_archived = project.get("status") == "archived"
     ticked = set(ticked_steps(project))
+    applicable = [spec for spec in specs if _applies(spec.get("applies_when"), probe)]
+    evidence = {}
+    for spec in applicable:
+        if spec.get("verify_requires") and any(
+            not evidence[key].done for key in spec["requires"]
+        ):
+            evidence[spec["key"]] = Evidence(False)
+        else:
+            evidence[spec["key"]] = _read_evidence(probe, spec, folder_available)
 
-    steps: List[StepState] = []
-    for spec in specs:
-        if not _applies(spec.get("applies_when"), probe):
-            continue
-        detector = DETECTORS.get(spec.get("done_when", ""))
-        try:
-            evidence = detector(probe) if detector else Evidence(False, "")
-        except Exception as e:  # a probe must never break the panel
-            evidence = Evidence(False, f"couldn't check: {e}")
-        is_ticked = not evidence.done and spec["key"] in ticked
-        steps.append(StepState(
-            key=spec["key"],
-            name=spec.get("name", spec["key"]),
+    steps: Dict[str, StepState] = {}
+    deferred = set()
+    for spec in applicable:
+        key = spec["key"]
+        observed = evidence[key]
+        optional = bool(spec.get("optional") or
+                        (spec.get("optional_when") and _applies(spec["optional_when"], probe)))
+        allow_tick = bool(spec.get("allow_tick"))
+        confirmed = allow_tick and key in ticked and not observed.done
+        requirements = spec.get("requires", ()) if _applies(spec.get("requires_when"), probe) else ()
+        unmet = [steps[required] for required in requirements if not steps[required].done]
+        if optional and spec.get("defer_when_optional"):
+            deferred.add(key)
+        closed = is_archived and not spec.get("available_archived")
+        successor = evidence.get(spec.get("superseded_by"))
+        note = "ticked" if confirmed else observed.note
+        reason = ""
+        if (observed.done and not (spec.get("verify_requires") and unmet)) or confirmed:
+            state = DONE
+        elif not folder_available:
+            state = UNKNOWN
+            reason = "Project folder unavailable"
+        elif optional and (closed or (successor and successor.done)):
+            state = SKIPPED
+            reason = "Optional step skipped"
+        elif closed:
+            state = BLOCKED
+            reason = "Project archived"
+        elif unmet:
+            state = BLOCKED
+            reason = "Requires " + ", ".join(step.name for step in unmet)
+        elif observed.unavailable:
+            state = UNKNOWN
+            reason = observed.note
+        else:
+            state = TODO
+        steps[key] = StepState(
+            key=key,
+            name=spec.get("name", key),
             icon=spec.get("icon", ""),
             action=spec.get("action", "open_folder"),
             folder=spec.get("folder", ""),
-            state=DONE if (evidence.done or is_ticked) else TODO,
-            note="ticked" if is_ticked else evidence.note,
-            ticked=is_ticked,
-            anytime=bool(spec.get("anytime")),
-        ))
+            state=state,
+            note=note,
+            ticked=confirmed,
+            optional=optional,
+            allow_tick=allow_tick,
+            reason=reason,
+        )
 
-    # The frontier: the last step done, not counting anytime steps.
-    frontier = -1
-    for i, step in enumerate(steps):
-        if step.done and not step.anytime:
-            frontier = i
-    for i, step in enumerate(steps):
-        if not step.done and not step.anytime and i < frontier:
-            step.state = SKIPPED
-            step.note = "skipped"
-    upcoming = [s for s in steps if s.state == TODO]
-    if upcoming:
-        upcoming[0].state = NEXT
-    return WorkflowState(steps)
+    ready = [step for step in steps.values() if step.state == TODO]
+    if ready:
+        next_step = min(ready, key=lambda step: step.key in deferred)
+        next_step.state = NEXT
+    return WorkflowState(list(steps.values()))
 
 
 def with_tick(project: Dict, key: str, ticked: bool) -> List[str]:

@@ -2268,7 +2268,6 @@ class ProjectTrackerApp:
             bg=self._SECONDARY_BG, fg="white", hover_bg=self._SECONDARY_HOVER,
             font=("Arial", 10, "bold"), padx=10, pady=6,
         )
-        self.tick_btn.pack(side=tk.RIGHT, fill=tk.Y, padx=(4, 0))
         self.next_step_btn = make_icon_button(
             self.next_step_row, "", "", self._run_next_step,
             bg=self._PRIMARY_BG, fg="white", hover_bg=self._PRIMARY_HOVER,
@@ -2424,6 +2423,8 @@ class ProjectTrackerApp:
         project_workflow.SKIPPED: ("–", "#6e7681", "#6e7681"),
         project_workflow.NEXT: ("●", "white", "white"),
         project_workflow.TODO: ("○", "#6e7681", "#8b949e"),
+        project_workflow.BLOCKED: ("⊘", "#d29922", "#8b949e"),
+        project_workflow.UNKNOWN: ("?", "#d29922", "#8b949e"),
     }
     _STEP_NOTE_MAX = 30
 
@@ -4299,7 +4300,7 @@ class ProjectTrackerApp:
     def _workflow_signature(state):
         if state is None:
             return None
-        return tuple((s.key, s.state, s.note) for s in state.steps)
+        return tuple((s.key, s.state, s.note, s.reason, s.ticked, s.optional) for s in state.steps)
 
     def _show_workflow(self, project: Optional[Dict], state=None):
         """Show `state` (a project_workflow.WorkflowState, None for none):
@@ -4314,15 +4315,19 @@ class ProjectTrackerApp:
             self.progress_frame.pack_forget()
         else:
             self.progress_frame.pack(before=self._primary_frame, **self._details_section_pack)
-            total = len(state.steps)
+            total = state.required_count
             self.progress_count_label.configure(
-                text="all done" if state.complete else f"{state.done_count} of {total}")
+                text="Required steps done" if state.complete else f"{state.done_count} of {total}")
             for step in state.steps:
                 self._add_progress_row(project, step)
 
         step = state.next_step if state else None
         if step is not None:
             self.next_step_btn.configure(icon=step.icon, text=step.name)
+            if step.allow_tick and step.action != "confirm":
+                self.tick_btn.pack(side=tk.RIGHT, fill=tk.Y, padx=(4, 0), before=self.next_step_btn)
+            else:
+                self.tick_btn.pack_forget()
             self.next_step_row.pack(side=tk.TOP, fill=tk.X, pady=(0, 4), before=self.open_btn)
             self.open_btn.configure(bg=self._SECONDARY_BG, hover_bg=self._SECONDARY_HOVER,
                                     font=("Arial", 10))
@@ -4337,7 +4342,10 @@ class ProjectTrackerApp:
         (and a ticked one unticked) by clicking its row."""
         bg = SIDE_PANEL_BG
         glyph, glyph_fg, name_fg = self._STEP_LOOK[step.state]
-        note = step.note or ""
+        full_note = step.reason or step.note
+        if step.optional and step.state in (project_workflow.NEXT, project_workflow.TODO):
+            full_note = f"Optional · {full_note}" if full_note else "Optional"
+        note = full_note
         if len(note) > self._STEP_NOTE_MAX:
             note = note[:self._STEP_NOTE_MAX - 1] + "…"
 
@@ -4358,8 +4366,10 @@ class ProjectTrackerApp:
             note_lbl.pack(side=tk.RIGHT, padx=(6, 0))
             parts.append(note_lbl)
 
-        # Steps the folder showed as done are facts, not toggles.
-        if step.done and not step.ticked:
+        if full_note:
+            self._hint_on_hover(row, lambda: full_note)
+        if not step.allow_tick or (not step.ticked and step.state not in (
+                project_workflow.NEXT, project_workflow.TODO)):
             return
         tick = not step.ticked
         hint = (f"Click: mark \u201c{step.name}\u201d as done" if tick
@@ -4411,6 +4421,12 @@ class ProjectTrackerApp:
         project = self.selected_project
         if not project:
             return
+        state = self._assess_workflow(project)
+        step = next((s for s in state.steps if s.key == key), None) if state else None
+        if not step or not step.allow_tick or (ticked and step.state not in (
+                project_workflow.NEXT, project_workflow.TODO)) or (not ticked and not step.ticked):
+            self.refresh_progress()
+            return
         keys = project_workflow.with_tick(project, key, ticked)
         try:
             self.db.update_project_metadata(project["id"], {project_workflow.TICKED_KEY: keys})
@@ -4447,8 +4463,8 @@ class ProjectTrackerApp:
         project = self.selected_project
         if step is None or not project:
             return ""
-        if step.action == "archive":
-            return "Click: archive the project"
+        if step.action == "confirm":
+            return f"Click: confirm {step.name.lower()}"
         if step.action == "invoice":
             if project.get("metadata", {}).get("woo_order_number"):
                 return "Click: fetch and open the WooCommerce invoice"
@@ -4476,13 +4492,16 @@ class ProjectTrackerApp:
     def _run_next_step(self):
         step = self._workflow.next_step if self._workflow else None
         if step is not None and self.selected_project:
-            self._run_workflow_step(self.selected_project, step)
+            self.refresh_progress()
+            current = self._workflow.next_step if self._workflow else None
+            if current is not None and current.key == step.key:
+                self._run_workflow_step(self.selected_project, current)
 
     def _run_workflow_step(self, project: Dict, step):
         """Do what a workflow step's action says (see project_workflow)."""
         action = step.action
-        if action == "archive":
-            self._archive_project()
+        if action == "confirm":
+            self._set_step_ticked(step.key, True)
         elif action == "invoice":
             if project.get("metadata", {}).get("woo_order_number"):
                 self._open_invoice()

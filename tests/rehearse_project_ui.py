@@ -227,6 +227,8 @@ def exercise(mode, home):
         photo = ProjectDatabase().get_project_by_id(photo["id"])
         assert photo["project_name"] == "RenamedTrial" and Path(photo["path"]).is_dir()
         t._select_project_by_path(photo["path"])
+        (Path(photo["path"]) / "synthetic.jpg").write_bytes(b"synthetic photo")
+        t.refresh_progress()
         t._tick_next_step()
         assert ProjectDatabase().get_project_by_id(photo["id"])["metadata"]["workflow_done"]
         t._archive_project()
