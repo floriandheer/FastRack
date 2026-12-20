@@ -12,7 +12,8 @@ preview uses synthetic in-memory data. Neither launcher enables live profiles.
 ## Workflow when enabled
 
 * Use **Clients** in Invoice Manager, **Manage companies and project contacts**
-  in Contacts, or **Client and project contacts** in the tracker or a deck.
+  in Contacts, or **Contacts…** in a project's record (Ctrl+I, or Project record
+  in the tracker or a deck).
   Project entry points select the originating project by UUID.
 * Choose a company and link the appropriate people. Selecting a person shows
   their other companies. Use **Billing details** to record the company's legal

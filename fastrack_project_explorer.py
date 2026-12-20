@@ -1441,6 +1441,19 @@ class ProjectTrackerApp:
 
         # Current selection
         self.selected_project = None
+        # The project last selected per category selection ("Photo",
+        # "Photo+Visual"), so coming back to a category, a refresh or a
+        # sync brings you back to the project you were on.
+        remembered = self.settings.get("remembered_projects", {})
+        self._remembered_projects: Dict[str, str] = dict(remembered) if isinstance(remembered, dict) else {}
+        self._remember_job = None
+        # A project archived (or restored) here stays listed and selected
+        # until another project is selected, even when its new status is
+        # filtered out, so you can carry on with it (e.g. invoice it).
+        self._keep_visible_id: Optional[str] = None
+        self._details_shown_for = None  # the project dict the side panel shows
+        self._pending_selection_id: Optional[str] = None
+        self._record_windows: Dict[str, tk.Toplevel] = {}
         # Selected categories (set). Empty = no category filter (show all).
         self.selected_categories = set()
         self.tree_item_to_project = {}  # Map tree items to project data
@@ -2416,15 +2429,11 @@ class ProjectTrackerApp:
         # Project Details shares its row with a small Print button, which
         # prints the project's facts, Project_Details.txt and tracker notes
         # on the receipt printer (available for every project).
-        from contact_roles import enabled as roles_enabled
-        if roles_enabled():
-            from ui_contact_roles import open_roles
-            self.contacts_btn = make_flat_button(
-                documents, "Client and project contacts",
-                lambda: self.selected_project and open_roles(self.root, project_id=self.selected_project["id"]),
-                bg="#262c36", fg="white", hover_bg="#30363d", font=("Arial", 9),
-                state=tk.DISABLED)
-            self.contacts_btn.pack(fill=tk.X, pady=3)
+        # Everything about the project in one window (Ctrl+I): progress,
+        # invoices and drafts, contacts, order, publishing, notes.
+        self.record_btn = side_button(documents, "\U0001F4CB", "Project record  (Ctrl+I)",
+                                      lambda: self.open_project_record())
+        self.record_btn.pack(side=tk.TOP, fill=tk.X, pady=2)
         self.project_details_row = tk.Frame(documents, bg=bg)
         self.print_details_btn = make_flat_button(
             self.project_details_row, "Print", self._print_project_details,
@@ -3159,6 +3168,8 @@ class ProjectTrackerApp:
             def _matches(p):
                 is_sandbox = p.get("metadata", {}).get("is_sandbox", False)
                 status = p.get("status")
+                if self._keep_visible_id and p.get("id") == self._keep_visible_id:
+                    return True  # just archived/restored here: stays until you move on
                 if want_sandbox and is_sandbox:
                     return True
                 if want_archived and status == "archived":
@@ -3284,6 +3295,9 @@ class ProjectTrackerApp:
             logger.debug(f"Refreshed project list: {count} projects in {cat_label}")
         else:
             logger.debug(f"Refreshed project list: {count} projects")
+
+        # Back on the project you were on (this category's last one otherwise).
+        self._pending_selection_id = self._restore_selection()
 
         # Also refresh grid view if it's currently visible
         if self.view_mode.get() == "grid":
@@ -3455,8 +3469,13 @@ class ProjectTrackerApp:
         self.grid_canvas.configure(
             scrollregion=(0, 0, max(1, canvas_width), rows * (card_size + padding) + room))
 
-        # Restore selection if valid, otherwise select first
-        if self.grid_selected_index >= len(self.grid_projects):
+        # Keep the project you were on selected (by id: the cards changed),
+        # otherwise the same position, or the first card.
+        target = self._pending_selection_id or (self.selected_project or {}).get("id")
+        index = next((i for i, p in enumerate(self.grid_projects) if p.get("id") == target), None)
+        if index is not None:
+            self.grid_selected_index = index
+        elif self.grid_selected_index >= len(self.grid_projects):
             self.grid_selected_index = 0 if self.grid_projects else -1
 
         # Highlight current selection
@@ -4033,11 +4052,92 @@ class ProjectTrackerApp:
         if not project:
             return
 
+        if project is self.selected_project and project is self._details_shown_for:
+            return  # already shown (the list was rebuilt around it)
         self.selected_project = project
         self._display_project_details(project)
 
+    # ---- the project you were on -------------------------------------------
+
+    def _memory_key(self) -> str:
+        return "+".join(sorted(self.selected_categories)) or "*"
+
+    def _remember_project(self, project: Dict) -> None:
+        """Note the selected project for this category selection (and its
+        own category) and make it the session's current project."""
+        pid = project.get("id")
+        if not pid:
+            return
+        if self._keep_visible_id and self._keep_visible_id != pid:
+            self._keep_visible_id = None
+        keys = {self._memory_key()}
+        own = archive_category_for(project.get("project_type", ""))
+        if own:
+            keys.add(own)
+        if any(self._remembered_projects.get(k) != pid for k in keys):
+            for k in keys:
+                self._remembered_projects[k] = pid
+            if self._remember_job is not None:
+                try:
+                    self.root.after_cancel(self._remember_job)
+                except tk.TclError:
+                    pass
+            self._remember_job = self.root.after(800, self._save_remembered)
+        if self.session is not None and hasattr(self.session, "set_project"):
+            self.session.set_project(self._session_project(project))
+
+    def _save_remembered(self):
+        self._remember_job = None
+        self.settings.set("remembered_projects", dict(self._remembered_projects))
+
+    @staticmethod
+    def _session_project(project: Dict) -> Dict:
+        return {
+            "id": project.get("id"),
+            "name": project.get("project_name", ""),
+            "client": project.get("client_name", ""),
+            "category": archive_category_for(project.get("project_type", "")) or "",
+            "project_type": project.get("project_type", ""),
+            "status": project.get("status", "active"),
+            "client_work": project_workflow.client_work(project_workflow.ProjectProbe(project, None)),
+        }
+
+    def _restore_selection(self) -> Optional[str]:
+        """After the list is rebuilt: select the project you were on when it
+        is still listed, else the one last selected in these categories.
+        The tree's selection event then shows it. Returns its id."""
+        by_id = {p.get("id"): item for item, p in self.tree_item_to_project.items()}
+        candidates = ((self.selected_project or {}).get("id"),
+                      self._remembered_projects.get(self._memory_key()))
+        for pid in candidates:
+            item = by_id.get(pid) if pid else None
+            if item is not None:
+                self.project_tree.selection_set(item)
+                self.project_tree.focus(item)
+                self.project_tree.see(item)
+                return pid
+        return None
+
+    def select_project_by_id(self, project_id: str) -> bool:
+        """Select a listed project (list and grid). False when not listed."""
+        item = next((i for i, p in self.tree_item_to_project.items()
+                     if p.get("id") == project_id), None)
+        if item is None:
+            return False
+        self.project_tree.selection_set(item)
+        self.project_tree.see(item)
+        if self.view_mode.get() == "grid":
+            idx = next((i for i, p in enumerate(self.grid_projects)
+                        if p.get("id") == project_id), None)
+            if idx is not None:
+                self.grid_selected_index = idx
+                self.grid_selected_indices = {idx}
+                self._select_grid_card(idx)
+        return True
+
     def _clear_details(self):
         """Clear detail panel (nothing selected): just a one-line prompt."""
+        self._details_shown_for = None
         self.details_sections.pack_forget()
         self.details_empty_label.pack(fill=tk.X, padx=SIDE_PANEL_PAD, pady=(10, SIDE_PANEL_PAD))
 
@@ -4062,8 +4162,7 @@ class ProjectTrackerApp:
         self.order_details_btn.config(state=tk.DISABLED)
         self.invoice_btn.config(state=tk.DISABLED)
         self.print_details_btn.config(state=tk.DISABLED)
-        if getattr(self, "contacts_btn", None) is not None:
-            self.contacts_btn.config(state=tk.DISABLED)
+        self.record_btn.config(state=tk.DISABLED)
 
         # Hide the progress and the next step; Open Folder is primary again.
         self._show_workflow(None)
@@ -4073,6 +4172,8 @@ class ProjectTrackerApp:
 
     def _display_project_details(self, project: Dict):
         """Display project details in the side panel."""
+        self._details_shown_for = project
+        self._remember_project(project)
         self.details_empty_label.pack_forget()
         self.details_sections.pack(fill=tk.X)
 
@@ -4182,10 +4283,7 @@ class ProjectTrackerApp:
         self.order_details_btn.config(state=tk.NORMAL if has_order_link else tk.DISABLED)
         self.invoice_btn.config(state=tk.NORMAL if can_invoice else tk.DISABLED)
         self.print_details_btn.config(state=tk.NORMAL)
-        if getattr(self, "contacts_btn", None) is not None:
-            self.contacts_btn.config(
-                state=tk.NORMAL if project_workflow.client_work(
-                    project_workflow.ProjectProbe(project, None)) else tk.DISABLED)
+        self.record_btn.config(state=tk.NORMAL)
         self._stack_buttons([
             (self.project_details_row, True),
             (self.order_details_btn, has_order_link),
@@ -5037,12 +5135,13 @@ class ProjectTrackerApp:
         return bool(project) and roles_enabled() and project_workflow.client_work(
             project_workflow.ProjectProbe(project, None))
 
-    def _open_project_invoice(self, project: Dict) -> bool:
-        """Open a draft invoice for the project, filled in from its client
-        and contacts, over the tracker. Generating it puts a shortcut in the
-        project (ticking its Invoice step) and closes the window, leaving the
-        project selected. False when this project can't be invoiced here."""
-        if not self._can_invoice_project(project):
+    def _open_project_invoice(self, project: Dict, state=None, after=None) -> bool:
+        """Open a draft invoice for the project (or its saved draft), filled
+        in from its client and contacts, over the tracker. Generating it links
+        it to the project (ticking its Invoice step) and closes the window,
+        leaving the project selected; closing it keeps a draft. after() runs
+        either way. False when this project can't be invoiced here."""
+        if not project or not self._can_invoice_project(project):
             return False
         from ui_contact_roles import open_project_invoice
         project_id, path = project["id"], project.get("path", "")
@@ -5053,13 +5152,61 @@ class ProjectTrackerApp:
             self.refresh_project_list()
             self._select_project_by_path(path)
 
-        def done(_pdf):
+        def finished(message):
             if self.selected_project and self.selected_project.get("id") == project_id:
                 self.refresh_progress()
-            self._update_status("Invoice generated and linked to the project")
+            for window in list(self._record_windows.values()):
+                if window.winfo_exists() and window.project_id == project_id:
+                    window.refresh()
+            if message:
+                self._update_status(message)
+            if after:
+                after()
 
-        open_project_invoice(self.root, project_id, on_done=done,
+        open_project_invoice(self.root, project_id, state=state,
+                             on_done=lambda _pdf: finished("Invoice generated and linked to the project"),
+                             on_close=lambda: finished(""),
                              on_client_changed=client_changed)
+        return True
+
+    # ---- project record ---------------------------------------------------
+
+    def open_project_record(self, project_id: Optional[str] = None):
+        """Open (or bring forward) the record of a project: the selected
+        one, else the session's current project."""
+        if project_id is None:
+            project_id = (self.selected_project or {}).get("id") or \
+                ((self.session.project or {}).get("id") if self.session is not None else None)
+        if not project_id or self.db.get_project_by_id(project_id) is None:
+            self._update_status("Select a project first")
+            return None
+        window = self._record_windows.get(project_id)
+        if window is not None and window.winfo_exists():
+            window.show()
+            return window
+        from ui_project_record import ProjectRecordWindow
+        window = ProjectRecordWindow(self.root, project_id, tracker=self,
+                                     on_close=lambda: self._record_windows.pop(project_id, None))
+        self._record_windows[project_id] = window
+        return window
+
+    def focus_project(self, project_id: str) -> bool:
+        """Make a project the selected one again, e.g. coming back from
+        Business: listed even when the status filter would hide it, and
+        remembered for its category. Selected now when its category is
+        showing, otherwise the next time it is (on_show_project switches)."""
+        project = self.db.get_project_by_id(project_id)
+        if project is None:
+            return False
+        self._keep_visible_id = project_id
+        self.selected_project = project
+        own = archive_category_for(project.get("project_type", ""))
+        if own:
+            self._remembered_projects[own] = project_id
+        self._remembered_projects[self._memory_key()] = project_id
+        if not self.selected_categories or own in self.selected_categories:
+            self.refresh_project_list()
+            self.select_project_by_id(project_id)
         return True
 
     def _open_invoice(self):
@@ -5091,14 +5238,26 @@ class ProjectTrackerApp:
 
         # Archive
         self._update_status("Archiving project...")
-        success = ArchiveManager.archive_project(self.selected_project, self.db)
+        project = self.selected_project
+        success = ArchiveManager.archive_project(project, self.db)
 
         if success:
-            self._update_status("Project archived successfully")
-            self.refresh_project_list()
-            self._clear_details()
+            self._update_status("Project archived - it stays here until you select another one")
+            self._stay_on(project)
         else:
             self._update_status("Archive failed")
+
+    def _stay_on(self, project: Dict):
+        """Keep a project whose status just changed listed and selected,
+        showing its new state, until another project is selected."""
+        pid = project.get("id")
+        self._keep_visible_id = pid
+        self._details_shown_for = None  # its status changed: show it again
+        fresh = self.db.get_project_by_id(pid) or project
+        self.selected_project = fresh
+        self.refresh_project_list()
+        if not (self.select_project_by_id(pid) and self.view_mode.get() == "grid"):
+            self._display_project_details(fresh)
 
     def _unarchive_project(self):
         """Un-archive the selected project."""
@@ -5119,12 +5278,12 @@ class ProjectTrackerApp:
 
         # Un-archive
         self._update_status("Un-archiving project...")
-        success = ArchiveManager.unarchive_project(self.selected_project, self.db)
+        project = self.selected_project
+        success = ArchiveManager.unarchive_project(project, self.db)
 
         if success:
             self._update_status("Project restored successfully")
-            self.refresh_project_list()
-            self._clear_details()
+            self._stay_on(project)
         else:
             self._update_status("Un-archive failed")
 
@@ -5356,6 +5515,8 @@ def main():
     app = ProjectTrackerApp(root)
     root.bind('<Control-d>', lambda e: app.open_deck_for_selected())
     root.bind('<Control-D>', lambda e: app.open_deck_for_selected())
+    root.bind('<Control-i>', lambda e: app.open_project_record())
+    root.bind('<Control-I>', lambda e: app.open_project_record())
 
     try:
         root.mainloop()

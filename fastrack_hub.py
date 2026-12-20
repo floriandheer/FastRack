@@ -12,7 +12,8 @@ import os
 import sys
 import importlib
 import tkinter as tk
-from tkinter import ttk, font
+from tkinter import ttk, font, messagebox
+from typing import Dict, Optional
 import datetime
 import time
 import threading
@@ -68,14 +69,14 @@ from ui_pipeline_categories import (
     refresh_category_labels,
 )
 import pipeline_layout
-from pipeline_categories import apply_label_overrides
+from pipeline_categories import apply_label_overrides, archive_category as archive_category_for
 from ui_config_manager import ConfigManager
 from ui_settings_dialog import SettingsDialog
 from ui_category_settings import CategorySettingsDialog
 from category_settings import has_settings as has_category_settings
 from ui_script_runner import ScriptRunner
 from ui_keyboard_navigator import KeyboardNavigatorMixin
-from ui_session_state import SessionState, CHANGE_CATEGORIES, CHANGE_SCOPES
+from ui_session_state import SessionState, CHANGE_CATEGORIES, CHANGE_SCOPES, CHANGE_PROJECT
 
 # Get logger reference (configured in main())
 logger = get_logger("pipeline")
@@ -799,6 +800,8 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         # A project's Invoice step (without a WooCommerce order) opens the
         # Invoice Manager, which lives in the Business category.
         self.project_tracker.open_invoice_manager = lambda: self._select_category("BUSINESS")
+        # "Show in list" in a project record: back to the project's category.
+        self.project_tracker.on_show_project = self._show_project_category
 
         # Invoice Manager panel — created here but built lazily on
         # first Business selection so launch stays fast for users who
@@ -1420,6 +1423,54 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
             return
         self._ensure_invoice_manager()
         self._raise_right_panel("invoice")
+        self._update_business_context()
+
+    # ---- the project you came from ----------------------------------------
+
+    def _update_business_context(self):
+        """Business shows the current project (the one last selected in the
+        tracker) with what applies to it: a new invoice for it, its record,
+        and the way back to it."""
+        manager = self.invoice_manager
+        if manager is None or not hasattr(manager, "set_project_context"):
+            return
+        project = self.session.project
+        if not project:
+            manager.set_project_context(None)
+            return
+        pid = project["id"]
+        tracker = self.project_tracker
+        on_invoice = None
+        if project.get("client_work"):
+            def on_invoice():
+                row = tracker.db.get_project_by_id(pid)
+                if row is not None and not tracker._open_project_invoice(row, state=manager.state):
+                    messagebox.showinfo("Invoice", "This project can't be invoiced from here.",
+                                        parent=self.root)
+        manager.set_project_context(
+            project, on_invoice=on_invoice,
+            on_record=lambda: tracker.open_project_record(pid),
+            on_back=lambda: self._back_to_project(pid))
+
+    def _project_category_key(self, project: Dict) -> Optional[str]:
+        category = archive_category_for(project.get("project_type", "")) or project.get("category")
+        key = (category or "").upper()
+        return key if key in CREATIVE_CATEGORIES else None
+
+    def _back_to_project(self, project_id: str):
+        """Leave Business for the project's category, with it selected."""
+        tracker = self.project_tracker
+        project = tracker.db.get_project_by_id(project_id)
+        if project is None:
+            return
+        tracker.focus_project(project_id)
+        self._show_project_category(project)
+
+    def _show_project_category(self, project: Optional[Dict]):
+        key = self._project_category_key(project or {})
+        if key and key not in self.selected_categories:
+            self.session.set_categories([key])
+            self._flush_category_apply()
 
     def _detach_invoice_manager(self):
         """Pop the embedded Invoice Manager out into its own Toplevel.
@@ -1849,6 +1900,8 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         elif change == CHANGE_SCOPES:
             self.current_scopes = set(self.session.scopes)
             self._apply_scopes()
+        elif change == CHANGE_PROJECT:
+            self._update_business_context()
 
     def _apply_categories(self):
         """Push the current category selection to the UI (buttons, tools, tracker)."""
@@ -3696,6 +3749,9 @@ def main():
     # Open project deck shortcut
     root.bind('<Control-d>', lambda e: app.open_project_deck())
     root.bind('<Control-D>', lambda e: app.open_project_deck())
+    # Project record: everything about the current project
+    root.bind('<Control-i>', lambda e: app.open_project_record())
+    root.bind('<Control-I>', lambda e: app.open_project_record())
 
     # Start the main loop
     root.mainloop()

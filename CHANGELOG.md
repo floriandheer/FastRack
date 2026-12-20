@@ -8,6 +8,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **A project keeps its context across FastRack** — the tracker remembers the project you were on
+  per category: coming back to a category, a refresh or a sync selects it again, also after a
+  restart. A project you archive (or restore) stays listed and selected until you select another
+  one, so you can carry on with it (invoice it, open its folder). The selected project is the
+  session's current project: Business shows it in a bar under the top bar with **New invoice for
+  this project**, **Project record** and **← Back to project** (which returns to its category
+  with it selected; ✕ hides the bar for that project).
+- **Project record (Ctrl+I)** — everything about one project in one window, from the tracker's
+  side panel, the deck, Business or Ctrl+I: progress with the next step, invoicing (who it bills:
+  the project contact, else the company's billing default; the saved draft; the invoices linked to
+  it, click one to open its PDF), the WooCommerce order, where it is published (channels) and the
+  notes. It reads everything again when you come back to it. Replaces the separate "Client and
+  project contacts" button (Contacts… is in the record).
+- **Invoice a project from the project** — Invoice (side button or the workflow step) on client
+  work opens an invoice for that project in its own window, filled in from its client and contact;
+  a project without a real client asks for one first. Generating it links it to the project, puts a
+  shortcut in the project (`Outgoing`, else `_LIBRARY`) and closes the window with the project
+  still selected. Closing it unsent keeps an **unnumbered draft** per project (never an invoice
+  number, so numbering stays gapless), restored the next time and shown in the record; generating
+  removes it. Personal projects are never invoiced.
+- **The Invoice step reads the invoice registry** — an issued invoice linked to the project ticks
+  it ("invoice 012 · 2026-12-20"); a saved draft shows as "draft saved, not numbered yet". The
+  folder check (a shortcut or PDF in `_LIBRARY`/`Outgoing`) still counts.
+- **Photography projects for a client** — the Photo creation form has a Client field (required
+  unless Personal is ticked) and records that client instead of "Photo"; the folder keeps its
+  `Date_Location_Activity` name.
 - **Import Recording (Audio > DJ)** — moves a set from `Audio/_REC` into a new DJ project
   (`<date>_DJ_<Name>`, made from the DJ folder template, date and name taken from the file name)
   or an existing one, and can publish it to HYPHEN-V in the same step. It is moved, never copied
@@ -162,6 +188,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `requirements.txt` when present.
 
 ### Fixed
+- Moving a project's folder into `_Personal` now makes it personal (flag and "Personal" client) on
+  the next sync, also for a project moved before this fix; moving out leaves it as it was.
+- Grid view: after a view with no projects, the top of every card in the first row (colour bar and
+  name) was hidden behind an empty strip. The grid now draws only on its canvas.
 - **Trackpad scrolling works everywhere the mouse wheel does** — on Windows and macOS, a
   two-finger swipe now scrolls every scrollable area: the side panels, project grids and lists,
   the left column, Settings pages, and the tables and logs in every tool. Scrolling is

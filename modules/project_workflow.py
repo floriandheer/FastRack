@@ -122,6 +122,25 @@ class ProjectProbe:
         self._listings: Dict[str, List[os.DirEntry]] = {}
         self._unreadable = set()
         self.incomplete_reads = 0
+        self._invoices: Optional[List[Dict]] = None
+
+    def invoices(self) -> List[Dict]:
+        """The project's invoices in the invoice registry (project_context),
+        read once per assessment; none when it can't be read."""
+        if self._invoices is None:
+            try:
+                from project_context import invoices_for
+                self._invoices = invoices_for(self.project.get("id"))
+            except Exception:
+                self._invoices = []
+        return self._invoices
+
+    def invoice_draft(self) -> Optional[Dict]:
+        try:
+            from project_context import load_draft
+            return load_draft(self.project.get("id"))
+        except Exception:
+            return None
 
     def entries(self, path: Optional[Path]) -> List[os.DirEntry]:
         if path is None:
@@ -276,15 +295,23 @@ def photo_exported(p: ProjectProbe) -> Evidence:
 
 
 def invoice_filed(p: ProjectProbe) -> Evidence:
-    """An invoice (or a shortcut to the filed one in the bookkeeping
+    """An issued invoice linked to the project in the invoice registry;
+    else an invoice (or a shortcut to the filed one in the bookkeeping
     archive) in _LIBRARY - where WooCommerce orders get theirs - in an
     Outgoing folder - where the Invoice Manager's "WooCommerce project"
     invoice puts its shortcut - or in the project folder itself."""
+    issued = [i for i in p.invoices() if i.get("status") == "issued"]
+    if issued:
+        latest = issued[0]
+        more = f" (+{len(issued) - 1})" if len(issued) > 1 else ""
+        return Evidence(True, f"invoice {latest['number']} \u00b7 {latest.get('invoice_date', '')}{more}")
     folders = [p.child(p.root, LIBRARY_DIRNAME), *p.find_folders("outgoing"), p.root]
     for folder in folders:
         for name in p.files(folder, INVOICE_EXTENSIONS):
             if any(hint in name.lower() for hint in INVOICE_HINTS):
                 return Evidence(True, os.path.splitext(name)[0])
+    if p.invoice_draft():
+        return Evidence(False, "draft saved, not numbered yet")
     return Evidence(False, "none in _LIBRARY")
 
 

@@ -101,6 +101,9 @@ class InvoiceManager:
         self.topbar = TopBar(self.container, self.state, self._reload_active,
                              on_detach=on_detach)
         self.topbar.pack(side="top", fill="x")
+        # The project you came from (set by the host, see set_project_context).
+        self.project_bar = tk.Frame(self.container, bg=PALETTE["card_bg"])
+        self._project_bar_dismissed = None
 
         body = tk.Frame(self.container, bg=PALETTE["bg"])
         body.pack(side="top", fill="both", expand=True)
@@ -182,6 +185,42 @@ class InvoiceManager:
     # ----- nav ---------------------------------------------------------
 
     _active: Optional[str] = None
+
+    def set_project_context(self, project, *, on_invoice=None, on_record=None, on_back=None) -> None:
+        """Show (or hide, project=None) a bar under the top bar for the
+        project you came from: its name and what you can do for it here.
+        `project` is the session's summary dict (ui_session_state)."""
+        bar = self.project_bar
+        for child in bar.winfo_children():
+            child.destroy()
+        pid = (project or {}).get("id")
+        if not project or pid == self._project_bar_dismissed:
+            bar.pack_forget()
+            return
+        bg = bar.cget("bg")
+        from invoice_manager.widgets.buttons import primary_button, secondary_button
+        text = " \u00b7 ".join(p for p in (project.get("name"), project.get("client"),
+                                           project.get("category")) if p)
+        tk.Label(bar, text="\U0001F4C1  " + text, bg=bg, fg=PALETTE["text"],
+                 font=("Arial", 10, "bold"), anchor="w").pack(side="left", padx=(14, 10), pady=6)
+        if not project.get("client_work"):
+            tk.Label(bar, text="personal \u2014 not invoiced", bg=bg,
+                     fg=PALETTE["text_dim"], font=("Arial", 9)).pack(side="left")
+
+        def dismiss():
+            self._project_bar_dismissed = pid
+            bar.pack_forget()
+        close = tk.Label(bar, text="\u2715", bg=bg, fg=PALETTE["text_dim"],
+                         cursor="hand2", font=("Arial", 10))
+        close.pack(side="right", padx=(6, 12))
+        close.bind("<Button-1>", lambda _e: dismiss())
+        if on_back:
+            secondary_button(bar, "\u2190 Back to project", on_back).pack(side="right", padx=4, pady=4)
+        if on_record:
+            secondary_button(bar, "Project record", on_record).pack(side="right", padx=4, pady=4)
+        if on_invoice and project.get("client_work"):
+            primary_button(bar, "New invoice for this project", on_invoice).pack(side="right", padx=4, pady=4)
+        bar.pack(side="top", fill="x", after=self.topbar)
 
     def navigate(self, key: str) -> None:
         if key not in self.sections:

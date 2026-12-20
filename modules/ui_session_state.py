@@ -15,7 +15,7 @@ Stored formats:
 - scopes: set of strings drawn from ("personal", "client").
 """
 
-from typing import Callable, Iterable, List, Optional, Set
+from typing import Callable, Dict, Iterable, List, Optional, Set
 
 from shared_logging import get_logger
 
@@ -24,6 +24,10 @@ logger = get_logger(__name__)
 
 CHANGE_CATEGORIES = "categories"
 CHANGE_SCOPES = "scopes"
+# The project you are working on: the one last selected in the tracker. It
+# stays the current project while you visit Business and the other panels,
+# so they can offer what applies to it and a way back.
+CHANGE_PROJECT = "project"
 
 
 class SessionState:
@@ -38,6 +42,19 @@ class SessionState:
             if s in ("personal", "client")
         }
         self._listeners: List[Callable[[str], None]] = []
+        self._project: Optional[Dict] = None
+
+    @property
+    def project(self) -> Optional[Dict]:
+        """The current project, a summary dict: id, name, client, category,
+        project_type, status, client_work. None until one is selected."""
+        return dict(self._project) if self._project else None
+
+    def set_project(self, project: Optional[Dict]) -> None:
+        new = dict(project) if project else None
+        if new != self._project:
+            self._project = new
+            self._notify(CHANGE_PROJECT)
 
     @staticmethod
     def _dedup(items: Iterable[str]) -> List[str]:

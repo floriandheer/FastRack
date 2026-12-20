@@ -29,23 +29,51 @@ def open_roles(parent, *, state=None, project_id=None, contact_id=None, composer
         messagebox.showerror("Client contacts", str(exc), parent=parent)
 
 
-def invoice_window(parent, state, on_done=None):
+def invoice_window(parent, state, on_done=None, on_close=None):
     """A new invoice in its own window over the caller, which stays as it
-    was. Generating the invoice closes it and calls on_done(pdf_path)."""
+    was. Generating the invoice closes it and calls on_done(pdf_path).
+
+    For an invoice tied to a project (set_billing), closing the window with
+    changes keeps them as the project's unnumbered draft, restored the next
+    time; generating removes it. on_close() runs when it is closed unsent.
+    """
+    import project_context
     from invoice_manager.sections.compose import ComposeSection
     win = tk.Toplevel(parent)
     win.title("New invoice")
     win.geometry("1100x780")
     form = ComposeSection(win, state)
     form.mount()
+    form.draft_baseline = None   # set once the form is filled for a project
+
+    def project_id():
+        return form._binding[1] if form._binding else None
 
     def generated(pdf):
+        project_context.discard_draft(project_id())
         try:
             win.destroy()
         finally:
             if on_done:
                 on_done(pdf)
+
+    def close():
+        pid = project_id()
+        if pid and form.draft_baseline is not None and form.draft_fields() != form.draft_baseline:
+            try:
+                project_context.save_draft(pid, form.draft_fields())
+            except (OSError, ValueError) as exc:
+                if not messagebox.askyesno(
+                        "Invoice draft", f"The draft could not be saved:\n{exc}\n\nClose anyway?",
+                        parent=win):
+                    return
+        win.destroy()
+        if on_close:
+            on_close()
+
     form.on_generated = generated
+    win.protocol("WM_DELETE_WINDOW", close)
+    win.bind("<Escape>", lambda _e: close())
     return form
 
 
@@ -59,14 +87,17 @@ def _resolve_client_name(typed):
         return typed.strip()
 
 
-def open_project_invoice(parent, project_id, *, state=None, on_done=None, on_client_changed=None):
-    """Open a draft invoice for the project, filled in from its client.
+def open_project_invoice(parent, project_id, *, state=None, on_done=None, on_client_changed=None,
+                         on_close=None):
+    """Open a draft invoice for the project, filled in from its client, or
+    the draft saved for it earlier.
 
     Personal projects are refused. A project without a real client (older
     photography projects say "Photo") asks for one and saves it on the
     project, then calls on_client_changed(). When nobody can be picked as
     the recipient, the contacts window opens on the project instead.
-    on_done(pdf_path) runs once the invoice is generated.
+    on_done(pdf_path) runs once the invoice is generated, on_close() when
+    its window is closed without generating.
     Returns the invoice form, the contacts window, or None.
     """
     if not enabled():
@@ -100,10 +131,9 @@ def open_project_invoice(parent, project_id, *, state=None, on_done=None, on_cli
             client = directory.company(owner)
             recipient = directory.recipient(client, owner)
             if recipient is None:
-                return RolesWindow(parent, directory, state, project_id, None, None, on_done)
-            form = invoice_window(parent, state, on_done)
-            form.set_billing(client.key, directory.details(client), directory.members(client),
-                             recipient.key, directory.get(owner))
+                return RolesWindow(parent, directory, state, project_id, None, None, on_done, on_close)
+            form = invoice_window(parent, state, on_done, on_close)
+            fill_project_invoice(form, directory, client, recipient, owner)
             directory.db.close()
             return form
         except Exception:
@@ -114,10 +144,26 @@ def open_project_invoice(parent, project_id, *, state=None, on_done=None, on_cli
         return None
 
 
+def fill_project_invoice(form, directory, client, recipient, project=None):
+    """Bind the form to the client (and project) and fill it in: from the
+    project's saved draft when there is one, else from the client."""
+    import project_context
+    form.set_billing(client.key, directory.details(client), directory.members(client),
+                     recipient.key, directory.get(project) if project else None)
+    draft = project_context.load_draft(project.key) if project else None
+    if draft:
+        form.restore_draft(draft)
+        form.frame.winfo_toplevel().title("Invoice draft")
+    if hasattr(form, "draft_baseline"):
+        form.draft_baseline = form.draft_fields()
+
+
 class RolesWindow:
-    def __init__(self, parent, directory, state, project_id, contact_id, composer, on_done=None):
+    def __init__(self, parent, directory, state, project_id, contact_id, composer, on_done=None,
+                 on_close=None):
         self.store, self.state, self.composer = directory, state, composer
         self.on_done = on_done
+        self.on_close = on_close
         self.focus_contact = Ref("contact", str(contact_id)) if contact_id else None
         if project_id and is_personal(directory.get(Ref("project", project_id))):
             raise ValueError("Personal projects have no client contacts.")
@@ -303,11 +349,13 @@ class RolesWindow:
                 raise ValueError("Choose a linked recipient or set the billing default.")
         form = self.composer
         if form is None:
-            form = invoice_window(self.window.master, self.state, self.on_done)
-        elif form._m_customer.get() and not messagebox.askyesno("Change billing details",
-                "Replace the billing fields? Line items and notes will stay in place.",parent=self.window):
-            return
-        form.set_billing(self.client.key,self.store.details(self.client),members,recipient.key,
-                         self.store.get(project) if project else None)
+            form = invoice_window(self.window.master, self.state, self.on_done, self.on_close)
+            fill_project_invoice(form, self.store, self.client, recipient, project)
+        else:
+            if form._m_customer.get() and not messagebox.askyesno("Change billing details",
+                    "Replace the billing fields? Line items and notes will stay in place.",parent=self.window):
+                return
+            form.set_billing(self.client.key,self.store.details(self.client),members,recipient.key,
+                             self.store.get(project) if project else None)
         self.window.destroy()
         return form

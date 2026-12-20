@@ -509,6 +509,15 @@ class KeyboardNavigatorMixin:
         if tracker is not None and hasattr(tracker, 'open_deck_for_selected'):
             tracker.open_deck_for_selected()
 
+    def open_project_record(self):
+        """Open the record of the current project (Ctrl+I): the tracker's
+        selected project, or the one you came from (e.g. while in Business)."""
+        if not self._should_handle_keyboard():
+            return
+        tracker = getattr(self, 'project_tracker', None)
+        if tracker is not None and hasattr(tracker, 'open_project_record'):
+            tracker.open_project_record()
+
     def _new_project(self):
         """Create new project for current category (Ctrl+N)."""
         if hasattr(self, 'project_tracker') and self.project_tracker:

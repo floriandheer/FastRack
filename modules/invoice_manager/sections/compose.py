@@ -419,6 +419,47 @@ class ComposeSection(Section):
         self._binding = (*self._binding[:2], str(person["id"]))
         self._m_email.set(person["email"])
 
+    # ----- Unnumbered drafts (project_context) ---------------------------
+
+    def draft_fields(self) -> Dict[str, Any]:
+        """The manual form as a JSON-safe dict, to keep it for later."""
+        return {
+            "company": self._m_company.get(),
+            "year": self._m_year.get(),
+            "invoice_date": self._m_date.get(),
+            "customer_name": self._m_customer.get(),
+            "customer_vat": self._m_vat.get(),
+            "customer_email": self._m_email.get(),
+            "customer_address": self._m_address.get("1.0", "end").strip(),
+            "notes": self._m_notes.get(),
+            "line_items": [li.to_dict() for li in self._line_items],
+            "expense_items": [li.to_dict() for li in self._expense_items],
+            "recipient_id": self._binding[2] if self._binding else None,
+        }
+
+    def restore_draft(self, draft: Dict[str, Any]) -> None:
+        """Put a saved draft back into the manual form (after set_billing,
+        which bound the invoice to its project and client)."""
+        for var, key in ((self._m_company, "company"), (self._m_year, "year"),
+                         (self._m_date, "invoice_date"), (self._m_customer, "customer_name"),
+                         (self._m_vat, "customer_vat"), (self._m_email, "customer_email"),
+                         (self._m_notes, "notes")):
+            if draft.get(key) is not None:
+                var.set(draft[key])
+        if draft.get("customer_address") is not None:
+            self._m_address.delete("1.0", "end")
+            self._m_address.insert("1.0", draft["customer_address"])
+        self._line_items[:] = [LineItem.from_dict(d) for d in draft.get("line_items", [])]
+        self._expense_items[:] = [LineItem.from_dict(d) for d in draft.get("expense_items", [])]
+        self._refresh_items()
+        recipient = draft.get("recipient_id")
+        people = getattr(self, "_people", None) or []
+        index = next((i for i, p in enumerate(people) if str(p["id"]) == str(recipient)), None)
+        if self._binding and index is not None:
+            self._recipients.current(index)
+            self._binding = (*self._binding[:2], str(people[index]["id"]))
+            # The draft's e-mail stays: it may have been edited by hand.
+
     def _reset_manual(self):
         self._project_folder = None
         if self._binding:

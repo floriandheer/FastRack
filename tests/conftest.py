@@ -9,6 +9,10 @@ from pathlib import Path
 # at an empty folder of the run's own, so every test sees the shipped layout.
 os.environ["FASTRACK_PIPELINE_LAYOUT"] = str(
     Path(tempfile.mkdtemp(prefix="fastrack_layout_")) / "pipeline_layout.json")
+# Nor the real invoice registry or saved invoice drafts (project_context).
+_scratch = Path(tempfile.mkdtemp(prefix="fastrack_context_"))
+os.environ["FASTRACK_INVOICE_DB"] = str(_scratch / "invoices.sqlite")
+os.environ["FASTRACK_DRAFTS_DIR"] = str(_scratch / "invoice_drafts")
 
 import pytest
 

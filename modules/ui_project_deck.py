@@ -91,12 +91,10 @@ class ProjectDeckWindow(tk.Toplevel):
         )
         open_btn.pack(fill=tk.X, pady=(0, 6))
 
-        from contact_roles import enabled as roles_enabled, is_personal
-        if roles_enabled() and not is_personal(project):
-            from ui_contact_roles import open_roles
-            make_button(container, text="Client and project contacts",
-                        command=lambda: open_roles(self, project_id=project["id"]),
-                        bg="#238636", fg="white").pack(fill=tk.X, pady=3)
+        make_button(container, text="\U0001F4CB Project record",
+                    command=lambda: self._tracker_app.open_project_record(project["id"]),
+                    bg="#21262d", fg="white", font=("Arial", 9), relief=tk.FLAT,
+                    cursor="hand2", padx=15, pady=5).pack(fill=tk.X, pady=(0, 6))
         actions = self._tracker_app._project_actions(project)
         if not actions:
             tk.Label(
