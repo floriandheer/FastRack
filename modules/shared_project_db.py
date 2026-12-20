@@ -440,8 +440,13 @@ class ProjectDatabase:
         """Public method to manually save the database (for bulk operations)."""
         self._save()
 
-    def sync_location(self, project_id, path, base_directory, status, is_sandbox):
-        """Stage a folder move as part of a sync or sandbox promotion."""
+    def sync_location(self, project_id, path, base_directory, status, is_sandbox, is_personal=False):
+        """Stage a folder move as part of a sync or sandbox promotion.
+
+        is_personal: the folder is now inside a _Personal folder, which makes
+        the project personal. False leaves it as it was: personal projects
+        also live outside _Personal (DJ sets, sandboxes, older archives).
+        """
         project = self.get_project_by_id(project_id)
         if project is None:
             raise KeyError(project_id)
@@ -453,6 +458,28 @@ class ProjectDatabase:
             project["archived_date"] = now if status == "archived" else None
         project.setdefault("metadata", {})["is_sandbox"] = is_sandbox
         project["updated_at"] = now
+        if is_personal:
+            self.mark_personal(project_id, auto_save=False)
+
+    def mark_personal(self, project_id: str, auto_save: bool = True) -> bool:
+        """Make a project personal: flag it and move it to the "Personal"
+        client, so it leaves invoicing. Returns True when anything changed."""
+        project = self.get_project_by_id(project_id)
+        if project is None:
+            raise KeyError(project_id)
+        changed = False
+        metadata = project.setdefault("metadata", {})
+        if not metadata.get("is_personal"):
+            metadata["is_personal"] = True
+            changed = True
+        if (project.get("client_name") or "").lower() != "personal":
+            self.set_project_client(project_id, "Personal", auto_save=False)
+            changed = True
+        if changed:
+            project["updated_at"] = datetime.now().isoformat()
+            if auto_save:
+                self._save()
+        return changed
 
     def remove_synced_projects(self, ids):
         """Stage removals identified by the existing folder scanner."""
@@ -563,6 +590,37 @@ class ProjectDatabase:
         if auto_save:
             self._save()
         logger.debug(f"Updated project metadata: {project_id} -> {metadata_updates}")
+
+    def set_project_client(self, project_id: str, client_name: str, auto_save: bool = True) -> str:
+        """
+        Point a project at another client, found by name (case-insensitive)
+        or created. Record only: the folder is never renamed or moved.
+
+        Returns:
+            The client's ID
+        """
+        client_name = (client_name or "").strip()
+        if not client_name:
+            raise ValueError("Enter a client name")
+        project = self.get_project_by_id(project_id)
+        if not project:
+            raise ValueError("Project not found. Refresh the project list.")
+        old_id = project.get("client_id")
+        client_id = self.add_or_update_client(
+            client_name, client_name.lower() == "personal", auto_save=False)
+        for client in self.data["clients"]:
+            # add_or_update_client counted this project for the new client;
+            # take it off the old one (or undo the count when unchanged).
+            if client["id"] == old_id:
+                client["project_count"] = max(0, client.get("project_count", 0) - 1)
+            if client["id"] == client_id:
+                project["client_name"] = client["name"]
+        project["client_id"] = client_id
+        project["updated_at"] = datetime.now().isoformat()
+        if auto_save:
+            self._save()
+        logger.info(f"Project {project_id} client -> {project['client_name']!r}")
+        return client_id
 
     def rename_project(self, project_id: str, new_project_name: str,
                         new_path: Optional[str] = None,

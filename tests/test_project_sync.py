@@ -181,3 +181,71 @@ def test_new_import_gets_hidden_identity(marked):
     assert identity.read(new) == by_name(marked.db, "Logo")["id"]
     assert identity.hidden(new / identity.NAME)
     assert sync(marked.db) == {"added": 0, "moved": 0, "removed": 0}
+
+
+# ---- a folder moved into _Personal makes the project personal ---------------
+
+RUBEN = "2026-12-12_Meerskant_Ruben & Brax"
+
+
+def _client_photo(db, active):
+    (active / "Photo" / RUBEN).mkdir()
+    fpe.ProjectImporter.apply_sync(db, fpe.ProjectImporter.plan_sync(db, snapshot(db)))
+    row = by_name(db, "Ruben & Brax")
+    assert row["client_name"] == "Photo" and not row["metadata"]["is_personal"]
+    return row["id"]
+
+
+def _move_to_personal(active):
+    return Path(shutil.move(str(active / "Photo" / RUBEN), str(active / "Photo" / "_Personal" / RUBEN)))
+
+
+def _assert_personal(db, project_id, folder):
+    row = ProjectDatabase(db.db_path).get_project_by_id(project_id)  # as saved
+    assert row["path"] == str(folder)
+    assert row["metadata"]["is_personal"] is True
+    assert row["client_name"] == "Personal"
+    personal = next(c for c in ProjectDatabase(db.db_path).data["clients"] if c["id"] == row["client_id"])
+    assert personal["name"] == "Personal"
+
+
+def test_moving_a_client_project_into_personal_makes_it_personal(work):
+    project_id = _client_photo(work.db, work.active)
+    folder = _move_to_personal(work.active)
+    assert sync(work.db) == {"added": 0, "moved": 1, "removed": 0}
+    _assert_personal(work.db, project_id, folder)
+
+
+def test_moving_into_personal_with_identities(marked):
+    project_id = _client_photo(marked.db, marked.active)
+    folder = _move_to_personal(marked.active)
+    assert sync(marked.db) == {"added": 0, "moved": 1, "removed": 0}
+    _assert_personal(marked.db, project_id, folder)
+
+
+def test_a_project_already_moved_into_personal_is_fixed_by_the_next_sync(marked):
+    # What happened before syncs marked moves: the location was updated, the
+    # project stayed client work.
+    db = marked.db
+    project_id = _client_photo(db, marked.active)
+    folder = _move_to_personal(marked.active)
+    db.sync_location(project_id, str(folder), str(folder.parent), "active", False)
+    db.save()
+    full = lambda: fpe.ProjectImporter.plan_sync(db, db.get_all_projects("all"))
+    assert full() == {"add": [], "move": [], "remove": [], "personal": [project_id]}
+    assert fpe.ProjectImporter.apply_sync(db, full()) == {
+        "added": 0, "moved": 0, "removed": 0, "personal": 1}
+    _assert_personal(db, project_id, folder)
+    assert full() == {"add": [], "move": [], "remove": []}
+
+
+def test_moving_out_of_personal_leaves_a_project_personal(work):
+    # Personal projects also live outside _Personal (DJ sets, sandboxes), so
+    # leaving _Personal says nothing about who the project is for.
+    walk = by_name(work.db, "Walk")
+    assert walk["client_name"] == "Personal" and walk["metadata"]["is_personal"]
+    shutil.move(str(work.active / "Photo" / "_Personal" / "2025-10-19_Zele_Walk"),
+                str(work.active / "Photo" / "2025-10-19_Zele_Walk"))
+    assert sync(work.db) == {"added": 0, "moved": 1, "removed": 0}
+    walk = by_name(work.db, "Walk")
+    assert walk["client_name"] == "Personal" and walk["metadata"]["is_personal"]

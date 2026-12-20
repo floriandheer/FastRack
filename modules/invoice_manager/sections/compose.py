@@ -43,6 +43,27 @@ from invoice_manager.widgets.tree import make_treeview
 logger = get_logger("invoice_manager.compose")
 
 
+def link_invoice_into_project(pdf: Path, folder) -> Optional[Path]:
+    """Put a shortcut to a filed invoice in its project, where the project's
+    Invoice step looks for it: a top-level Outgoing folder when the project
+    has one, else _LIBRARY. Never fails the invoice: problems are logged."""
+    try:
+        root = Path(folder)
+        if not root.is_dir():
+            logger.warning(f"Project folder not found, no invoice shortcut: {root}")
+            return None
+        target = next((child for child in sorted(root.iterdir())
+                       if child.is_dir() and "outgoing" in child.name.lower()), None)
+        if target is None:
+            from shared_project_docs import ensure_library_dir
+            target = ensure_library_dir(root)
+        from invoice_manager.core.filer import create_shortcut
+        return create_shortcut(target / (Path(pdf).stem + ".lnk"), Path(pdf))
+    except Exception as e:
+        logger.warning(f"Could not link the invoice into {folder}: {e}")
+        return None
+
+
 class ComposeSection(Section):
     title = "Compose"
     sidebar_key = "compose"
@@ -53,6 +74,13 @@ class ComposeSection(Section):
 
     def __init__(self, parent, state):
         super().__init__(parent, state)
+        self._binding = None
+        # The bound project's folder: a generated invoice puts a shortcut to
+        # its PDF there, which ticks the project's Invoice step.
+        self._project_folder = None
+        # Called with the PDF path after a manual invoice is generated, in
+        # place of resetting the form (the window opened for a project closes).
+        self.on_generated = None
         self._mode = self.MODE_MANUAL
         self._line_items: List[LineItem] = []
         self._expense_items: List[LineItem] = []
@@ -76,6 +104,15 @@ class ComposeSection(Section):
         self._mode_chips.add(self.MODE_MANUAL, "Manual invoice", selected=True)
         self._mode_chips.add(self.MODE_WC,     "WooCommerce project")
         self._mode_chips.pack(side="left")
+
+        from contact_roles import enabled as roles_enabled
+        if roles_enabled():
+            from ui_contact_roles import open_roles
+            secondary_button(toggle_row, "Bill a client",
+                lambda: open_roles(self.frame, state=self.state, composer=self)
+            ).pack(side="left", padx=8)
+            self._recipients = ttk.Combobox(toggle_row, state="readonly", width=38)
+            self._recipients.bind("<<ComboboxSelected>>", self._select_recipient)
 
         # Mode panes — only one visible at a time
         self._pane_host = tk.Frame(wrap, bg=C["bg"])
@@ -355,7 +392,39 @@ class ComposeSection(Section):
         self._t_vat.set(format_money(vat))
         self._t_total.set(format_money(sub + vat))
 
+    def set_billing(self, client_id, company, people, recipient_id, project):
+        self._switch_mode(self.MODE_MANUAL)
+        self._mode_chips.select(self.MODE_MANUAL)
+        self._people = people
+        self._binding = (client_id, project["id"] if project else None, recipient_id)
+        from contact_roles import project_folder
+        self._project_folder = project_folder(project) if project else None
+        self._customer_cb.configure(state="disabled")
+        self._m_customer.set(company["legal_name"])
+        self._m_vat.set(company["vat"])
+        self._m_address.delete("1.0", "end")
+        self._m_address.insert("1.0", company["address"])
+        self._recipients.configure(values=[
+            f"{person['display_name']} / {person['email']} (#{person['id']})" for person in people])
+        self._recipients.current(next(i for i,p in enumerate(people) if str(p["id"]) == recipient_id))
+        self._recipients.pack(side="left", padx=6)
+        self._select_recipient()
+        issuer = self._current_company()
+        if project and issuer and not self._line_items:
+            self._line_items.append(LineItem(project["project_name"], 1, 0, issuer.default_vat_rate))
+            self._refresh_items()
+
+    def _select_recipient(self, _event=None):
+        person = self._people[self._recipients.current()]
+        self._binding = (*self._binding[:2], str(person["id"]))
+        self._m_email.set(person["email"])
+
     def _reset_manual(self):
+        self._project_folder = None
+        if self._binding:
+            self._binding = None
+            self._recipients.pack_forget()
+            self._customer_cb.configure(state="normal")
         self._m_customer.set("")
         self._m_vat.set("")
         self._m_email.set("")
@@ -401,6 +470,8 @@ class ComposeSection(Section):
         """Trace handler: only fill when the typed value EXACTLY matches a
         known contact, so partial typing doesn't clobber the user's edits.
         """
+        if self._binding:
+            return
         name = self._m_customer.get()
         if name in self._contacts_by_name:
             self._fill_from_contact(name)
@@ -468,29 +539,27 @@ class ComposeSection(Section):
             self.frame.configure(cursor="watch")
         except tk.TclError:
             pass
+        # Snapshot the whole form on the Tk thread, including the selected recipient.
+        draft = {
+            "company_key": company.key, "invoice_date": invoice_date_str,
+            "customer_name": customer, "customer_vat": self._m_vat.get().strip(),
+            "customer_email": self._m_email.get().strip(),
+            "customer_address": self._m_address.get("1.0", "end").strip(),
+            "line_items": list(self._line_items), "expense_items": list(self._expense_items),
+            "currency": self.state.config.currency, "source": "manual", "source_ref": None,
+            "notes": self._m_notes.get().strip(), "contact_binding": self._binding,
+            # Not stored in the registry; the worker links the PDF there.
+            "project_folder": self._project_folder if self._binding else None,
+        }
         threading.Thread(
             target=self._generate_worker,
-            args=(company, year, invoice_date_str, customer, template_path, debug_mode),
+            args=(company, year, invoice_date_str, customer, template_path, debug_mode, draft),
             daemon=True,
         ).start()
 
     def _generate_worker(self, company: Company, year: int, invoice_date_str: str,
-                         customer: str, template_path: Path, debug_mode: bool):
+                         customer: str, template_path: Path, debug_mode: bool, draft: Dict):
         try:
-            draft = {
-                "company_key": company.key,
-                "invoice_date": invoice_date_str,
-                "customer_name": customer,
-                "customer_vat": self._m_vat.get().strip(),
-                "customer_email": self._m_email.get().strip(),
-                "customer_address": self._m_address.get("1.0", "end").strip(),
-                "line_items": self._line_items,
-                "expense_items": self._expense_items,
-                "currency": self.state.config.currency,
-                "source": "manual",
-                "source_ref": None,
-                "notes": self._m_notes.get().strip(),
-            }
             row = self.state.registry.reserve_and_return_row(year, draft)
             invoice_id = row["id"]
             sequence = row["sequence"]
@@ -510,8 +579,8 @@ class ComposeSection(Section):
                 tmp_odt = Path(td) / f"{template_path.stem}_{sequence:03d}.odt"
                 render_odt(
                     template_path, tmp_odt, ctx,
-                    _li_ctx(self._line_items),
-                    expense_items=_li_ctx(self._expense_items),
+                    _li_ctx(draft["line_items"]),
+                    expense_items=_li_ctx(draft["expense_items"]),
                 )
                 soffice = self.state.config.resolve_soffice_path()
                 pdf_tmp = odt_to_pdf(tmp_odt, Path(td), soffice_path=soffice)
@@ -523,6 +592,8 @@ class ComposeSection(Section):
                     invoice_date_str, sequence, customer, move=True,
                 )
             self.state.registry.finalize_invoice(invoice_id, str(final_pdf))
+            if draft.get("project_folder") and not debug_mode:
+                link_invoice_into_project(final_pdf, draft["project_folder"])
             self.frame.after(0, self._on_generated, final_pdf, debug_mode)
         except (TemplateError, PdfExportError) as e:
             logger.exception("Render failed")
@@ -548,6 +619,9 @@ class ComposeSection(Section):
             self.state.resolve_pdf_open(final_pdf)
         else:
             messagebox.showinfo("Invoice generated", f"Saved to:\n{final_pdf}")
+        if self.on_generated:
+            self.on_generated(final_pdf)
+            return
         self._reset_manual()
 
     def _template_context(self, company: Company, row: Dict[str, Any]) -> Dict[str, str]:
@@ -806,6 +880,11 @@ class ComposeSection(Section):
 
     def _switch_mode(self, mode: str) -> None:
         self._mode = mode
+        if self._binding:
+            if mode == self.MODE_MANUAL:
+                self._recipients.pack(side="left", padx=6)
+            else:
+                self._recipients.pack_forget()
         if self._manual_pane:
             self._manual_pane.pack_forget()
         if self._wc_pane:

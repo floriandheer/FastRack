@@ -354,6 +354,11 @@ class InvoiceRegistry:
                     """,
                     payload,
                 )
+                binding = draft.get("contact_binding")
+                if binding:
+                    from contact_roles import link_invoice
+                    invoice_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+                    link_invoice(conn, invoice_id, binding)
                 conn.execute("COMMIT;")
                 logger.info(
                     f"Reserved invoice #{next_seq} for {year} "

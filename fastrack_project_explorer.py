@@ -767,6 +767,7 @@ class ProjectImporter:
                             "marker": marker,
                             "status": status,
                             "is_sandbox_origin": is_sandbox_dir,
+                            "is_personal_origin": "_Personal" in category,
                         })
                 except Exception:
                     folders.extend(found)  # keep what was read, but this root
@@ -855,8 +856,42 @@ class ProjectImporter:
         """
         folders, roots = collected if collected is not None else cls.collect_folders(
             identities=db.uses_identities)
-        if db.uses_identities:
-            return cls._identity_plan(db, snapshot, folders)
+        plan = (cls._identity_plan(db, snapshot, folders) if db.uses_identities
+                else cls._legacy_plan(db, snapshot, folders, roots))
+        personal = cls._personal_fixes(db, snapshot, folders)
+        if personal:
+            plan["personal"] = personal
+        return plan
+
+    @staticmethod
+    def _row_is_personal(row: Dict) -> Optional[bool]:
+        """Whether a project row (or a sync snapshot entry) is fully personal:
+        flagged and on the "Personal" client. None when the entry doesn't say."""
+        if "personal" in row:
+            return bool(row["personal"])
+        if "metadata" not in row and "client_name" not in row:
+            return None
+        return (bool((row.get("metadata") or {}).get("is_personal"))
+                and (row.get("client_name") or "").strip().lower() == "personal")
+
+    @classmethod
+    def _personal_fixes(cls, db, snapshot, folders) -> List[str]:
+        """Projects already at a folder inside a _Personal folder that are not
+        marked personal (moved there in Explorer before a sync knew to mark
+        them). Only this direction: personal projects also live elsewhere."""
+        rows = {cls._path_key(db, row.get("path")): row for row in snapshot}
+        fixes = []
+        for folder in folders:
+            if not folder.get("is_personal_origin"):
+                continue
+            row = rows.get(cls._path_key(db, folder["path"])) or rows.get(
+                cls._path_key(db, folder.get("scanned_path", folder["path"])))
+            if row is not None and cls._row_is_personal(row) is False:
+                fixes.append(row["id"])
+        return fixes
+
+    @classmethod
+    def _legacy_plan(cls, db, snapshot, folders, roots) -> Dict:
         key = lambda p: cls._path_key(db, p)
 
         known = {key(row.get("path")) for row in snapshot}
@@ -990,8 +1025,16 @@ class ProjectImporter:
                     continue
             db.sync_location(project_id, folder_info["path"], folder_info["base_dir"],
                              folder_info.get("status", row.get("status")),
-                             folder_info.get("is_sandbox_origin", False))
+                             folder_info.get("is_sandbox_origin", False),
+                             folder_info.get("is_personal_origin", False))
             stats["moved"] += 1
+
+        made_personal = 0
+        for project_id in plan.get("personal", []):
+            if db.get_project_by_id(project_id) is not None and db.mark_personal(project_id, auto_save=False):
+                made_personal += 1
+        if made_personal:
+            stats["personal"] = made_personal
 
         remove = set(plan.get("remove", []))
         if remove and not db.uses_identities:
@@ -2052,14 +2095,15 @@ class ProjectTrackerApp:
         # Canvas with scrollbar for grid
         self.grid_canvas = tk.Canvas(self.grid_frame, bg="#0d1117", highlightthickness=0, bd=0, takefocus=True)
         grid_scrollbar = ttk.Scrollbar(self.grid_frame, orient=tk.VERTICAL, command=self.grid_canvas.yview)
-        self.grid_inner = tk.Frame(self.grid_canvas, bg="#0d1117", highlightthickness=0, bd=0)
 
         self.grid_canvas.configure(yscrollcommand=grid_scrollbar.set)
         grid_scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
         self._grid_scrollbar = grid_scrollbar
         self.grid_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-
-        self.grid_window = self.grid_canvas.create_window((0, 0), window=self.grid_inner, anchor="nw")
+        # Everything in the grid is drawn on the canvas itself. No widget is
+        # embedded in it: Tk draws embedded windows above canvas items, and a
+        # frame that once held a label keeps its height after the label goes,
+        # which hid the top of the first row of cards.
 
         # Bind resize and scroll events
         self.grid_canvas.bind("<Configure>", self._on_grid_canvas_resize)
@@ -2372,6 +2416,15 @@ class ProjectTrackerApp:
         # Project Details shares its row with a small Print button, which
         # prints the project's facts, Project_Details.txt and tracker notes
         # on the receipt printer (available for every project).
+        from contact_roles import enabled as roles_enabled
+        if roles_enabled():
+            from ui_contact_roles import open_roles
+            self.contacts_btn = make_flat_button(
+                documents, "Client and project contacts",
+                lambda: self.selected_project and open_roles(self.root, project_id=self.selected_project["id"]),
+                bg="#262c36", fg="white", hover_bg="#30363d", font=("Arial", 9),
+                state=tk.DISABLED)
+            self.contacts_btn.pack(fill=tk.X, pady=3)
         self.project_details_row = tk.Frame(documents, bg=bg)
         self.print_details_btn = make_flat_button(
             self.project_details_row, "Print", self._print_project_details,
@@ -2383,7 +2436,7 @@ class ProjectTrackerApp:
                                                self._open_project_details)
         self.project_details_btn.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.order_details_btn = side_button(documents, "🧾", "Order Details", self._open_order_details)
-        self.invoice_btn = side_button(documents, "💳", "Invoice", self._open_invoice)
+        self.invoice_btn = side_button(documents, "💳", "Invoice", self._invoice_clicked)
 
         # --- Actions: project-context scripts ---
         # Populated in _populate_actions_section from the selected project's
@@ -2530,6 +2583,7 @@ class ProjectTrackerApp:
     # height than fits can never squeeze the footer away.
     FOOTER_PACK = dict(side=tk.BOTTOM, fill=tk.X, padx=10, pady=(0, 8))
 
+    GRID_EMPTY_TOP = 20  # where "No projects found" sits on the empty grid
     FAB_SIZE = 44      # the green "+" square
     FAB_MARGIN = 16    # its distance from the list's bottom and the scrollbar
 
@@ -3324,8 +3378,8 @@ class ProjectTrackerApp:
         return int(base_card_size * scale)
 
     def _on_grid_canvas_resize(self, event):
-        """Handle grid canvas resize to adjust inner frame width and repopulate."""
-        self.grid_canvas.itemconfig(self.grid_window, width=event.width)
+        """Keep the empty-grid message centred and repopulate on resize."""
+        self.grid_canvas.coords("grid_empty", event.width / 2, self.GRID_EMPTY_TOP)
         # Repopulate grid when resized to adjust number of columns
         if self.view_mode.get() == "grid" and self.tree_item_to_project:
             cols = max(1, event.width // (self._get_scaled_card_size() + 16))
@@ -3366,16 +3420,15 @@ class ProjectTrackerApp:
         # ~1.5 ms per widget on layout, so a grid of 75 cards (450 widgets)
         # took most of a second to appear. Dropping the items is instant.
         self.grid_canvas.delete("card")
-        for widget in self.grid_inner.winfo_children():
-            widget.destroy()
 
         # Get current projects (use the same data as list view)
         projects = list(self.tree_item_to_project.values())
 
         if not projects:
-            no_projects = tk.Label(self.grid_inner, text="No projects found",
-                                  bg="#0d1117", fg="#8b949e", font=("Arial", 11))
-            no_projects.pack(pady=20)
+            self.grid_canvas.create_text(
+                max(1, self.grid_canvas.winfo_width()) / 2, self.GRID_EMPTY_TOP,
+                text="No projects found", fill="#8b949e", font=("Arial", 11),
+                anchor="n", tags=("card", "grid_empty"))
             self.grid_selected_index = -1
             self.grid_canvas.configure(scrollregion=(0, 0, 1, 1))
             return
@@ -4009,6 +4062,8 @@ class ProjectTrackerApp:
         self.order_details_btn.config(state=tk.DISABLED)
         self.invoice_btn.config(state=tk.DISABLED)
         self.print_details_btn.config(state=tk.DISABLED)
+        if getattr(self, "contacts_btn", None) is not None:
+            self.contacts_btn.config(state=tk.DISABLED)
 
         # Hide the progress and the next step; Open Folder is primary again.
         self._show_workflow(None)
@@ -4121,13 +4176,20 @@ class ProjectTrackerApp:
         self.project_details_btn.configure(
             text="Project Details" if has_details else "Add Project Details")
         has_order_link = bool(project.get("metadata", {}).get("woo_order_number"))
+        # Without an order, client work gets a draft invoice tied to the
+        # project (contact roles); personal projects are never invoiced.
+        can_invoice = has_order_link or self._can_invoice_project(project)
         self.order_details_btn.config(state=tk.NORMAL if has_order_link else tk.DISABLED)
-        self.invoice_btn.config(state=tk.NORMAL if has_order_link else tk.DISABLED)
+        self.invoice_btn.config(state=tk.NORMAL if can_invoice else tk.DISABLED)
         self.print_details_btn.config(state=tk.NORMAL)
+        if getattr(self, "contacts_btn", None) is not None:
+            self.contacts_btn.config(
+                state=tk.NORMAL if project_workflow.client_work(
+                    project_workflow.ProjectProbe(project, None)) else tk.DISABLED)
         self._stack_buttons([
             (self.project_details_row, True),
             (self.order_details_btn, has_order_link),
-            (self.invoice_btn, has_order_link),
+            (self.invoice_btn, can_invoice),
         ])
 
         # Enable archive/unarchive/promote based on status. Promote is offered
@@ -4468,6 +4530,8 @@ class ProjectTrackerApp:
         if step.action == "invoice":
             if project.get("metadata", {}).get("woo_order_number"):
                 return "Click: fetch and open the WooCommerce invoice"
+            if self._can_invoice_project(project):
+                return "Click: make this project's invoice  ·  ✓ when it's sent"
             return "Click: open the Invoice Manager  ·  ✓ when it's sent"
         if step.action == "open_folder":
             return f"Click: open {step.folder or 'the project folder'}"
@@ -4505,6 +4569,8 @@ class ProjectTrackerApp:
         elif action == "invoice":
             if project.get("metadata", {}).get("woo_order_number"):
                 self._open_invoice()
+            elif self._open_project_invoice(project):
+                pass
             elif callable(getattr(self, "open_invoice_manager", None)):
                 self.open_invoice_manager()
             else:
@@ -4952,6 +5018,50 @@ class ProjectTrackerApp:
             "reachable, or WooCommerce credentials aren't configured)."
         )
 
+    def _invoice_clicked(self):
+        """The Invoice button: a WooCommerce order's invoice, else a draft
+        invoice tied to the project."""
+        project = self.selected_project
+        if not project:
+            return
+        if project.get("metadata", {}).get("woo_order_number"):
+            self._open_invoice()
+        else:
+            self._open_project_invoice(project)
+
+    @staticmethod
+    def _can_invoice_project(project: Dict) -> bool:
+        """Client work (not personal, not a webshop product) can get a draft
+        invoice tied to it, when the contact roles integration is on."""
+        from contact_roles import enabled as roles_enabled
+        return bool(project) and roles_enabled() and project_workflow.client_work(
+            project_workflow.ProjectProbe(project, None))
+
+    def _open_project_invoice(self, project: Dict) -> bool:
+        """Open a draft invoice for the project, filled in from its client
+        and contacts, over the tracker. Generating it puts a shortcut in the
+        project (ticking its Invoice step) and closes the window, leaving the
+        project selected. False when this project can't be invoiced here."""
+        if not self._can_invoice_project(project):
+            return False
+        from ui_contact_roles import open_project_invoice
+        project_id, path = project["id"], project.get("path", "")
+
+        def client_changed():
+            # The client was saved on the project by another database handle.
+            self.db.reload()
+            self.refresh_project_list()
+            self._select_project_by_path(path)
+
+        def done(_pdf):
+            if self.selected_project and self.selected_project.get("id") == project_id:
+                self.refresh_progress()
+            self._update_status("Invoice generated and linked to the project")
+
+        open_project_invoice(self.root, project_id, on_done=done,
+                             on_client_changed=client_changed)
+        return True
+
     def _open_invoice(self):
         """Open the selected project's linked WooCommerce invoice,
         downloading and caching it in the background if not already local."""
@@ -5172,7 +5282,8 @@ class ProjectTrackerApp:
             return False
         self._sync_running = True
         snapshot = [
-            {"id": p.get("id"), "path": p.get("path", ""), "base_directory": p.get("base_directory", "")}
+            {"id": p.get("id"), "path": p.get("path", ""), "base_directory": p.get("base_directory", ""),
+             "personal": ProjectImporter._row_is_personal(p)}
             for p in self.db.get_all_projects(status="all")
         ]
         result = {}
@@ -5217,7 +5328,8 @@ class ProjectTrackerApp:
                     self.refresh_project_list()
                 if stats is not None and (report or changed):
                     parts = [f"{label} {stats[k]}" for k, label in
-                             (("added", "added"), ("moved", "moved"), ("removed", "removed")) if stats[k]]
+                             (("added", "added"), ("moved", "moved"), ("removed", "removed"),
+                              ("personal", "made personal")) if stats.get(k)]
                     if stats.get("review"):
                         parts.append(f"{stats['review']} paths need identity review (see log)")
                     self._update_status("Projects: " + (", ".join(parts) if parts else "up to date"),

@@ -4,6 +4,10 @@ Photo extension for GenericFolderStructureCreator.
 Photo projects are named by date/location/activity rather than client/project,
 so this extension replaces the primary input row entirely and provides a
 custom folder-name builder. There are no software chips and no specs file.
+
+A photography project done for someone records that client in the project
+database (the folder name stays Date_Location_Activity), so the project, its
+contacts and its invoices share one client. Personal projects use "Personal".
 """
 
 import os
@@ -12,6 +16,7 @@ import tkinter as tk
 from tkinter import messagebox
 
 from shared_form_keyboard import (
+    FORM_COLORS, add_name_validation,
     create_styled_checkbox, create_styled_entry, create_styled_label,
 )
 from shared_photo_import import (
@@ -34,27 +39,49 @@ def _sanitize(name):
 class PhotoExtension(FolderStructureExtension):
     def __init__(self, creator):
         super().__init__(creator)
+        self.client_var = None
         self.location_var = None
         self.activity_var = None
 
     def build_main_inputs(self, parent_frame):
-        parent_frame.columnconfigure(1, weight=1)
         parent_frame.columnconfigure(3, weight=1)
         parent_frame.columnconfigure(5, weight=1)
+        parent_frame.columnconfigure(7, weight=1)
 
         create_styled_label(parent_frame, "Date:").grid(row=0, column=0, sticky="e", padx=(0, 5))
         date_entry = create_styled_entry(parent_frame, textvariable=self.creator.date_var, width=12)
         date_entry.grid(row=0, column=1, sticky="w", padx=(0, 20))
 
-        create_styled_label(parent_frame, "Location:").grid(row=0, column=2, sticky="e", padx=(0, 5))
-        self.location_var = tk.StringVar()
-        location_entry = create_styled_entry(parent_frame, textvariable=self.location_var, width=20)
-        location_entry.grid(row=0, column=3, sticky="ew", padx=(0, 20))
+        create_styled_label(parent_frame, "Client:").grid(row=0, column=2, sticky="e", padx=(0, 5))
+        self.client_var = tk.StringVar()
+        add_name_validation(self.client_var)
+        client_entry = None
+        if getattr(self.creator, "project_db", None) is not None:
+            try:
+                from shared_autocomplete_widget import AutocompleteEntry
+                client_entry = AutocompleteEntry(
+                    parent_frame, db=self.creator.project_db, category="Photo",
+                    textvariable=self.client_var, width=18, bg=FORM_COLORS["bg"],
+                )
+            except Exception:
+                client_entry = None
+        if client_entry is None:
+            client_entry = create_styled_entry(parent_frame, textvariable=self.client_var, width=18)
+        client_entry.grid(row=0, column=3, sticky="ew", padx=(0, 20))
+        # Shared with the creator so its Personal checkbox fills in "Personal"
+        # and restores the typed client, as in the other categories.
+        self.creator.client_name_var = self.client_var
+        self.creator.client_entry = client_entry
 
-        create_styled_label(parent_frame, "Activity/People:").grid(row=0, column=4, sticky="e", padx=(0, 5))
+        create_styled_label(parent_frame, "Location:").grid(row=0, column=4, sticky="e", padx=(0, 5))
+        self.location_var = tk.StringVar()
+        location_entry = create_styled_entry(parent_frame, textvariable=self.location_var, width=18)
+        location_entry.grid(row=0, column=5, sticky="ew", padx=(0, 20))
+
+        create_styled_label(parent_frame, "Activity/People:").grid(row=0, column=6, sticky="e", padx=(0, 5))
         self.activity_var = tk.StringVar()
-        activity_entry = create_styled_entry(parent_frame, textvariable=self.activity_var, width=20)
-        activity_entry.grid(row=0, column=5, sticky="ew")
+        activity_entry = create_styled_entry(parent_frame, textvariable=self.activity_var, width=18)
+        activity_entry.grid(row=0, column=7, sticky="ew")
 
         for var in (self.location_var, self.activity_var):
             var.trace_add("write", lambda *a: self.creator.update_preview())
@@ -62,7 +89,18 @@ class PhotoExtension(FolderStructureExtension):
         # Photo doesn't have a project_name in the standard sense; use activity
         # so DB writes still get a useful project name. We synthesize via project
         # data overrides rather than sharing a StringVar.
-        return [date_entry, location_entry, activity_entry]
+        return [date_entry, client_entry, location_entry, activity_entry]
+
+    def _is_personal(self):
+        return self.creator.personal_var is not None and self.creator.personal_var.get()
+
+    def _client(self):
+        """The client as stored in the project database: "Personal" for a
+        personal project, else the typed name resolved to the contact's
+        abbreviation (the same key the other categories use)."""
+        if self._is_personal():
+            return "Personal"
+        return self.creator._resolved_client_value().strip()
 
     def build_extra_widgets(self, parent_frame):
         card = find_card_dcim(DEFAULT_SD_PATH)
@@ -120,6 +158,12 @@ class PhotoExtension(FolderStructureExtension):
     def validate_inputs(self):
         if not self.creator.date_var.get().strip():
             return "Please enter a date."
+        if not self._is_personal():
+            client = (self.client_var.get() if self.client_var else "").strip()
+            if not client:
+                return "Please enter the client, or tick Personal."
+            if client.casefold() == "personal":
+                return "Tick Personal for a personal project."
         if not self.location_var or not self.location_var.get().strip():
             return "Please enter a location."
         if not self.activity_var or not self.activity_var.get().strip():
@@ -133,8 +177,7 @@ class PhotoExtension(FolderStructureExtension):
         }
 
     def build_project_data_overrides(self):
-        is_personal = self.creator.personal_var is not None and self.creator.personal_var.get()
         return {
-            "client_name": "Personal" if is_personal else "Photo",
+            "client_name": self._client(),
             "project_name": self.activity_var.get().strip() if self.activity_var else "",
         }

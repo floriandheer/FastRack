@@ -56,6 +56,13 @@ class ContactsSection(Section):
         wrap = tk.Frame(root, bg=C["bg"], padx=20, pady=14)
         wrap.pack(fill="both", expand=True)
 
+        from contact_roles import enabled as roles_enabled
+        if roles_enabled():
+            from ui_contact_roles import open_roles
+            secondary_button(wrap, "Manage companies and project contacts",
+                lambda: open_roles(root, state=self.state, contact_id=self._selected_id)
+            ).pack(anchor="w", pady=(0,8))
+
         # Two-column body: list on the left, form on the right.
         body = tk.Frame(wrap, bg=C["bg"])
         body.pack(fill="both", expand=True)

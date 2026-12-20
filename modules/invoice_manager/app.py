@@ -107,6 +107,12 @@ class InvoiceManager:
 
         self.sidebar = Sidebar(body, on_select=self.navigate)
         self.sidebar.pack(side="left", fill="y")
+        from contact_roles import enabled as roles_enabled
+        if roles_enabled():
+            from ui_contact_roles import open_roles
+            from invoice_manager.widgets.buttons import secondary_button
+            secondary_button(self.topbar, "Clients",
+                             lambda: open_roles(self.container, state=self.state)).pack(side="right")
 
         self.content = tk.Frame(body, bg=PALETTE["bg"])
         self.content.pack(side="left", fill="both", expand=True)

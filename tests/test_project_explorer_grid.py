@@ -209,3 +209,32 @@ def test_the_trackpad_still_scrolls_the_grid_after_the_left_column_was_used(app,
         assert app.grid_canvas.yview()[0] == 0.0
     finally:
         tk_window.withdraw()
+
+
+def test_cards_after_an_empty_grid_are_not_covered(app, tk_window):
+    """Showing "No projects found" once left a frame embedded at the top of
+    the canvas. Tk draws embedded windows above canvas items, and the frame
+    kept its height after the label went, hiding each first-row card's colour
+    bar and name. The grid now draws only canvas items."""
+    tk_window.geometry("1100x600+200+150")
+    tk_window.deiconify()
+    try:
+        canvas = app.grid_canvas
+        projects = app.tree_item_to_project
+        app.tree_item_to_project = {}
+        app._populate_grid_now()
+        settle(tk_window, 0.1)
+        assert canvas.find_withtag("grid_empty")
+
+        app.tree_item_to_project = projects
+        app._populate_grid_now()
+        settle(tk_window, 0.1)
+        assert not canvas.find_withtag("grid_empty")
+        assert all(canvas.type(item) != "window" for item in canvas.find_all())
+
+        card = app.grid_cards[0]
+        band = canvas.find_overlapping(card.x + 1, card.y + 1, card.x + card.size - 1, card.y + 30)
+        names = [canvas.itemcget(item, "text") for item in band if canvas.type(item) == "text"]
+        assert app.grid_projects[0]["project_name"] in names
+    finally:
+        tk_window.withdraw()

@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "modules"))
 
 
-def rehearse(source=None):
+def rehearse(source=None, *, driver=__file__):
     import migrate_projects as migration
     with tempfile.TemporaryDirectory(prefix="fr-") as home:
         base = Path(home)
@@ -61,7 +61,7 @@ def rehearse(source=None):
         env = dict(os.environ, USERPROFILE=home, HOME=home, APPDATA=home, LOCALAPPDATA=home,
                    FASTRACK_PIPELINE_LAYOUT=str(profile/"pipeline_layout.json"))
         for mode in ("create", "reopen"):
-            subprocess.run([sys.executable, "-B", __file__, "--child", mode, home],
+            subprocess.run([sys.executable, "-B", driver, "--child", mode, home],
                            env=env, check=True, timeout=100)
             assert seed.read_bytes() == payload
         if source:
@@ -69,7 +69,7 @@ def rehearse(source=None):
         print("Verified original rows:", len(data["projects"]), "clients:", len(data["clients"]))
 
 
-def exercise(mode, home):
+def exercise(mode, home, *, after_sync=None):
     import shared_appdata
     profile = home / "profile"
     assert Path.home() == home and (profile / "projects-sqlite").is_dir()
@@ -280,6 +280,9 @@ def exercise(mode, home):
         sync()
     verify()
     print(mode, "full project sync clean", flush=True)
+    if after_sync:
+        after_sync(app, mode, verify(), settle, go)
+        assert not errors, errors
     root.destroy()
 
 
