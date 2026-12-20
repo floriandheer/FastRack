@@ -12,8 +12,8 @@ The Laragon environment (`etc/` and `usr/`) is backed up separately, as a distin
 
 | Module | What it backs up | Format |
 |---|---|---|
-| **Laragon Workspace Manager** | Junction-linked project folders (files only, no DB) | `dev_<project>_*.zip` |
-| **Publish Static Site** | Published static-site exports sent to FTP | `pub_<site>_*.zip` (on FTP) |
+| **Backup Manager** | Local website development files and SQL for WordPress | `dev_<project>_*.zip` |
+| **Publish Static Site** | Published static-site exports sent to FTP | `pub_<site>_*.zip` (local) |
 | **WordPress Dev Backup** (this) | WP site files + database, Laragon env | `dev_<site>_*.zip`, `env_laragon_*.zip` |
 
 ## Prerequisites
@@ -39,7 +39,7 @@ Folders without a `wp-config.php` (static sites, DokuWiki, VitePress projects, e
 1. Launch **FastRack → Web → WordPress Dev Backup**.
 2. Select a site in the list.
 3. Click **Backup Selected**.
-4. The tool runs `mysqldump` on the site's DB, then zips site files + SQL dump into `<backup root>\<site>\dev_<site>_YYYY-MM-DD_HHMMSS.zip`.
+4. The tool runs `mysqldump` on the site's DB, then zips site files + SQL dump into the linked site folder.
 5. Old backups beyond the retention limit are rotated out.
 
 ### Back up everything
@@ -69,20 +69,13 @@ Use this after adding a new virtual host, installing an SSL cert, or tweaking PH
 
 ## Storage layout
 
-Default backup root: `<archive path>\Web\_DevBackups\` (the archive path comes from your FastRack settings; can be overridden in the settings dialog).
+The shared root defaults to `Active/Web/_Backups`. Changing it in Dev Backup settings also changes the location used by Publish and Backup Manager. Existing ZIPs are never moved by a settings change.
 
-```
-_DevBackups\
-  alles3d\
-    dev_alles3d_2026-04-14_1530.zip
-    dev_alles3d_2026-04-13_1820.zip
-  floriandheer\
-    dev_floriandheer_2026-04-14_1532.zip
-  hyphen-v\
-    dev_hyphen-v_2026-04-14_1534.zip
-  _env\
-    env_laragon_2026-04-14_1535.zip
-```
+- `_Personal/<site>/dev_<site>_YYYY-MM-DD_HHMMSS.zip` holds personal development backups.
+- `<site>/dev_<site>_YYYY-MM-DD_HHMMSS.zip` holds client development backups.
+- `_env/env_laragon_YYYY-MM-DD_HHMMSS.zip` holds Laragon settings.
+
+See [Backup Manager](docs/BACKUP_MANAGER.md) for the distinction between restoring a separate copy and replacing a WordPress database.
 
 ### Archive contents
 
@@ -123,7 +116,7 @@ Fields:
 | Key | Default | Meaning |
 |---|---|---|
 | `laragon_path` | `C:\laragon` | Root of Laragon install |
-| `backup_root` | `<archive>\Web\_DevBackups` | Where backups go |
+| `backup_root` | `Active/Web/_Backups` | Where backups go |
 | `backup_max_per_site` | `5` | Rotation limit per site |
 | `backup_max_env` | `3` | Rotation limit for env backups |
 | `backup_exclude_dirs` | `.git, node_modules, vendor, __pycache__, .cache, .tmp` | Dirs skipped when zipping files |

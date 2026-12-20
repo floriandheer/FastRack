@@ -113,3 +113,16 @@ def test_relocation_refuses_changed_inventory_and_rollback(web, monkeypatch):
     with pytest.raises(PermissionError):
         move.relocate(profile, move.relocate(profile)["sha256"])
     assert len(list(archive.rglob("*.zip"))) == 2 and not (active / "_Backups").exists()
+
+
+def test_missing_wordpress_never_replaces_database_backup(web):
+    profile, active, archive = web
+    from web_backups import create_development
+    folder = active / "_Backups/_Personal/hobi"
+    folder.mkdir(parents=True)
+    old = folder / "dev_hobi_2025-01-01_000000.zip"
+    old.write_bytes(b"keep")
+    with pytest.raises(ValueError, match="WordPress"):
+        create_development("hobi", active / "_Personal/hobi/02_Development",
+                           folder, True, 1, lambda msg: None)
+    assert old.read_bytes() == b"keep" and list(folder.iterdir()) == [old]

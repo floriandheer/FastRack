@@ -10,10 +10,9 @@ Description: Upload Staatic exports to FTP via WinSCP, sync DokuWiki, and create
 import os
 import re
 import sys
-import glob
 import json
 import shutil
-import zipfile
+from backup_manager import snapshot_tree
 import threading
 import subprocess
 import tempfile
@@ -22,7 +21,6 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 from shared_scrollbar_style import CleanScrolledText
 from shared_window_icon import apply_category_icon
-from datetime import datetime
 from pathlib import Path
 from typing import Dict, Optional, List, Tuple
 from urllib.parse import quote
@@ -714,6 +712,12 @@ class PublishWorkflow:
             self._complete(False, "Validation failed: export directory missing")
             return False
 
+        try:
+            self.config.get_site_backup_dir(self.site_key)
+        except Exception as exc:
+            self._complete(False, f"Check backup location before publishing: {exc}")
+            return False
+
         if not ftp_cfg.get("host") or not ftp_cfg.get("username"):
             self._output("FTP credentials not configured. Open Settings to configure.")
             self._complete(False, "Validation failed: FTP not configured")
@@ -849,175 +853,32 @@ class PublishWorkflow:
         return True  # Non-fatal: don't block the publish
 
     def _archive(self) -> bool:
-        export_dir = self.site_cfg["export_dir"]
-        site_archive_dir = self.config.get_site_backup_dir(self.site_key)
-        os.makedirs(site_archive_dir, exist_ok=True)
-
-        timestamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
-        zip_name = f"pub_{self.site_key}_{timestamp}.zip"
-        zip_path = os.path.join(site_archive_dir, zip_name)
-
-        self._output(f"Creating backup: {zip_path}")
-
         try:
-            with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zf:
-                for dirpath, dirnames, filenames in os.walk(export_dir):
-                    for filename in filenames:
-                        file_path = os.path.join(dirpath, filename)
-                        arcname = os.path.relpath(file_path, export_dir)
-                        zf.write(file_path, arcname)
-
-            size_mb = os.path.getsize(zip_path) / (1024 * 1024)
-            self._output(f"Backup created: {zip_name} ({size_mb:.1f} MB)")
-
-            # Rotate old backups
-            max_keep = self.config.get_max_backups()
-            pattern = os.path.join(site_archive_dir, f"pub_{self.site_key}_*.zip")
-            backups = sorted(glob.glob(pattern))
-            if len(backups) > max_keep:
-                for old in backups[:len(backups) - max_keep]:
-                    try:
-                        os.remove(old)
-                        self._output(f"Rotated: {os.path.basename(old)}")
-                    except OSError as e:
-                        logger.warning(f"Failed to remove {old}: {e}")
-
+            path = snapshot_tree(self.site_cfg["export_dir"],
+                                 self.config.get_site_backup_dir(self.site_key),
+                                 "pub", self.config.get_max_backups(), log=self._output)
+            self._output(f"Verified published backup: {path}")
             return True
-        except Exception as e:
-            self._output(f"Backup failed: {e}")
-            self._complete(False, f"Backup failed: {e}")
+        except Exception as exc:
+            self._complete(False, f"Published backup failed: {exc}")
             return False
 
     def _archive_dev(self) -> bool:
-        """Archive the 02_Development folder alongside the publish backup.
-
-        For WordPress sites, delegates to the WordPress dev backup module
-        which includes a database dump alongside the site files.
-        """
-        if self.site_cfg.get("is_wordpress", False):
-            return self._archive_dev_wordpress()
-        return self._archive_dev_static()
-
-    def _archive_dev_wordpress(self) -> bool:
-        """WordPress dev backup: files + database dump via the dev backup module."""
-        try:
-            from PipelineScript_Web_DevBackup import (
-                DevBackupConfig, SiteDiscovery, MysqlManager, BackupManager
-            )
-        except ImportError as e:
-            self._output(f"Cannot import WordPress backup module: {e}")
-            self._output("Falling back to static dev backup (no database dump)")
-            return self._archive_dev_static()
-
-        wp_config = DevBackupConfig()
-        www_path = wp_config.get_www_path()
-        site_path = os.path.join(www_path, self.site_key)
-
-        if not os.path.isdir(site_path):
-            self._output(f"WordPress site not found in Laragon: {site_path}")
-            self._output("Falling back to static dev backup (no database dump)")
-            return self._archive_dev_static()
-
-        wp_config_file = os.path.join(site_path, "wp-config.php")
-        parsed = SiteDiscovery.parse_wp_config(wp_config_file)
-        if not parsed:
-            self._output("Could not parse wp-config.php")
-            self._output("Falling back to static dev backup (no database dump)")
-            return self._archive_dev_static()
-
-        from PipelineScript_Web_DevBackup import WPSite
-        wp_site = WPSite(
-            name=self.site_key,
-            path=site_path,
-            wp_config_path=wp_config_file,
-            db_name=parsed["db_name"],
-            db_user=parsed["db_user"],
-            db_password=parsed["db_password"],
-            db_host=parsed["db_host"],
-            table_prefix=parsed["table_prefix"],
-        )
-
-        site_archive_dir = self.config.get_site_backup_dir(self.site_key)
-
-        mysql_mgr = MysqlManager(wp_config.get_laragon_path())
-        exclude = wp_config.get_exclude_dirs()
-
-        self._output(f"WordPress dev backup: {self.site_key} (db: {parsed['db_name']})")
-
-        ok, msg = BackupManager.backup_site(
-            wp_site, site_archive_dir, mysql_mgr, exclude,
-            on_output=self._output
-        )
-
-        if ok:
-            max_keep = self.config.get_max_backups()
-            pattern = os.path.join(site_archive_dir, f"dev_{self.site_key}_*.zip")
-            backups = sorted(glob.glob(pattern))
-            if len(backups) > max_keep:
-                for old in backups[:len(backups) - max_keep]:
-                    try:
-                        os.remove(old)
-                        self._output(f"Rotated: {os.path.basename(old)}")
-                    except OSError as e:
-                        logger.warning(f"Failed to remove {old}: {e}")
-            self._output(f"WordPress dev backup complete: {msg}")
-            return True
-        else:
-            self._output(f"WordPress dev backup failed: {msg}")
-            self._complete(False, f"Dev backup failed: {msg}")
-            return False
+        return self._backup_development(self.site_cfg.get("is_wordpress", False))
 
     def _archive_dev_static(self) -> bool:
-        """Static dev backup: zip the 02_Development folder."""
-        dev_dir = self.site_cfg.get("dev_dir", "")
-        if not dev_dir or not os.path.isdir(dev_dir):
-            self._output(f"Dev directory not found: {dev_dir}")
-            self._complete(False, "Dev backup failed: directory missing")
-            return False
+        return self._backup_development(False)
 
-        site_archive_dir = self.config.get_site_backup_dir(self.site_key)
-        os.makedirs(site_archive_dir, exist_ok=True)
-
-        timestamp = datetime.now().strftime("%Y-%m-%d_%H%M%S")
-        zip_name = f"dev_{self.site_key}_{timestamp}.zip"
-        zip_path = os.path.join(site_archive_dir, zip_name)
-
-        exclude_dirs = {"node_modules", ".cache", "dist", ".temp", "__pycache__", ".git", ".claude"}
-
-        self._output(f"Creating dev backup: {zip_name}")
-        self._output(f"  Source: {dev_dir}")
-        self._output(f"  Excluding: {', '.join(sorted(exclude_dirs))}")
-
+    def _backup_development(self, wordpress):
+        from web_backups import create_development
         try:
-            file_count = 0
-            with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED) as zf:
-                for dirpath, dirnames, filenames in os.walk(dev_dir):
-                    dirnames[:] = [d for d in dirnames if d not in exclude_dirs]
-                    for filename in filenames:
-                        file_path = os.path.join(dirpath, filename)
-                        arcname = os.path.relpath(file_path, dev_dir)
-                        zf.write(file_path, arcname)
-                        file_count += 1
-
-            size_mb = os.path.getsize(zip_path) / (1024 * 1024)
-            self._output(f"Dev backup created: {zip_name} ({file_count} files, {size_mb:.1f} MB)")
-
-            # Rotate old dev backups
-            max_keep = self.config.get_max_backups()
-            pattern = os.path.join(site_archive_dir, f"dev_{self.site_key}_*.zip")
-            backups = sorted(glob.glob(pattern))
-            if len(backups) > max_keep:
-                for old in backups[:len(backups) - max_keep]:
-                    try:
-                        os.remove(old)
-                        self._output(f"Rotated: {os.path.basename(old)}")
-                    except OSError as e:
-                        logger.warning(f"Failed to remove {old}: {e}")
-
+            result = create_development(self.site_key, self.site_cfg.get("dev_dir"),
+                                        self.config.get_site_backup_dir(self.site_key),
+                                        wordpress, self.config.get_max_backups(), self._output)
+            self._output(f"Verified development backup: {result}")
             return True
-        except Exception as e:
-            self._output(f"Dev backup failed: {e}")
-            self._complete(False, f"Dev backup failed: {e}")
+        except Exception as exc:
+            self._complete(False, f"Development backup failed: {exc}")
             return False
 
 
@@ -1455,7 +1316,10 @@ class PublishStaticUI:
         self.config.set_last_selected_site(site_key)
         cfg = self.config.get_site_config(site_key)
         self.export_label.config(text=f"Export: {cfg.get('export_dir', '-')}")
-        backup_path = self.config.get_site_backup_dir(site_key)
+        try:
+            backup_path = self.config.get_site_backup_dir(site_key)
+        except Exception as exc:
+            backup_path = str(exc)
         self.archive_label.config(text=f"Backup: {backup_path}")
         self._build_steps(site_key)
 

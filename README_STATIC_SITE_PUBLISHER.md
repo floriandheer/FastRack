@@ -44,7 +44,7 @@ Configuration is stored at:
 | 3 | **Copy wiki** | Copy `_wiki_latest` into export dir as `wiki/` |
 | 4 | **Sync wiki** | `synchronize local` to pull online DokuWiki changes |
 | 5 | **Update _wiki_latest** | Copy synced wiki back to `_wiki_latest` |
-| 6 | **Archive** | Zip entire export (static + wiki) |
+| 6 | **Publish Backup** | Zip entire export (static + wiki) |
 
 ### hyphen-v.com (no wiki)
 
@@ -52,7 +52,7 @@ Configuration is stored at:
 |------|--------|---------|
 | 1 | **Validate** | Check paths, WinSCP, FTP credentials |
 | 2 | **FTP Upload** | `synchronize remote` (full) |
-| 3 | **Archive** | Zip export directory |
+| 3 | **Publish Backup** | Zip export directory |
 
 ## Wiki Management
 
@@ -89,20 +89,13 @@ If `_wiki_latest` doesn't exist, the script prompts you to either:
 - **Download from server** - pulls wiki content from the live site
 - **Browse folder** - select an existing local wiki folder
 
-## Archive Structure
+## Website backups
 
-Archives are created under the configured archive path:
+Publish saves a verified copy of the export after upload. When a development folder is present it also creates a development backup. WordPress development backups require a working database dump. A backup failure can occur after the upload has completed. Use **Web → Backup Manager** to retry a local backup without uploading again.
 
-```
-D:\_work\Archive\Web\
-    floriandheer\
-        floriandheer_2026-02-19.zip
-        floriandheer_2026-01-15.zip
-    hyphen-v\
-        hyphen-v_2026-02-19.zip
-```
+The default location is `Active/Web/_Backups`. Personal sites use `_Personal/<site>` and client sites use `<site>`. Published and development ZIPs have separate retention limits by type. The publisher uses its configured maximum for each type.
 
-Each zip contains the full export directory (including wiki for floriandheer).
+See [Backup Manager](docs/BACKUP_MANAGER.md) for identity links, verification, restoring a copy and unattended runs.
 
 ## Troubleshooting
 
@@ -119,6 +112,6 @@ Each zip contains the full export directory (including wiki for floriandheer).
 - Ensure the wiki remote path matches the server layout (default: `/wiki`)
 - Check that DokuWiki is accessible on the live server
 
-**Archive too large**
+**Backup too large**
 - The script zips the entire export directory including wiki
 - Clean up unnecessary files from the export before publishing

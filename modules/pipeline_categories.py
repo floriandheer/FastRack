@@ -592,8 +592,16 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "key": "publish_static",
                 "name": "Publish",
                 "module": "PipelineScript_Web_PublishStatic",
-                "description": "Upload Staatic exports to FTP, sync DokuWiki, and create dated archives",
+                "description": "Upload Staatic exports to FTP, sync DokuWiki, and verify dated backups",
                 "icon": "🚀",
+                "context": "project",
+            },
+            {
+                "key": "website_backups",
+                "name": "Backup Manager",
+                "module": "PipelineScript_Web_Backups",
+                "description": "Create, check and restore local website backups as separate copies",
+                "icon": "🗂",
                 "context": "project",
             },
             {

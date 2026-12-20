@@ -14,6 +14,8 @@ files plus a mysqldump. The environment backup is Laragon-specific.
 import os
 import sys
 import glob
+import backup_manager as storage
+import project_identity
 import json
 import shutil
 import zipfile
@@ -141,9 +143,20 @@ class DevBackupConfig:
         root = self.get_backup_root()
         if personal is None:
             personal = self.is_personal_site(site)
-        if personal:
-            return os.path.join(root, "_Personal", site)
-        return os.path.join(root, site)
+        storage.component(site)
+        source = Path(get_rack_settings().get_active_path("Web"))
+        folder = source / "_Personal" / site if personal else source / site
+        pid = project_identity.read(folder) if folder.is_dir() else None
+        profile = get_appdata_path()
+        database = profile / "projects-sqlite/project_database.sqlite"
+        if pid and database.is_file():
+            import project_sqlite
+            rows = project_sqlite.snapshot(database)["projects"]
+            row = next((p for p in rows if p["id"] == pid), None)
+            if (not row or row["project_type"] != "Web" or row["status"] != "active"
+                    or project_identity.folder_path(row["path"]).resolve() != folder.resolve()):
+                raise ValueError(f"Check the identity for {site} and sync projects first")
+        return str(storage.Catalog(profile, root).locate(site, personal, pid))
 
     def get_env_backup_dir(self) -> str:
         return os.path.join(self.get_backup_root(), "_env")
@@ -394,7 +407,7 @@ class MysqlManager:
 # ====================================
 
 # Name inside the zip for the SQL dump
-SQL_ARCNAME = "__db__.sql"
+SQL_ARCNAME = storage.SQL_ARCNAME
 
 
 class BackupManager:
@@ -411,24 +424,20 @@ class BackupManager:
         """Walk source_dir and add files to zf under arc_prefix. Returns file count."""
         count = 0
         source_abs = os.path.abspath(source_dir)
-        for root, dirs, files in os.walk(source_abs):
+        for root, dirs, files in os.walk(source_abs, onerror=storage.fail_walk):
             dirs[:] = [d for d in dirs if d not in exclude_dirs]
             for f in files:
                 full = os.path.join(root, f)
                 rel = os.path.relpath(full, source_abs)
                 arcname = os.path.join(arc_prefix, rel) if arc_prefix else rel
-                try:
-                    zf.write(full, arcname)
-                    count += 1
-                except (OSError, PermissionError) as e:
-                    if on_output:
-                        on_output(f"    skip {rel}: {e}")
+                zf.write(full, arcname)
+                count += 1
         return count
 
     @classmethod
     def backup_site(cls, site: WPSite, archive_dir: str,
                     mysql_mgr: MysqlManager, exclude_dirs: List[str],
-                    on_output=None) -> Tuple[bool, str]:
+                    on_output=None, keep=None) -> Tuple[bool, str]:
         """Create dev_<site>_<ts>.zip containing site files + SQL dump."""
         def log(m):
             if on_output:
@@ -438,9 +447,8 @@ class BackupManager:
         if not os.path.isdir(site.path):
             return False, f"Site path not accessible: {site.path}"
 
-        os.makedirs(archive_dir, exist_ok=True)
         ts = cls._timestamp()
-        zip_name = f"dev_{site.name}_{ts}.zip"
+        zip_name = f"dev_{Path(archive_dir).name}_{ts}.zip"
         zip_path = os.path.join(archive_dir, zip_name)
 
         # Dump DB to temp file first
@@ -457,8 +465,7 @@ class BackupManager:
             exclude_set = set(exclude_dirs)
             log(f"  Zipping files (excluding: {', '.join(sorted(exclude_set))}) ...")
 
-            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED,
-                                 allowZip64=True) as zf:
+            with storage.verified_zip(zip_path, "wordpress", keep, log) as zf:
                 # Files go under "files/" prefix; SQL dump sits at zip root
                 file_count = cls._zip_directory(
                     zf, site.path, "files", exclude_set, on_output=log
@@ -472,11 +479,6 @@ class BackupManager:
 
         except Exception as e:
             logger.exception("Site backup failed")
-            if os.path.exists(zip_path):
-                try:
-                    os.remove(zip_path)
-                except OSError:
-                    pass
             return False, f"Backup error: {e}"
         finally:
             if sql_tmp and os.path.exists(sql_tmp):
@@ -487,7 +489,7 @@ class BackupManager:
 
     @classmethod
     def backup_environment(cls, laragon_path: str, archive_dir: str,
-                           on_output=None) -> Tuple[bool, str]:
+                           on_output=None, keep=None) -> Tuple[bool, str]:
         """Zip <laragon>\\etc and <laragon>\\usr into env_laragon_<ts>.zip."""
         def log(m):
             if on_output:
@@ -500,15 +502,13 @@ class BackupManager:
         if not os.path.isdir(etc_dir) and not os.path.isdir(usr_dir):
             return False, f"Neither etc nor usr found in {laragon_path}"
 
-        os.makedirs(archive_dir, exist_ok=True)
         ts = cls._timestamp()
         zip_name = f"env_laragon_{ts}.zip"
         zip_path = os.path.join(archive_dir, zip_name)
 
         try:
             total = 0
-            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED,
-                                 allowZip64=True) as zf:
+            with storage.verified_zip(zip_path, "env", keep, log) as zf:
                 if os.path.isdir(etc_dir):
                     log("  Zipping etc/ ...")
                     total += cls._zip_directory(zf, etc_dir, "etc", set(), on_output=log)
@@ -523,45 +523,15 @@ class BackupManager:
 
         except Exception as e:
             logger.exception("Env backup failed")
-            if os.path.exists(zip_path):
-                try:
-                    os.remove(zip_path)
-                except OSError:
-                    pass
             return False, f"Env backup error: {e}"
 
     @staticmethod
-    def rotate(archive_dir: str, pattern: str, max_keep: int, on_output=None):
-        """Keep the newest max_keep files matching pattern in archive_dir."""
-        backups = sorted(glob.glob(os.path.join(archive_dir, pattern)))
-        if len(backups) > max_keep:
-            for old in backups[:len(backups) - max_keep]:
-                try:
-                    os.remove(old)
-                    msg = f"Rotated (removed old): {os.path.basename(old)}"
-                    logger.info(msg)
-                    if on_output:
-                        on_output(f"  {msg}")
-                except OSError as e:
-                    logger.warning(f"Failed to remove {old}: {e}")
-
-    @staticmethod
     def list_site_backups(archive_dir: str, site: str) -> List[str]:
-        if not os.path.isdir(archive_dir):
-            return []
-        return sorted(
-            glob.glob(os.path.join(archive_dir, f"dev_{site}_*.zip")),
-            reverse=True,
-        )
+        return [str(path) for _, path in storage.history(archive_dir, "dev")]
 
     @staticmethod
     def list_env_backups(archive_dir: str) -> List[str]:
-        if not os.path.isdir(archive_dir):
-            return []
-        return sorted(
-            glob.glob(os.path.join(archive_dir, "env_laragon_*.zip")),
-            reverse=True,
-        )
+        return [str(path) for _, path in storage.history(archive_dir, "env")]
 
 
 class RestoreManager:
@@ -584,6 +554,7 @@ class RestoreManager:
         tmp_dir = tempfile.mkdtemp(prefix=f"wprestore_{site.name}_")
         try:
             log(f"  Extracting {os.path.basename(zip_path)} ...")
+            storage.verify(zip_path, "wordpress")
             with zipfile.ZipFile(zip_path, "r") as zf:
                 names = zf.namelist()
                 if SQL_ARCNAME not in names:
@@ -646,6 +617,7 @@ class RestoreManager:
         tmp_dir = tempfile.mkdtemp(prefix="laragonenv_")
         try:
             log(f"  Extracting {os.path.basename(zip_path)} ...")
+            storage.verify(zip_path, "env")
             with zipfile.ZipFile(zip_path, "r") as zf:
                 zf.extractall(tmp_dir)
 
@@ -1095,9 +1067,13 @@ class DevBackupUI:
 
         self.sites = SiteDiscovery.discover(www)
         for s in self.sites:
-            backup_dir = self.config.get_site_backup_dir(s.name)
-            backups = BackupManager.list_site_backups(backup_dir, s.name)
-            last = ""
+            try:
+                backup_dir = self.config.get_site_backup_dir(s.name)
+                backups = BackupManager.list_site_backups(backup_dir, s.name)
+                last = ""
+            except Exception as exc:
+                logger.warning(f"Cannot load backups for {s.name}: {exc}")
+                backups, last = [], "Check identity"
             if backups:
                 last = datetime.fromtimestamp(
                     os.path.getmtime(backups[0])).strftime("%Y-%m-%d %H:%M")
@@ -1155,14 +1131,14 @@ class DevBackupUI:
             fail_count = 0
             for site in sites:
                 self._safe_append(f"\n=== {site.name} (db: {site.db_name}) ===", "info")
-                archive_dir = self.config.get_site_backup_dir(site.name)
-                ok, msg = BackupManager.backup_site(
-                    site, archive_dir, mysql_mgr, exclude,
-                    on_output=lambda m: self._safe_append(m))
+                try:
+                    archive_dir = self.config.get_site_backup_dir(site.name)
+                    ok, msg = BackupManager.backup_site(
+                        site, archive_dir, mysql_mgr, exclude,
+                        keep=max_site, on_output=lambda m: self._safe_append(m))
+                except Exception as exc:
+                    ok, msg = False, str(exc)
                 if ok:
-                    BackupManager.rotate(
-                        archive_dir, f"dev_{site.name}_*.zip", max_site,
-                        on_output=lambda m: self._safe_append(m))
                     self._safe_append(f"  OK: {msg}", "success")
                     ok_count += 1
                 else:
@@ -1184,8 +1160,12 @@ class DevBackupUI:
         if not site:
             return
 
-        archive_dir = self.config.get_site_backup_dir(site.name)
-        backups = BackupManager.list_site_backups(archive_dir, site.name)
+        try:
+            archive_dir = self.config.get_site_backup_dir(site.name)
+            backups = BackupManager.list_site_backups(archive_dir, site.name)
+        except Exception as exc:
+            messagebox.showerror("Backup location unavailable", str(exc), parent=self.root)
+            return
         if not backups:
             messagebox.showinfo("No Backups",
                                 f"No backups found for {site.name}.",
@@ -1245,11 +1225,8 @@ class DevBackupUI:
             self._safe_append(f"Backing up Laragon env from {laragon} ...", "info")
             ok, msg = BackupManager.backup_environment(
                 laragon, archive_dir,
-                on_output=lambda m: self._safe_append(m))
+                keep=max_env, on_output=lambda m: self._safe_append(m))
             if ok:
-                BackupManager.rotate(
-                    archive_dir, "env_laragon_*.zip", max_env,
-                    on_output=lambda m: self._safe_append(m))
                 self._safe_append(f"OK: {msg}", "success")
                 self.root.after(0, lambda: self.status_var.set("Env backup OK"))
             else:
