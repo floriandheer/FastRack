@@ -8,6 +8,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Overview: what you are working on, across every category** — at the top of the sidebar
+  (Shift+O), in three columns like the tracker's: **On the board**, every category with how many
+  of its projects are on it ("All categories" first; pick one to narrow the list, Left/Right
+  with the keyboard), with the **Show** settings under it; the **list** of the projects on it,
+  each with its client, category, when it was last worked on and its **next step** ("Ready to
+  archive" in blue once every step is done, a stuck step in amber with why, a saved invoice
+  draft in green); and a **Selected Project** panel with its progress checklist (click a row to
+  tick a step the folder can't show), the next step as the one green button (✓ beside it ticks
+  it; **Archive** once every step is done; Open Folder without a workflow) and **Paths &
+  documents** (its folder, Open Folder, Project record, Pop out, Show in its category). D steps
+  into that panel as in the tracker. A project is on it when you **starred** it
+  (★ Star in the Selected Project panel, F in the list or grid; with several selected, F stars
+  them all, or unstars them when all are starred), or, with **Starred + automatic** on (the
+  default), when it was **worked on lately** (in the last 14 days: its folder opened, an action or
+  a workflow step run or ticked, invoiced or created in FastRack, a file written or added in its
+  folder, or its own date) or when its **category is cleaned up** (5 or fewer open projects: then
+  all of them show). Both numbers can be changed on the board; **Starred** shows only the starred
+  ones. Open means active, not a sandbox and not a webshop product (products stay active while
+  they are for sale). Archived projects never show; their star is kept for when they are
+  restored. Hovering a category, or picking it, says how many of its projects are open and from
+  how many all of them show, so it is clear which categories still need tidying. Click a row to
+  make it the current project (Business, Ctrl+I, Ctrl+D follow it); double-click or Enter shows
+  it selected in its category; G opens its folder; F (or ★ Star in its panel) stars or unstars
+  it. The board draws at once and reads the folders on a worker thread (a bounded scan:
+  FastRack's own `.fastrack.json`, `node_modules`, `.git` and system clutter don't count),
+  again after 10 minutes or with F5. Starred projects have a ★ in the list and on their grid
+  card. Stars are saved with the project; what FastRack did to a project is kept in
+  `project_activity.json` in the app data folder.
+- **Going to a project shows it, whatever the filters were** — from the Overview (double-click or
+  Enter) and from Business (← Back to project), when Personal/Work or the Active/Sandbox/Archive
+  toggles would hide the project they switch to its own (a personal shoot: Personal; a sandbox:
+  Sandbox), and the status line says so. Filters that already show it stay as they were.
 - **A project keeps its context across FastRack** — the tracker remembers the project you were on
   per category: coming back to a category, a refresh or a sync selects it again, also after a
   restart. A project you archive (or restore) stays listed and selected until you select another
@@ -188,6 +220,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `requirements.txt` when present.
 
 ### Fixed
+- A sidebar item added to FastRack after you saved your own sidebar layout now turns up where
+  FastRack ships it (right after the item it ships after, or first) instead of at the end of its
+  section; the items you arranged keep their order.
 - Moving a project's folder into `_Personal` now makes it personal (flag and "Personal" client) on
   the next sync, also for a project moved before this fix; moving out leaves it as it was.
 - Grid view: after a view with no projects, the top of every card in the first row (colour bar and

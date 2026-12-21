@@ -30,6 +30,7 @@ from rack_settings import get_rack_settings
 from shared_project_db import ProjectDatabase
 from shared_appdata import get_appdata_path
 from shared_project_docs import ensure_library_dir
+from project_paths import sanitize_filename
 
 logger = get_logger("invoice_manager.wc_monitor")
 
@@ -580,14 +581,6 @@ class WooCommerceClient:
 # ====================================
 # DOCUMENT GENERATOR & DOWNLOADER
 # ====================================
-
-def sanitize_filename(name: str) -> str:
-    """Remove characters invalid in Windows filenames."""
-    invalid_chars = '<>:"/\\|?*'
-    for char in invalid_chars:
-        name = name.replace(char, '_')
-    return name
-
 
 class DocumentManager:
     """Handle document generation and downloading"""

@@ -703,6 +703,18 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
             },
         },
     },
+    # The Overview board (ui_project_overview): what you are working on,
+    # across every category. No tools and no folder of its own.
+    "Overview": {
+        "color": "#6366f1",
+        "emoji": "🧭",
+        "display_name": "Overview",
+        "description": "What you are working on, across every category: the projects you "
+                       "starred and, automatically, the ones you worked on lately",
+        "work_path_key": None,
+        "category_scripts": [],
+        "subtypes": {},
+    },
     "Business": {
         "color": "#22c55e",
         "emoji": "💼",

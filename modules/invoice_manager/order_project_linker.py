@@ -29,7 +29,8 @@ from pathlib import Path
 from typing import Dict, List, Optional
 
 from shared_logging import get_logger
-from invoice_manager.wc_monitor import DocumentManager, sanitize_filename
+from invoice_manager.wc_monitor import DocumentManager
+from project_paths import existing_folder, folder_candidates, sanitize_filename
 from shared_folder_structure_creator import upsert_order_number_in_specs
 from shared_project_docs import (
     LIBRARY_DIRNAME, ensure_library_dir, find_project_details, project_details_target,
@@ -179,29 +180,9 @@ _SUBFOLDER_KEYWORDS = ("incoming", "production", "outgoing", "library")
 
 
 def _resolve_folder_path(project_row: Dict) -> Path:
-    """Resolve a project row's real on-disk folder, preferring the
-    work-drive path for active projects.
-
-    Self-contained copy of the same resolution logic used by
-    RenameManager/ArchiveManager in fastrack_project_explorer.py —
-    duplicated here (rather than imported) so this module stays UI-free
-    and importable without pulling in Tkinter, matching how ArchiveManager
-    and RenameManager each already keep their own copy rather than share
-    one.
-    """
+    """Use the same work-drive preference as Explorer and project renames."""
     from rack_settings import get_rack_settings
-    stored_path = project_row.get("path", "")
-    status = project_row.get("status", "active")
-    if status != "active":
-        return Path(stored_path)
-    try:
-        settings = get_rack_settings()
-        folder = settings.convert_to_work_drive_path(stored_path)
-        if not Path(folder).exists():
-            folder = stored_path
-        return Path(folder)
-    except Exception:
-        return Path(stored_path)
+    return Path(existing_folder(folder_candidates(project_row, get_rack_settings)))
 
 
 def _find_matching_subfolder(parent: Path, keyword: str) -> Optional[Path]:

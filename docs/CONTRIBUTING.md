@@ -16,6 +16,46 @@ While this is a personal pipeline management system, improvements and suggestion
    - Create a virtual environment (recommended)
    - Test the application works correctly
 
+## Project Explorer
+
+The Hub and standalone Explorer both use `ProjectTrackerApp`. Keep Tk events,
+dialogs and selection updates in [the Explorer](../fastrack_project_explorer.py).
+These modules can also run without loading Tk.
+
+| What you want to change | Where to start |
+| --- | --- |
+| Recognize an existing project from its folder name | [project_folder_names.py](../modules/project_folder_names.py) |
+| Scan roots, match identities and synchronize database rows | [project_importer.py](../modules/project_importer.py) |
+| Resolve a work drive or route a project to Active or Archive | [project_paths.py](../modules/project_paths.py) |
+| Rename, archive, restore or promote a sandbox project | [project_operations.py](../modules/project_operations.py) |
+| Filter and sort the list and grid | [project_listing.py](../modules/project_listing.py) |
+
+The Explorer's widgets are split into mixins of `ProjectTrackerApp`. They share
+its state and call back into it for dialogs, selection and file operations.
+
+| What you want to change | Where to start |
+| --- | --- |
+| Search, Personal/Work, Active/Archive/Sandbox and the Physical type pills | [ui_project_filters.py](../modules/ui_project_filters.py) |
+| List rows, column sorting and reordering, the list/grid switch | [ui_project_list.py](../modules/ui_project_list.py) |
+| Grid cards, the grid size slider and arrow-key navigation | [ui_project_grid.py](../modules/ui_project_grid.py) |
+| Selected Project panel: facts, paths, documents, progress, actions | [ui_project_details.py](../modules/ui_project_details.py) |
+| "+" button, subtype picker and the embedded creation forms | [ui_project_creation.py](../modules/ui_project_creation.py) |
+
+For folder structures **inside** a new project, edit the corresponding
+[`templates/*_structure.txt`](../templates/) file.
+
+For a sync, take a `ProjectImporter.snapshot(db)` on the database owner thread.
+Run `plan_sync(db, snapshot)` on a worker. Reload the database before applying
+a nonempty plan with `apply_sync(db, plan)` on the owner thread.
+
+File operations return the destination path on success. A declined conflict
+returns `None`. The UI supplies confirmation callbacks and handles exceptions.
+Without an overwrite callback, an occupied destination is never replaced.
+
+Run `python -B -m pytest -q tests/test_project_operations.py tests/test_project_sync.py`
+for focused checks. Run `python -B tests/rehearse_project_ui.py` without arguments
+to exercise creation, moves and reopening against a temporary profile.
+
 ## Code Style
 
 ### Python Style Guide

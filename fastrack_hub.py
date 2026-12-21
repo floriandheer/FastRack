@@ -83,6 +83,7 @@ logger = get_logger("pipeline")
 
 # Import Project Tracker for embedded use (from top-level file)
 from fastrack_project_explorer import ProjectTrackerApp
+from ui_project_overview import ProjectOverviewPanel
 # Invoice Manager is embedded in the right panel when the Business
 # category is selected (in place of the project tracker). Imported on first
 # use -- it pulls in invoice2data/yaml/PIL and costs ~0.3 s of startup that
@@ -802,6 +803,13 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         self.project_tracker.open_invoice_manager = lambda: self._select_category("BUSINESS")
         # "Show in list" in a project record: back to the project's category.
         self.project_tracker.on_show_project = self._show_project_category
+        # A star set or cleared in the tracker shows on the Overview board.
+        self.project_tracker.on_star_changed = self._refresh_overview_if_showing
+
+        # Overview board: what you are working on, across every category.
+        # Built on first show.
+        self.overview_panel = stacked_panel("overview")
+        self.overview = None  # populated by _ensure_overview
 
         # Invoice Manager panel — created here but built lazily on
         # first Business selection so launch stays fast for users who
@@ -887,6 +895,11 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
                 tracker.refresh_progress()
             except Exception:
                 logger.exception("Could not refresh the project's progress")
+        # The board reads folders again when its last read is old.
+        try:
+            self._refresh_overview_if_showing()
+        except Exception:
+            logger.exception("Could not refresh the Overview board")
 
     def _auto_sync_projects(self):
         """Background project sync, at most every AUTO_SYNC_MIN_GAP_S."""
@@ -899,7 +912,11 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         if getattr(tracker, "view_state", "PROJECT_LIST") != "PROJECT_LIST":
             return  # don't redraw under the creation form
         self._last_project_sync = now
-        tracker.sync_projects()
+
+        def synced(stats):
+            if stats and any(stats.values()):
+                self._refresh_overview_if_showing()
+        tracker.sync_projects(on_done=synced)
 
     PRELOAD_START_MS = 300
     PRELOAD_GAP_MS = 5        # between slices, so input gets handled in between
@@ -1369,6 +1386,74 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         finally:
             self.tool_buttons = saved
 
+    # ---- Overview board ----------------------------------------------------
+
+    def _ensure_overview(self):
+        if self.overview is None:
+            self.overview = ProjectOverviewPanel(
+                self.overview_panel, self.project_tracker,
+                on_show_project=self._show_project_from_overview,
+                categories=self._overview_categories,
+                status_callback=self.update_status,
+                hint_callback=self._show_hint,
+            )
+            self.overview.pack(fill=tk.BOTH, expand=True)
+            # D can step into its Selected Project panel; keep that focus
+            # lit when the panel's contents change.
+            self.overview.on_details_changed = self._refresh_details_focus
+        return self.overview
+
+    def _overview_categories(self):
+        """The board's columns: the project categories on the sidebar, in
+        its order."""
+        keys = [k for k in self.CATEGORY_ORDER + self.OPERATIONS_ORDER if k in CREATIVE_CATEGORIES]
+        return [CREATIVE_CATEGORIES[k].get("category_key", k) for k in keys]
+
+    def _show_overview_panel(self):
+        """Swap the right-hand slot to the Overview board."""
+        self._ensure_overview()
+        self._raise_right_panel("overview")
+        self.overview.on_shown()
+
+    def _active_overview(self):
+        overview = getattr(self, "overview", None)
+        if overview is not None and self.right_panel_showing("overview"):
+            return overview
+        return None
+
+    def _refresh_overview_if_showing(self):
+        overview = self._active_overview()
+        if overview is not None:
+            overview.refresh()
+
+    def _show_project_from_overview(self, project_id):
+        """Double-click / Enter on a card: the project in its category,
+        selected, with keyboard focus on the list."""
+        tracker = self.project_tracker
+        project = tracker.db.get_project_by_id(project_id)
+        if project is None:
+            return
+        tracker.focus_project(project_id)
+        key = self._project_category_key(project)
+        if key:
+            self.session.set_categories([key])
+            self._flush_category_apply()
+            tracker.select_project_by_id(project_id)
+        self.focused_panel = "tracker"
+        self._update_panel_focus()
+        self._focus_tracker_widget()
+
+    def toggle_star(self):
+        """F: star or unstar the selected project(s), on the board or in
+        the project list."""
+        if not self._should_handle_keyboard():
+            return
+        overview = self._active_overview()
+        if overview is not None:
+            overview.toggle_star()
+        elif self.right_panel_showing("tracker") and getattr(self, "project_tracker", None):
+            self.project_tracker.toggle_star()
+
     def _show_data_apps_panel(self):
         """Swap the right-hand slot to the Data Manager's data map."""
         self._ensure_data_apps()
@@ -1791,6 +1876,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         "WEB": "Shift+W",
         "BUSINESS": "Shift+B",
         "DATA": "Shift+D",
+        "OVERVIEW": "Shift+O",
     }
 
     def _load_sidebar_layout(self):
@@ -1977,6 +2063,8 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
                 self._show_sandbox_browser_panel()
             elif "DATA" in self.selected_categories:
                 self._show_data_apps_panel()
+            elif "OVERVIEW" in self.selected_categories:
+                self._show_overview_panel()
             else:
                 self._hide_right_panels()
 
@@ -2068,7 +2156,7 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
 
         # Notes/folder buttons target the primary (last-clicked) category only.
         primary = valid_keys[-1]
-        if primary == "DATA":
+        if primary in ("DATA", "OVERVIEW"):
             self.notes_button_container.pack_forget()
         else:
             # Packed before the tools list so it keeps its space when the
@@ -2833,6 +2921,12 @@ class ProfessionalPipelineGUI(KeyboardNavigatorMixin):
         elif panel == "data" and getattr(self, "data_apps", None) is not None:
             self.data_apps.reload()
             self.update_status("Data map reloaded", "success")
+        elif panel == "overview" and getattr(self, "overview", None) is not None:
+            # Folders moved or made since: sync, then read every folder again.
+            self._last_project_sync = time.monotonic()
+            overview = self.overview
+            self.project_tracker.sync_projects(on_done=lambda _stats: overview.refresh(rescan=True))
+            self.update_status("Overview: reading the project folders again")
         elif getattr(self, "project_tracker", None):
             self._last_project_sync = time.monotonic()
             self.project_tracker.refresh_and_import(silent=True)
@@ -3726,6 +3820,7 @@ def main():
     root.bind('<Shift-W>', lambda e: app._quick_select_category('WEB'))
     root.bind('<Shift-B>', lambda e: app._quick_select_category('BUSINESS'))
     root.bind('<Shift-D>', lambda e: app._quick_select_category('DATA'))
+    root.bind('<Shift-O>', lambda e: app._quick_select_category('OVERVIEW'))
 
     # Search shortcut
     root.bind('<Control-f>', lambda e: app._focus_tracker_search())
@@ -3752,6 +3847,8 @@ def main():
     # Project record: everything about the current project
     root.bind('<Control-i>', lambda e: app.open_project_record())
     root.bind('<Control-I>', lambda e: app.open_project_record())
+    # Star / unstar: keep a project on the Overview board
+    root.bind('f', lambda e: app.toggle_star())
 
     # Start the main loop
     root.mainloop()

@@ -10,7 +10,8 @@ button style. Rack Settings > Pipeline edits it.
 Nothing here is required: with no layout file FastRack starts with
 DEFAULT_SECTIONS below, the categories and operations it ships with. The file
 stores only what differs from the defaults (overrides, order, removals), so a
-category added to the code later still turns up on its own.
+category added to the code later still turns up on its own, where FastRack
+ships it (the Overview board, added later, lands at the top of Categories).
 
     <appdata>/pipeline_layout.json
     {
@@ -53,11 +54,11 @@ SECTION_KEYS = ("categories", "operations")
 # What FastRack ships with.
 DEFAULT_SECTIONS: List[Dict[str, Any]] = [
     {"key": "categories", "title": "Categories",
-     "items": ["Sandbox", "Visual", "RealTime", "Audio", "Physical", "Photo", "Web"]},
+     "items": ["Overview", "Sandbox", "Visual", "RealTime", "Audio", "Physical", "Photo", "Web"]},
     {"key": "operations", "title": "Operations",
      "items": ["Business", "Data"]},
 ]
-DEFAULT_STYLES: Dict[str, str] = {"Sandbox": STYLE_BANNER}
+DEFAULT_STYLES: Dict[str, str] = {"Overview": STYLE_BANNER, "Sandbox": STYLE_BANNER}
 
 # Per-item override fields, and the CATEGORIES field each one stands in for.
 OVERRIDE_FIELDS = {"name": "display_name", "icon": "emoji", "color": "color", "style": None}
@@ -96,6 +97,21 @@ def _default_section_for(key: str) -> str:
     return "categories" if pipeline_categories.is_creative_category(key) else "operations"
 
 
+def _insert_where_shipped(items: List[str], key: str, section_key: str) -> None:
+    """Put `key` in `items` where FastRack ships it: right after the nearest
+    item that ships before it, or first when nothing does. The items the user
+    placed keep their order. A key its section doesn't ship goes at the end."""
+    shipped = next((s["items"] for s in DEFAULT_SECTIONS if s["key"] == section_key), [])
+    if key not in shipped:
+        items.append(key)
+        return
+    for earlier in reversed(shipped[:shipped.index(key)]):
+        if earlier in items:
+            items.insert(items.index(earlier) + 1, key)
+            return
+    items.insert(0, key)
+
+
 def default_layout() -> Dict[str, Any]:
     return normalize({})
 
@@ -130,11 +146,12 @@ def normalize(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
             seen.add(item)
 
     # Categories the layout doesn't mention (new in the code, or a fresh
-    # layout): their default section, at the end.
+    # layout): their default section, where FastRack ships them.
     by_key = {s["key"]: s for s in sections}
     for key in known:
         if key not in seen:
-            by_key[_default_section_for(key)]["items"].append(key)
+            section_key = _default_section_for(key)
+            _insert_where_shipped(by_key[section_key]["items"], key, section_key)
             seen.add(key)
 
     # The sidebar always keeps at least one item.

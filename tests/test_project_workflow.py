@@ -327,11 +327,20 @@ def app(tk_window, tmp_path, monkeypatch):
     return tracker
 
 
+def wait_for_details(app):
+    deadline = time.monotonic() + 3
+    while app._detail_reader.busy and time.monotonic() < deadline:
+        app.root.update()
+        time.sleep(0.005)
+    app.root.update_idletasks()
+    assert not app._detail_reader.busy and app._detail_data is not None
+
+
 def select_shoot(app):
     project = next(p for p in app.db.get_all_projects() if p["project_type"] == "Photo")
     app.selected_project = project
     app._display_project_details(project)
-    app.root.update_idletasks()
+    wait_for_details(app)
     return project
 
 
@@ -356,6 +365,7 @@ def test_coming_back_to_the_window_picks_up_new_work(app):
     touch(app.shoot / "_export", "DSC_1.jpg")
     touch(app.shoot, "DSC_1.JPG.xmp")
     app.refresh_progress()
+    wait_for_details(app)
     assert app._workflow.complete and app._workflow.next_step is None
     assert app.next_step_row.winfo_manager() == ""
 
@@ -383,6 +393,146 @@ def test_without_a_workflow_open_folder_stays_primary(app):
     app.selected_project = {"id": "x", "project_type": "Unknown", "path": str(app.shoot),
                             "status": "active", "client_name": "Personal", "metadata": {}}
     app._display_project_details(app.selected_project)
+    wait_for_details(app)
     assert app.next_step_row.winfo_manager() == ""
     assert app.progress_frame.winfo_manager() == ""
     assert app.open_btn._normal_bg == app._PRIMARY_BG
+
+
+def pump_until(app, ready):
+    deadline = time.monotonic() + 3
+    while not ready() and time.monotonic() < deadline:
+        app.root.update()
+        time.sleep(0.005)
+    assert ready()
+
+
+def test_slow_web_selection_cannot_overwrite_a_newer_project(app, monkeypatch):
+    import threading
+    import fastrack_project_explorer as fpe
+
+    first_started, release = threading.Event(), threading.Event()
+    reads = []
+
+    def website(row):
+        reads.append((row["id"], threading.get_ident()))
+        if row["id"] == "slow":
+            first_started.set()
+            release.wait(5)
+        return row["id"] + ".example"
+
+    monkeypatch.setattr(fpe, "get_website_url", website)
+    monkeypatch.setattr(fpe, "is_wordpress_project", lambda path: path == "slow")
+    monkeypatch.setattr(fpe, "_has_vitepress_dev_script", lambda *a, **k: False)
+    monkeypatch.setattr(fpe, "project_details_exists", lambda row: row["id"] == "slow")
+    monkeypatch.setattr(fpe.project_workflow, "assess", lambda *args: None)
+
+    def choose(key):
+        app.selected_project = dict(id=key, project_type="Web", project_name=key,
+                                    path=key, status="archived", metadata={})
+        app._display_project_details(app.selected_project)
+
+    try:
+        choose("slow")
+        pump_until(app, first_started.is_set)
+        choose("skipped")
+        choose("latest")
+        pump_until(app, lambda: app.website_label.cget("text") == "latest.example")
+        assert app._detail_reader.workers == 1
+        assert app.detail_labels["project_type"].cget("text").endswith("Static")
+    finally:
+        release.set()
+    wait_for_details(app)
+    assert [key for key, _ in reads] == ["slow", "latest"]
+    assert all(tid != threading.get_ident() for _, tid in reads)
+    assert app.website_label.cget("text") == "latest.example"
+    assert not app._detail_data.has_details
+
+
+def test_clear_while_reading_does_not_restore_progress(app, monkeypatch):
+    import threading
+    import fastrack_project_explorer as fpe
+
+    select_shoot(app)
+    started, release = threading.Event(), threading.Event()
+    original = fpe._read_project_details
+
+    def blocked(row, paths):
+        started.set()
+        release.wait(5)
+        return original(row, paths)
+
+    monkeypatch.setattr(app._detail_reader, "read", blocked)
+    try:
+        app.refresh_progress()
+        pump_until(app, started.is_set)
+        app.selected_project = None
+        app._clear_details()
+    finally:
+        release.set()
+    pump_until(app, lambda: not app._detail_reader.busy)
+    assert app._workflow is None and not app._action_buttons
+    assert not app.details_sections.winfo_manager()
+
+
+def test_selection_and_focus_refresh_probe_disk_only_in_workers(app, monkeypatch):
+    import threading
+    import fastrack_project_explorer as fpe
+
+    calls = []
+
+    def trace(owner, name):
+        original = getattr(owner, name)
+
+        def wrapped(*args, **kwargs):
+            calls.append((name, threading.get_ident()))
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(owner, name, wrapped)
+
+    import contact_roles
+    for owner, name in [(fpe, "_existing_folder"), (pw, "assess"),
+                        (fpe, "project_details_exists"), (contact_roles, "enabled")]:
+        trace(owner, name)
+    select_shoot(app)
+    app.refresh_progress()
+    wait_for_details(app)
+    assert {"_existing_folder", "assess", "project_details_exists", "enabled"} <= {k for k, _ in calls}
+    assert all(tid != threading.get_ident() for _, tid in calls)
+
+
+def test_reused_controls_follow_the_current_selection(app, monkeypatch):
+    first = select_shoot(app)
+    buttons = list(app._action_buttons)
+    progress = app.progress_rows.winfo_children()
+    assert buttons and progress
+    second = dict(first, id="second", project_name="Second")
+    app.selected_project = second
+    app._display_project_details(second)
+    assert app._workflow is None and not app.actions_frame.winfo_manager()
+    wait_for_details(app)
+    assert app._action_buttons == buttons
+    assert app.progress_rows.winfo_children() == progress
+    ran = []
+    monkeypatch.setattr(app, "_run_project_action_for", lambda row, script: ran.append(row))
+    app.root.deiconify()
+    try:
+        app.root.update()
+        buttons[0].event_generate("<Button-1>")
+        assert ran == [second]
+        app._run_next_step()
+        assert ran == [second, second]
+    finally:
+        app.root.withdraw()
+
+
+def test_unreadable_document_does_not_hide_workflow(app, monkeypatch):
+    import fastrack_project_explorer as fpe
+
+    def denied(row):
+        raise PermissionError("offline")
+
+    monkeypatch.setattr(fpe, "project_details_exists", denied)
+    select_shoot(app)
+    assert next_key(app._workflow) == "develop"
+    assert app._action_buttons

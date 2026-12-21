@@ -238,3 +238,171 @@ def test_cards_after_an_empty_grid_are_not_covered(app, tk_window):
         assert app.grid_projects[0]["project_name"] in names
     finally:
         tk_window.withdraw()
+
+
+def test_refresh_reuses_items_and_detects_in_place_changes(app):
+    app.refresh_project_list()
+    items = list(app.tree_item_to_project)
+    cards = [c.bg_item for c in app.grid_cards]
+    commands = len(app.grid_canvas._tclCommands)
+    app.refresh_project_list()
+    assert items == list(app.tree_item_to_project)
+    assert cards == [c.bg_item for c in app.grid_cards]
+    app.grid_projects[0]["project_name"] = "New title"
+    app.refresh_project_list()
+    assert app.project_tree.item(items[0], "values")[2] == "New title"
+    assert app.grid_cards[0].bg_item != cards[0]
+    assert [c.bg_item for c in app.grid_cards[1:]] == cards[1:]
+    assert len(app.grid_canvas._tclCommands) == commands
+
+
+def test_reused_card_click_uses_current_row(app, tk_window, monkeypatch):
+    tk_window.geometry("1100x600+200+150")
+    tk_window.deiconify()
+    try:
+        settle(tk_window, 0.1)
+        item = next(iter(app.tree_item_to_project))
+        replacement = dict(app.tree_item_to_project[item], id="replacement")
+        app.tree_item_to_project[item] = replacement
+        app._populate_grid_now()
+        seen = []
+        monkeypatch.setattr(app, "_display_project_details", seen.append)
+        canvas = app.grid_canvas
+        canvas.yview_moveto(0)
+        card = app.grid_cards[0]
+        for event in ("<Motion>", "<Button-1>", "<ButtonRelease-1>"):
+            canvas.event_generate(event, x=card.x + 5, y=card.y + 5)
+        assert seen and seen[-1] is replacement
+    finally:
+        tk_window.withdraw()
+
+
+def test_web_probe_never_paints_an_old_result_on_a_new_row(app, tk_window, monkeypatch):
+    import threading
+    started, release = threading.Event(), threading.Event()
+
+    def probe(path):
+        assert threading.current_thread() is not threading.main_thread()
+        if path == "old":
+            started.set()
+            release.wait(3)
+            return True
+        return False
+
+    monkeypatch.setattr(fpe, "is_wordpress_project", probe)
+    row = dict(app.grid_projects[0], project_type="Web", path="old")
+    app.tree_item_to_project = {"one": row}
+    app._populate_grid_now()
+    try:
+        assert started.wait(1)
+        row["path"] = "new"
+        app._populate_grid_now()
+    finally:
+        release.set()
+    deadline = time.monotonic() + 2
+    while app._web_running and time.monotonic() < deadline:
+        settle(tk_window, 0.03)
+    assert not app._web_running
+    assert ("old", "old") not in app._web_variants
+    assert app.grid_canvas.itemcget("variant0", "text") == "Static"
+
+
+def test_reflow_moves_existing_cards_and_scroll_targets(app, monkeypatch):
+    width = app._get_scaled_card_size() + 16
+    monkeypatch.setattr(app.grid_canvas, "winfo_width", lambda: width)
+    app._populate_grid_now()
+    card = app.grid_cards[1]
+    monkeypatch.setattr(app.grid_canvas, "winfo_width", lambda: width * 2)
+    app._populate_grid_now()
+    assert app.grid_cards[1] is card
+    assert (card.x, card.y) == (8 + width, 8)
+    assert app.grid_canvas.coords(card.bg_item)[:2] == [card.x, card.y]
+
+
+def test_large_grid_scroll_selection_and_return(app, tk_window, monkeypatch):
+    from shared_selection_style import ITEM_BG_SELECTED
+
+    tk_window.geometry("1280x800+20+20")
+    tk_window.deiconify()
+    try:
+        tk_window.update()
+        seed = app.grid_projects[0]
+        rows = {str(i): dict(seed, id=str(i), project_name=f"Shoot{i}") for i in range(1000)}
+        app.tree_item_to_project = rows
+        app.grid_selected_index = 0
+        app._pending_selection_id = "0"
+        app._populate_grid()
+        tk_window.update_idletasks()
+        canvas = app.grid_canvas
+        commands = len(canvas._tclCommands)
+        assert app.grid_cards[0] and app.grid_cards[-1] is None
+        assert len(app._card_keys) < 100
+
+        # A scrollbar jump must populate the end immediately, even when no
+        # intermediate row has ever been drawn.
+        canvas.yview_moveto(1)
+        tk_window.update_idletasks()
+        assert app.grid_cards[0] is None
+        last = app.grid_cards[-1]
+        assert last and last.y + last.size <= canvas.canvasy(canvas.winfo_height())
+        seen = []
+        monkeypatch.setattr(app, "_display_project_details", seen.append)
+        for event in ("<Motion>", "<Button-1>", "<ButtonRelease-1>"):
+            canvas.event_generate(event, x=last.x + 5, y=int(last.y - canvas.canvasy(0)) + 5, state=1)
+        assert seen[-1] is rows["999"]
+        assert app.grid_selected_indices == set(range(1000))
+        canvas.yview_moveto(0)
+        tk_window.update_idletasks()
+        assert canvas.itemcget(app.grid_cards[0].bg_item, "fill") == ITEM_BG_SELECTED
+
+        # Keyboard navigation can start with the cursor entirely offscreen.
+        app._on_grid_left(None)
+        tk_window.update_idletasks()
+        assert seen[-1] is rows["998"]
+        assert app.grid_selected_indices == {998}
+        assert canvas.itemcget(app.grid_cards[998].bg_item, "fill") == ITEM_BG_SELECTED
+        assert len(canvas._tclCommands) == commands
+        assert len(app._card_keys) < 100
+
+        app.tree_item_to_project = {"0": rows["0"]}
+        app._populate_grid()
+        tk_window.update_idletasks()
+        assert not canvas.find_withtag("card998")
+        assert app.grid_cards[0] and canvas.yview()[0] == 0
+    finally:
+        tk_window.withdraw()
+
+
+def test_web_grid_checks_only_drawn_paths_and_restores_labels(app, tk_window, monkeypatch):
+    checked = []
+    monkeypatch.setattr(fpe, "is_wordpress_project", lambda path: checked.append(path) or True)
+    row = app.grid_projects[0]
+    app.tree_item_to_project = {
+        str(i): dict(row, id=str(i), project_type="Web", path=str(i)) for i in range(500)
+    }
+    app.grid_selected_index = 0
+    app._populate_grid()
+    settle(tk_window, 0.15)
+    assert 0 < len(checked) < 500
+    assert "499" not in checked
+    canvas = app.grid_canvas
+    canvas.yview_moveto(1)
+    settle(tk_window, 0.15)
+    assert canvas.itemcget("variant499", "text") == "WordPress"
+    canvas.yview_moveto(0)
+    settle(tk_window, 0.15)
+    assert canvas.itemcget("variant0", "text") == "WordPress"
+    assert checked.count("0") == 1
+
+
+def test_path_selection_after_grid_refresh_survives_queued_list_events(app, tk_window):
+    first, second = app.grid_projects[:2]
+    app.select_project_by_id(first["id"])
+    tk_window.update()
+    app.refresh_project_list()
+    app._select_project_by_path(second["path"])
+    tk_window.update()
+    assert app.selected_project["id"] == second["id"]
+    assert app.grid_projects[app.grid_selected_index]["id"] == second["id"]
+    item, = app.project_tree.selection()
+    assert app.tree_item_to_project[item]["id"] == second["id"]

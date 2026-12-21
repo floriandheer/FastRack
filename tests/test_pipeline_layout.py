@@ -14,7 +14,7 @@ sys.path.insert(0, str(REPO_ROOT / "modules"))
 import pipeline_categories as pc  # noqa: E402
 import pipeline_layout as pl  # noqa: E402
 
-SHIPPED_CATEGORIES = ["Sandbox", "Visual", "RealTime", "Audio", "Physical", "Photo", "Web"]
+SHIPPED_CATEGORIES = ["Overview", "Sandbox", "Visual", "RealTime", "Audio", "Physical", "Photo", "Web"]
 SHIPPED_OPERATIONS = ["Business", "Data"]
 
 
@@ -26,6 +26,7 @@ def test_default_layout_is_what_fastrack_ships():
     assert pl.section_title(layout, "operations") == "Operations"
     assert layout["removed"] == [] and layout["items"] == {}
     assert pl.item_style(layout, "Sandbox") == pl.STYLE_BANNER
+    assert pl.item_style(layout, "Overview") == pl.STYLE_BANNER
     assert pl.item_style(layout, "Visual") == pl.STYLE_TILE
     assert pl.item_value(layout, "Visual", "name") == "Visual"
 
@@ -45,16 +46,38 @@ def test_normalize_drops_unknown_and_adds_missing_categories():
            "items": {"Ghost": {"name": "x"}, "Web": {"color": "red", "style": "weird", "name": " "}}}
     layout = pl.normalize(raw)
     cats = pl.section_items(layout, "categories")
-    assert cats[:2] == ["Web", "Visual"]
-    # Categories the file doesn't mention go back to their default section.
-    assert {"Sandbox", "RealTime", "Physical", "Photo"} <= set(cats)
-    assert pl.section_items(layout, "operations") == ["Data", "Business"]
+    # The order the file gives is kept; categories it doesn't mention go back
+    # to their default section, where FastRack ships them: right after the
+    # nearest one that ships before them (RealTime after Visual), or first.
+    assert cats == ["Overview", "Sandbox", "Web", "Visual", "RealTime", "Physical", "Photo"]
+    assert pl.section_items(layout, "operations") == ["Business", "Data"]
     assert layout["removed"] == ["Audio"]
     assert pl.section_title(layout, "categories") == "Work"
     assert pl.section_title(layout, "operations") == "Operations"   # empty title -> default
     assert layout["items"] == {}   # nothing valid was overridden
     everything = cats + pl.section_items(layout, "operations") + layout["removed"]
     assert sorted(everything) == sorted(pc.CATEGORIES)
+
+
+def test_a_category_added_later_turns_up_where_fastrack_ships_it():
+    """A layout saved before the Overview existed (both sections spelled
+    out) gets it at the top of Categories, not after Web."""
+    saved = {"version": 1, "sections": [
+        {"key": "categories", "title": "Categories",
+         "items": ["Sandbox", "Visual", "RealTime", "Audio", "Physical", "Photo", "Web"]},
+        {"key": "operations", "title": "Operations", "items": ["Business", "Data"]}],
+        "removed": [], "items": {}}
+    layout = pl.normalize(saved)
+    assert pl.section_items(layout, "categories")[:2] == ["Overview", "Sandbox"]
+    # Reordered by the user: their order stays, the Overview still goes first.
+    saved["sections"][0]["items"] = ["Web", "Visual", "Sandbox"]
+    cats = pl.section_items(pl.normalize(saved), "categories")
+    assert cats[:4] == ["Overview", "Web", "Visual", "RealTime"]
+    # Removed by the user: stays removed.
+    saved["removed"] = ["Overview"]
+    layout = pl.normalize(saved)
+    assert "Overview" not in pl.section_items(layout, "categories")
+    assert layout["removed"] == ["Overview"]
 
 
 def test_editing_round_trip(tmp_path):
@@ -74,7 +97,7 @@ def test_editing_round_trip(tmp_path):
     assert loaded == saved
     assert pl.section_title(loaded, "categories") == "Disciplines"
     assert pl.section_items(loaded, "categories") == [
-        "Sandbox", "Visual", "RealTime", "Audio", "Web", "Photo", "Business"]
+        "Overview", "Sandbox", "Visual", "RealTime", "Audio", "Web", "Photo", "Business"]
     assert pl.section_items(loaded, "operations") == ["Data"]
     assert loaded["removed"] == ["Physical"]
     assert loaded["items"]["Visual"] == {"name": "VFX", "icon": "🎞️", "color": "#112233"}
@@ -172,7 +195,7 @@ def test_pipeline_tab_shows_sections_removed_items_and_templates(tk_window):
     layout = pl.remove_item(layout, "Physical")
     dialog = _bare_pipeline_tab(tk_window, layout)
     texts = _texts(dialog._pipeline_list)
-    assert "CATEGORIES  ·  6" in texts
+    assert "CATEGORIES  ·  7" in texts
     assert "ADMIN  ·  2" in texts
     assert "REMOVED FROM THE SIDEBAR" in texts
     assert "Restore" in texts

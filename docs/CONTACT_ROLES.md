@@ -54,7 +54,5 @@ specification file or historic invoice needs rewriting.
 
 Disabling the feature hides the integration on restart. It does not erase
 data or undo schema creation. Existing associations are never backfilled by name.
-The offline tests in [the context lab](../tests/lab/README.md) cover application
-startup, creation, restart, removal and rejected invoice reservations. The
-[Windows checks](../tests/lab/WINDOWS.md) also exercise the application picker
-and composer on RAM-only stores.
+
+See [contact role tests](../tests/test_project_context.py) for the automated checks.

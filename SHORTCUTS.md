@@ -66,6 +66,7 @@ Layer 4: Quick Actions (context-sensitive)
 ├── N or . = Open notes (requires selected category)
 ├── / or Ctrl+F = Focus search
 ├── Ctrl+D = Open project deck (requires selected project)
+├── F = Star / unstar the selected project(s): keeps them on the Overview board
 ├── Q / E = Collapse/expand left sidebar / Selected Project panel
 ├── ` = Cycle scope
 └── Esc = Close creation panel / leave the side panel
@@ -80,13 +81,14 @@ Layer 4: Quick Actions (context-sensitive)
 | Keys | Action |
 |------|--------|
 | **F1** | Open this help documentation |
-| **F5** | Refresh what's on screen: projects are synced with the folders on disk (nothing is deleted), Sandbox re-reads its folder, Business reloads the open section, Data re-reads the data map |
+| **F5** | Refresh what's on screen: projects are synced with the folders on disk (nothing is deleted), Sandbox re-reads its folder, Business reloads the open section, Data re-reads the data map, the Overview reads every project folder again |
 | **F11** | Toggle fullscreen |
 | **Ctrl+N** | New project (requires selected category) |
 | **Ctrl+,** | Open settings |
 | **Ctrl+L** | Open logs folder |
 | **Ctrl+F** | Focus search field |
 | **Ctrl+D** | Open quick-actions deck for the selected project |
+| **F** | Star / unstar the selected project (several when several are selected; all starred ones unstar). On the Overview board: the selected card |
 | **T** | Toggle project tracker between list and grid view |
 | **Q** | Collapse / expand the left sidebar (categories, operations, tools) |
 | **E** | Collapse / expand the Selected Project panel on the right |
@@ -132,6 +134,7 @@ Each key toggles one filter button on or off; several can be on at once.
 | **Tools** | Move through list | - | Run tool (as clicking its name); **Shift+Enter** opens its window |
 | **Tracker (grid)** | Move by row | Move by 1 | Open project folder |
 | **Tracker (list)** | Move 1 row | — | Open project folder |
+| **Overview** | Move through the list | Previous / next category (All categories first) | Show the project in its category, selected (**G**: its folder, **F**: star, **Ctrl+I**: its record, **D**: into its Selected Project panel) |
 | **Side panel** | Move through its items (W/S too) | Between items on one row | Click (**Shift+Enter**: right-click) |
 
 ### Category Quick Select (Shift+Letter)
@@ -146,6 +149,7 @@ Each key toggles one filter button on or off; several can be on at once.
 | **Shift+W** | Web |
 | **Shift+B** | Business |
 | **Shift+D** | Data Manager |
+| **Shift+O** | Overview (what you are working on, across every category) |
 
 ### Quick Actions (when category is selected)
 

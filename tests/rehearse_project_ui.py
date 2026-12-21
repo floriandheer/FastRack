@@ -177,6 +177,8 @@ def exercise(mode, home, *, after_sync=None):
             f = t.active_creator
             assert f and f.project_db is t.db
             if cat == "Photo":
+                if i != len(cases)-1:
+                    f.extension.client_var.set("TrialStudio")
                 f.extension.location_var.set("Trial")
                 f.extension.activity_var.set("Shoot" + str(i))
                 f.extension.import_var.set(False)
@@ -229,6 +231,10 @@ def exercise(mode, home, *, after_sync=None):
         t._select_project_by_path(photo["path"])
         (Path(photo["path"]) / "synthetic.jpg").write_bytes(b"synthetic photo")
         t.refresh_progress()
+        deadline = time.monotonic() + 5
+        while t._detail_reader.busy and time.monotonic() < deadline:
+            settle()
+        assert t._detail_data is not None
         t._tick_next_step()
         assert ProjectDatabase().get_project_by_id(photo["id"])["metadata"]["workflow_done"]
         t._archive_project()

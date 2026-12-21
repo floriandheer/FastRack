@@ -195,8 +195,21 @@ class KeyboardNavigatorMixin:
             return data
         return None
 
+    def _overview_in_front(self):
+        """The Overview board if it fills the right-hand slot, else None.
+        While it does, the "tracker" focus panel means the board: the arrows
+        move between its cards, Enter shows the selected one in its category."""
+        finder = getattr(self, "_active_overview", None)
+        return finder() if callable(finder) else None
+
     def _focus_tracker_widget(self):
         """Give focus to whichever tracker widget matches the active view."""
+        overview = self._overview_in_front()
+        if overview is not None:
+            if overview.selected_id is None:
+                overview.move_selection(0, 0)   # the first card
+            overview.focus_board()
+            return
         sandbox = self._active_sandbox()
         if sandbox is not None:
             sandbox.focus_browser()
@@ -239,6 +252,10 @@ class KeyboardNavigatorMixin:
                 self.tools_focus_index -= 1
                 self._update_item_focus()
         elif self.focused_panel == "tracker":
+            overview = self._overview_in_front()
+            if overview is not None:
+                overview.move_selection(0, -1)
+                return
             if self._active_sandbox() is not None:
                 return  # the focused Sandbox list/grid moves itself
             data = self._active_data_map()
@@ -279,6 +296,10 @@ class KeyboardNavigatorMixin:
                 self.tools_focus_index += 1
                 self._update_item_focus()
         elif self.focused_panel == "tracker":
+            overview = self._overview_in_front()
+            if overview is not None:
+                overview.move_selection(0, 1)
+                return
             if self._active_sandbox() is not None:
                 return
             data = self._active_data_map()
@@ -309,6 +330,10 @@ class KeyboardNavigatorMixin:
         elif self.focused_panel == "details":
             self._details_move(0, -1)
         elif self.focused_panel == "tracker":
+            overview = self._overview_in_front()
+            if overview is not None:
+                overview.move_selection(-1, 0)
+                return
             if self._active_sandbox() is not None or self._active_data_map() is not None:
                 return  # the data map is a list: only Up/Down move
             tracker = getattr(self, 'project_tracker', None)
@@ -334,6 +359,10 @@ class KeyboardNavigatorMixin:
         elif self.focused_panel == "details":
             self._details_move(0, 1)
         elif self.focused_panel == "tracker":
+            overview = self._overview_in_front()
+            if overview is not None:
+                overview.move_selection(1, 0)
+                return
             if self._active_sandbox() is not None or self._active_data_map() is not None:
                 return
             tracker = getattr(self, 'project_tracker', None)
@@ -395,7 +424,10 @@ class KeyboardNavigatorMixin:
             self._details_activate(secondary=open_window)
         elif self.focused_panel == "tracker":
             sandbox = self._active_sandbox()
-            if sandbox is not None:
+            overview = self._overview_in_front()
+            if overview is not None:
+                overview.activate_selected()
+            elif sandbox is not None:
                 sandbox.activate_selected()
             elif self._active_data_map() is not None:
                 pass  # not the hidden tracker's project
@@ -417,8 +449,13 @@ class KeyboardNavigatorMixin:
             self._update_panel_focus()
 
     def _quick_open_folder(self):
-        """Quick open current category's folder (G key)."""
+        """Quick open current category's folder (G key); on the Overview
+        board, the selected project's folder."""
         if not self._should_handle_keyboard():
+            return
+        overview = self._overview_in_front()
+        if overview is not None:
+            overview.open_folder()
             return
         if self._folder_category and self._folder_path:
             # Check if project tracker is in archive mode
@@ -506,6 +543,12 @@ class KeyboardNavigatorMixin:
         if not self._should_handle_keyboard():
             return
         tracker = getattr(self, 'project_tracker', None)
+        overview = self._overview_in_front()
+        if overview is not None:
+            project = overview.selected_project()
+            if tracker is not None and project is not None and hasattr(tracker, 'open_deck_for'):
+                tracker.open_deck_for(project)
+            return
         if tracker is not None and hasattr(tracker, 'open_deck_for_selected'):
             tracker.open_deck_for_selected()
 
@@ -515,6 +558,10 @@ class KeyboardNavigatorMixin:
         if not self._should_handle_keyboard():
             return
         tracker = getattr(self, 'project_tracker', None)
+        overview = self._overview_in_front()
+        if overview is not None and overview.selected_id and tracker is not None:
+            tracker.open_project_record(overview.selected_id)
+            return
         if tracker is not None and hasattr(tracker, 'open_project_record'):
             tracker.open_project_record()
 
@@ -856,6 +903,9 @@ class KeyboardNavigatorMixin:
         if self._active_sandbox() is not None:
             hints["tracker"] = ("Arrows: navigate | Enter: open | T: list/grid | Alt+Up: up | "
                                 "Ctrl+E: show in Explorer | A: left panel | /: filter")
+        if self._overview_in_front() is not None:
+            hints["tracker"] = ("Up/Down: projects | Left/Right: categories | Enter: show in its "
+                                "category | F: star | G: folder | D: side panel | A: left panel")
         if self.focused_panel == "details":
             item = self._details_focused_item()
             if item is not None and self._has_binding(item, "<Button-3>"):
@@ -882,7 +932,7 @@ class KeyboardNavigatorMixin:
     def _details_hosts(self):
         """Every right-hand view that has a keyboard-reachable side panel."""
         hosts = []
-        for name in ("project_tracker", "data_apps"):
+        for name in ("project_tracker", "data_apps", "overview"):
             host = getattr(self, name, None)
             if host is not None and hasattr(host, "details_nav_area"):
                 hosts.append(host)
@@ -893,6 +943,9 @@ class KeyboardNavigatorMixin:
         Sandbox browser, Invoice Manager, a creation form)."""
         if self._active_sandbox() is not None:
             return None
+        overview = self._overview_in_front()
+        if overview is not None:
+            return overview
         data = self._active_data_map()
         if data is not None:
             return data if hasattr(data, "details_nav_area") else None
