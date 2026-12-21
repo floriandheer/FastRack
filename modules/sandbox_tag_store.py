@@ -7,9 +7,7 @@ free-form user tags. Mirrors shared_project_db.py's whole-file JSON pattern
 (personal-scale data, no concurrency control needed).
 """
 
-import json
 import os
-import shutil
 import sys
 from pathlib import Path
 from datetime import datetime
@@ -17,6 +15,7 @@ from typing import Dict, List, Optional
 
 from shared_logging import get_logger
 from shared_appdata import get_appdata_path
+from shared_json_store import UnreadableJSON, read_json, write_json
 
 logger = get_logger(__name__)
 
@@ -44,35 +43,20 @@ class SandboxTagStore:
     def _create_empty(self) -> Dict:
         return {"version": "1.0.0", "tags": {}}
 
-    def _backup_corrupt_store(self):
-        if self.store_path.exists():
-            backup_path = self.store_path.with_suffix('.json.bak')
-            shutil.copy2(self.store_path, backup_path)
-            logger.warning(f"Backed up corrupt tag store to: {backup_path}")
-
     def _load_or_create(self) -> Dict:
+        """A damaged store is kept as sandbox_tags.json.corrupt-<time>. An
+        unreadable one gives an empty store this session that is never saved
+        over the file."""
         try:
-            if self.store_path.exists():
-                with open(self.store_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                    if isinstance(data, dict) and isinstance(data.get("tags"), dict):
-                        return data
-                    logger.error("Invalid sandbox tag store schema, creating new store")
-                    self._backup_corrupt_store()
-                    return self._create_empty()
-            return self._create_empty()
-        except json.JSONDecodeError as e:
-            logger.error(f"Failed to parse sandbox tag store JSON: {e}")
-            self._backup_corrupt_store()
-            return self._create_empty()
-        except Exception as e:
+            return read_json(self.store_path, default=self._create_empty,
+                             valid=lambda d: isinstance(d, dict) and isinstance(d.get("tags"), dict))
+        except UnreadableJSON as e:
             logger.error(f"Error loading sandbox tag store: {e}")
             return self._create_empty()
 
     def _save(self):
         try:
-            with open(self.store_path, 'w', encoding='utf-8') as f:
-                json.dump(self.data, f, indent=2, ensure_ascii=False)
+            write_json(self.store_path, self.data, indent=2, ensure_ascii=False)
         except Exception as e:
             logger.error(f"Failed to save sandbox tag store: {e}")
             raise

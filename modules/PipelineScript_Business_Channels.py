@@ -388,7 +388,11 @@ class ChannelsApp:
         if item is None or item.source is None:
             return
         names = list(self.files.selection()) or list(item.files)
-        ch.mark_posted(item, names, posted)
+        try:
+            ch.mark_posted(item, names, posted)
+        except OSError as e:
+            messagebox.showerror("Mark posted", str(e), parent=self.root)
+            return
         self.refresh()
 
     def open_source(self):

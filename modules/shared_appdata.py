@@ -20,15 +20,24 @@ def project_store_dir(profile: Path) -> Path:
     return profile / "projects-sqlite"
 
 
+PROFILE_OVERRIDE_ENV = "FASTRACK_APPDATA"
+
+
 def get_appdata_path() -> Path:
     """Root PipelineManager folder for this platform/user.
 
+    - FASTRACK_APPDATA set: that folder, on every platform. The test suite
+      points it at a temporary folder so no test reads or writes the real
+      profile (settings, project database, activity, logs).
     - Windows:       %LOCALAPPDATA%\\PipelineManager
     - macOS:         ~/Library/Application Support/PipelineManager
     - WSL:           the Windows user's AppData\\Local\\PipelineManager,
                      so native Windows runs and WSL runs share one folder
     - Linux (no WSL): ~/.local/share/PipelineManager
     """
+    override = os.environ.get(PROFILE_OVERRIDE_ENV)
+    if override:
+        return Path(override)
     if sys.platform == "win32":
         return Path.home() / "AppData" / "Local" / "PipelineManager"
     if sys.platform == "darwin":

@@ -93,6 +93,9 @@ tools/platform-tools/*
 *_BACKUP.py
 # ...but not the real MusicBee Backup module (Windows matches the rule above case-insensitively)
 !modules/PipelineScript_Audio_Backup.py
+# ...nor the profile backup and its tests
+!modules/profile_backup.py
+!tests/test_profile_backup.py
 
 # Configuration files that may contain secrets
 *.conf

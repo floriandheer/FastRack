@@ -17,7 +17,6 @@ import sys
 import shutil
 import requests
 from requests.auth import HTTPBasicAuth
-import json
 import time
 import threading
 from datetime import datetime
@@ -26,6 +25,7 @@ from typing import Dict, List, Optional
 import base64
 
 from shared_logging import get_logger
+from shared_json_store import read_json, write_json
 from rack_settings import get_rack_settings
 from shared_project_db import ProjectDatabase
 from shared_appdata import get_appdata_path
@@ -142,27 +142,28 @@ class Config:
 
         if self.config_file.exists():
             try:
-                with open(self.config_file, 'r') as f:
-                    loaded_config = json.load(f)
-                    self._merge_config(default_config, loaded_config)
-                    # Reset stale / empty path overrides to defaults so old
-                    # in-repo paths from before the AppData migration don't
-                    # keep getting used by Tracker / log handlers.
-                    mon = default_config.get("monitoring", {})
-                    if not mon.get("base_directory"):
-                        mon["base_directory"] = get_rack_settings().get_work_path("Physical").replace('\\', '/') + "/Order"
-                    stored_tracker = mon.get("processed_orders_file") or ""
-                    if (not stored_tracker
-                            or "woocommerce_monitor_data" in stored_tracker.replace("/", "\\")):
-                        mon["processed_orders_file"] = str(self.data_dir / "processed_orders.json")
-                    log = default_config.get("logging", {})
-                    if not log.get("log_file"):
-                        log["log_file"] = str(get_appdata_path() / "logs" / "woocommerce_monitor.log")
-                    # Persist the fix so we don't redo the rewrite each launch
-                    if loaded_config != default_config:
-                        self.config = default_config
-                        self.save_config()
-                    return default_config
+                # Damaged: kept aside as config.json.corrupt-<time>.
+                # Unreadable: the defaults below are never saved over it.
+                loaded_config = read_json(self.config_file, valid=lambda d: isinstance(d, dict))
+                self._merge_config(default_config, loaded_config)
+                # Reset stale / empty path overrides to defaults so old
+                # in-repo paths from before the AppData migration don't
+                # keep getting used by Tracker / log handlers.
+                mon = default_config.get("monitoring", {})
+                if not mon.get("base_directory"):
+                    mon["base_directory"] = get_rack_settings().get_work_path("Physical").replace('\\', '/') + "/Order"
+                stored_tracker = mon.get("processed_orders_file") or ""
+                if (not stored_tracker
+                        or "woocommerce_monitor_data" in stored_tracker.replace("/", "\\")):
+                    mon["processed_orders_file"] = str(self.data_dir / "processed_orders.json")
+                log = default_config.get("logging", {})
+                if not log.get("log_file"):
+                    log["log_file"] = str(get_appdata_path() / "logs" / "woocommerce_monitor.log")
+                # Persist the fix so we don't redo the rewrite each launch
+                if loaded_config != default_config:
+                    self.config = default_config
+                    self.save_config()
+                return default_config
             except Exception as e:
                 print(f"Error loading config: {e}")
                 return default_config
@@ -185,8 +186,7 @@ class Config:
             self.config = config
 
         try:
-            with open(self.config_file, 'w') as f:
-                json.dump(self.config, f, indent=4)
+            write_json(self.config_file, self.config, indent=4)
             return True
         except Exception as e:
             print(f"Error saving config: {e}")
@@ -206,20 +206,19 @@ class ProcessedOrdersTracker:
         self.processed_orders = self.load_tracker()
 
     def load_tracker(self) -> Dict:
-        """Load processed orders from file"""
-        if self.tracker_file.exists():
-            try:
-                with open(self.tracker_file, 'r') as f:
-                    return json.load(f)
-            except:
-                return {}
-        return {}
+        """Load processed orders from file.
+
+        Starting from an empty list would handle every open order again
+        (folders, documents), so a damaged or unreadable file is left as it
+        is and raises: the monitor stays off until it is repaired or removed.
+        """
+        return read_json(self.tracker_file, default=dict,
+                         valid=lambda d: isinstance(d, dict), set_aside=False)
 
     def save_tracker(self):
         """Save processed orders to file"""
         try:
-            with open(self.tracker_file, 'w') as f:
-                json.dump(self.processed_orders, f, indent=4)
+            write_json(self.tracker_file, self.processed_orders, indent=4)
         except Exception as e:
             logger.error(f"Failed to save tracker: {e}")
 

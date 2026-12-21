@@ -338,9 +338,8 @@ class SettingsSection(Section):
         ]
 
         try:
-            p.parent.mkdir(parents=True, exist_ok=True)
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=4, ensure_ascii=False)
+            from shared_json_store import write_json
+            write_json(p, data, indent=4, ensure_ascii=False)
         except Exception as e:
             logger.exception(f"Failed to save {p}")
             messagebox.showerror("WooCommerce settings",

@@ -15,7 +15,6 @@ with the saved settings.
 """
 
 import argparse
-import json
 import os
 import socket
 import subprocess
@@ -29,6 +28,7 @@ from typing import Callable, Optional
 
 from shared_window_icon import apply_category_icon
 from shared_logging import get_logger, setup_logging as setup_shared_logging
+from shared_json_store import read_json, write_json
 from shared_appdata import get_appdata_path
 from shared_color_button import ColorButton
 from shared_mode_lock import filter_mode_change, make_header_title, add_header_lock
@@ -94,8 +94,7 @@ class ConfigManager:
 
     def _load(self) -> DriveSyncSettings:
         try:
-            with open(self.config_path, "r", encoding="utf-8") as f:
-                return DriveSyncSettings.from_dict(json.load(f))
+            return DriveSyncSettings.from_dict(read_json(self.config_path))
         except (OSError, ValueError):
             pass
         library, xml = _traktor_sync_defaults()
@@ -104,9 +103,7 @@ class ConfigManager:
 
     def save_settings(self) -> bool:
         try:
-            os.makedirs(os.path.dirname(self.config_path), exist_ok=True)
-            with open(self.config_path, "w", encoding="utf-8") as f:
-                json.dump(asdict(self.settings), f, indent=2)
+            write_json(self.config_path, asdict(self.settings), indent=2)
             return True
         except OSError as e:
             logger.warning(f"Could not save settings: {e}")

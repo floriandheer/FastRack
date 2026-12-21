@@ -31,7 +31,6 @@ line action only previews unless --apply is given.
 """
 
 import argparse
-import json
 import os
 import subprocess
 import sys
@@ -43,6 +42,7 @@ from typing import Callable, List, Optional
 
 from shared_window_icon import apply_category_icon
 from shared_logging import get_logger, setup_logging as setup_shared_logging
+from shared_json_store import read_json, write_json
 from shared_appdata import get_appdata_path
 from shared_color_button import ColorButton
 from shared_action_bar import ActionBar
@@ -358,8 +358,7 @@ class StemsUI:
 
     def _load_config(self) -> dict:
         try:
-            with open(CONFIG_FILE, "r", encoding="utf-8") as f:
-                return json.load(f)
+            return read_json(CONFIG_FILE)
         except (OSError, ValueError):
             return {}
 
@@ -368,9 +367,7 @@ class StemsUI:
         data = {"skip_existing": self.skip_var.get(), "timeout_minutes": self.timeout_var.get(),
                 "playlist": selected.name if selected else self.config.get("playlist", "")}
         try:
-            os.makedirs(os.path.dirname(CONFIG_FILE), exist_ok=True)
-            with open(CONFIG_FILE, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2)
+            write_json(CONFIG_FILE, data, indent=2)
         except OSError as e:
             logger.warning(f"Could not save settings: {e}")
 

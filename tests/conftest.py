@@ -5,6 +5,12 @@ import tempfile
 import tkinter as tk
 from pathlib import Path
 
+# Never read or write the user's real profile (%LOCALAPPDATA%\PipelineManager:
+# settings, project database, project activity, logs). Set before any module
+# is imported, since several work out their paths at import time.
+_profile = Path(tempfile.mkdtemp(prefix="fastrack_profile_"))
+os.environ["FASTRACK_APPDATA"] = str(_profile)
+
 # Never read (or write) the user's real pipeline layout from a test: point it
 # at an empty folder of the run's own, so every test sees the shipped layout.
 os.environ["FASTRACK_PIPELINE_LAYOUT"] = str(

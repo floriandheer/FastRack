@@ -2,9 +2,8 @@
 UI Config Manager - JSON configuration persistence for FastRack.
 """
 
-import os
-import json
 
+from shared_json_store import UnreadableJSON, read_json, write_json
 from shared_logging import get_logger
 from ui_pipeline_categories import APP_VERSION, DEFAULT_CONFIG_PATH
 
@@ -19,18 +18,23 @@ class ConfigManager:
         self.config = self._load_config()
 
     def _load_config(self):
-        """Load configuration from file or create default if not exists."""
-        if os.path.exists(self.config_path):
-            try:
-                with open(self.config_path, 'r') as f:
-                    return json.load(f)
-            except Exception as e:
-                logger.error(f"Error loading config: {e}")
-                return self._create_default_config()
-        else:
-            return self._create_default_config()
+        """Load configuration from file or create default if not exists.
 
-    def _create_default_config(self):
+        A damaged file is kept as config.json.corrupt-<time> and replaced by
+        the default. An unreadable one (locked) gives the default for this
+        session, which is never saved over it: the file holds every tool's
+        own arguments and environment variables.
+        """
+        try:
+            loaded = read_json(self.config_path, default=None, valid=lambda d: isinstance(d, dict))
+        except UnreadableJSON as e:
+            logger.error(f"Error loading config: {e}")
+            return self._create_default_config(save=False)
+        if loaded is None:
+            return self._create_default_config()
+        return loaded
+
+    def _create_default_config(self, save=True):
         """Create default configuration."""
         config = {
             "version": APP_VERSION,
@@ -39,7 +43,8 @@ class ConfigManager:
             "scripts": {}
         }
 
-        self._save_config(config)
+        if save:
+            self._save_config(config)
         return config
 
     def _save_config(self, config=None):
@@ -48,9 +53,7 @@ class ConfigManager:
             config = self.config
 
         try:
-            os.makedirs(os.path.dirname(self.config_path), exist_ok=True)
-            with open(self.config_path, 'w') as f:
-                json.dump(config, f, indent=4)
+            write_json(self.config_path, config, indent=4)
             return True
         except Exception as e:
             logger.error(f"Error saving config: {e}")

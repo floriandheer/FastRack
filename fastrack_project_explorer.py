@@ -15,7 +15,6 @@ import os
 import sys
 import threading
 from pathlib import Path
-import json
 from datetime import datetime
 from typing import List, Dict, Optional
 
@@ -29,6 +28,7 @@ from shared_project_db import ProjectDatabase
 from shared_wordpress import is_wordpress_project
 from rack_settings import get_rack_settings
 from shared_appdata import get_appdata_path
+from shared_json_store import read_json, write_json
 from pipeline_categories import category_color, archive_category as archive_category_for
 from ui_project_creation import ProjectCreationMixin
 from ui_project_details import ProjectDetails, ProjectDetailsMixin
@@ -112,13 +112,12 @@ class TrackerSettings:
         self.settings = self._load()
 
     def _load(self) -> Dict:
-        """Load settings from file or return defaults."""
+        """Load settings from file or return defaults (a damaged file is kept
+        aside; one that cannot be read is not saved over)."""
         try:
-            if self.settings_path.exists():
-                with open(self.settings_path, 'r', encoding='utf-8') as f:
-                    loaded = json.load(f)
-                    # Merge with defaults to handle new settings
-                    return {**self.DEFAULT_SETTINGS, **loaded}
+            loaded = read_json(self.settings_path, default=dict, valid=lambda d: isinstance(d, dict))
+            # Merge with defaults to handle new settings
+            return {**self.DEFAULT_SETTINGS, **loaded}
         except Exception as e:
             logger.warning(f"Failed to load tracker settings: {e}")
         return self.DEFAULT_SETTINGS.copy()
@@ -126,9 +125,7 @@ class TrackerSettings:
     def save(self):
         """Save settings to file."""
         try:
-            self.settings_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.settings_path, 'w', encoding='utf-8') as f:
-                json.dump(self.settings, f, indent=2)
+            write_json(self.settings_path, self.settings, indent=2)
             logger.debug("Tracker settings saved")
         except Exception as e:
             logger.warning(f"Failed to save tracker settings: {e}")

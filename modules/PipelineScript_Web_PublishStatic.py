@@ -27,6 +27,7 @@ from urllib.parse import quote
 
 # Setup logging using shared utility
 from shared_logging import get_logger, setup_logging as setup_shared_logging
+from shared_json_store import read_json, write_json
 from shared_wordpress import is_wordpress_folder
 from rack_settings import get_rack_settings, join_native_path
 from shared_appdata import get_appdata_path
@@ -160,8 +161,7 @@ class WebPublishConfig:
         default = self._default_config()
         if self.config_file.exists():
             try:
-                with open(self.config_file, 'r', encoding='utf-8') as f:
-                    loaded = json.load(f)
+                loaded = read_json(self.config_file)
                 self._merge(default, loaded)
                 # Repair drive-relative paths saved by older versions ("I:Web\..." -> "I:\Web\...")
                 for site in default.get("sites", {}).values():
@@ -194,9 +194,7 @@ class WebPublishConfig:
         if config is None:
             config = self.config
         try:
-            self.config_file.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.config_file, 'w', encoding='utf-8') as f:
-                json.dump(config, f, indent=2, ensure_ascii=False)
+            write_json(self.config_file, config, indent=2, ensure_ascii=False)
         except Exception as e:
             logger.error(f"Failed to save config: {e}")
 

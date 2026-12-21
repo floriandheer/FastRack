@@ -8,6 +8,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **The FastRack profile is backed up once a day** — the invoice registry, project database,
+  contacts, activity and settings live on the local disk (`%LOCALAPPDATA%\PipelineManager`),
+  outside the synced work folder. FastRack now zips all of it except the logs into
+  `<work folder>\_PIPELINE\_Backup\FastRack\<computer>` a minute after start and then hourly
+  whenever the newest backup is a day old, keeping the newest 30 per computer. Databases are
+  copied with SQLite's backup function (consistent while FastRack writes, including the `-wal`
+  file) and integrity-checked. Each zip is read back against its `manifest.json` (sizes and
+  SHA-256) before it gets its final name. Settings > General > Profile Backup turns it off, picks
+  another folder or keep count, and has Back up now and Open folder. The status log shows each
+  new backup, and a failure once. See [docs/PROFILE_BACKUP.md](docs/PROFILE_BACKUP.md), also for
+  how to restore.
 - **Overview: what you are working on, across every category** — at the top of the sidebar
   (Shift+O), in three columns like the tracker's: **On the board**, every category with how many
   of its projects are on it ("All categories" first; pick one to narrow the list, Left/Right
@@ -220,6 +231,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `requirements.txt` when present.
 
 ### Fixed
+- **Settings and stores survive a crash, a damaged file or a locked one** — about 25 JSON files
+  (rack_config.json, config.json with every tool's arguments, the project database before
+  SQLite, sandbox tags, WooCommerce settings and processed orders, every tool's settings, a
+  shoot's posted marks) were rewritten in place, so a crash or a reader at the wrong moment could
+  leave half a file. They are now saved through `modules/shared_json_store.py`: written to a
+  temporary file, flushed to disk and swapped in with one rename. Reading changed too. A damaged
+  file is kept as `<name>.corrupt-<time>` (never overwritten) instead of silently giving way to
+  defaults. A file that cannot be read (locked) is no longer replaced by those defaults on the
+  next save: before, `config.json` was even overwritten straight away, and an unreadable project
+  database was saved over empty. `processed_orders.json` and `setup_config.json` stay where they
+  are when damaged: the order monitor stays off rather than handle every open order again, and
+  the Drives tab no longer saves only the drive list over the whole setup file.
+- **A tool no longer freezes when it writes a lot of errors** — the hub read a tool's error
+  output only after its normal output had ended, so a tool that wrote more than a few KB of
+  errors while running (repeated Tk callback tracebacks) stopped dead. Both are now read at the
+  same time. Tools also write UTF-8 to the hub and the hub reads UTF-8: an emoji in a tool's
+  output no longer fails in the tool or stops the hub from reading it. The first error line after
+  a Python warning is no longer hidden along with the warning.
+- **The tests no longer touch your profile** — the test suite read your real settings and wrote
+  to your real `project_activity.json` (a test project "second" ended up there). Every profile
+  path now follows `FASTRACK_APPDATA` when it is set, and the suite sets it to a temporary folder.
 - A sidebar item added to FastRack after you saved your own sidebar layout now turns up where
   FastRack ships it (right after the item it ships after, or first) instead of at the end of its
   section; the items you arranged keep their order.

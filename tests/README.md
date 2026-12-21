@@ -4,6 +4,14 @@ The standalone synthetic preview and context lab were archived together.
 Restore the launcher, tests/phase0.py, tests/windows_preview.py and tests/lab/
 from the same revision to run those rehearsals.
 
+## Your profile is off limits
+
+`conftest.py` points `FASTRACK_APPDATA` at a temporary folder before anything is imported, so every
+profile path (settings, project database, activity, logs) lands there and no test reads or writes
+`%LOCALAPPDATA%\PipelineManager`. `test_profile_isolation.py` checks this. A new module that stores
+something in the profile should get its path from `shared_appdata.get_appdata_path()` so it is
+covered too.
+
 ## Running Tests
 
 ### Run all tests

@@ -24,7 +24,6 @@ Safety:
 
 import os
 import sys
-import json
 import subprocess
 import threading
 import datetime
@@ -36,6 +35,7 @@ from typing import Dict, List, Optional, Tuple, Callable
 
 from shared_window_icon import apply_category_icon
 from shared_logging import get_logger, setup_logging as setup_shared_logging
+from shared_json_store import read_json, write_json
 from shared_appdata import get_appdata_path
 from shared_color_button import make_button
 
@@ -88,8 +88,7 @@ class ResolumeSyncConfig:
         default = self._defaults()
         if self.config_file.exists():
             try:
-                with open(self.config_file, "r", encoding="utf-8") as f:
-                    loaded = json.load(f)
+                loaded = read_json(self.config_file)
                 default.update({k: v for k, v in loaded.items() if k in default})
             except Exception as e:
                 logger.error(f"Error loading config: {e}")
@@ -99,8 +98,7 @@ class ResolumeSyncConfig:
 
     def _save(self, data: Optional[Dict] = None):
         try:
-            with open(self.config_file, "w", encoding="utf-8") as f:
-                json.dump(data if data is not None else self.config, f, indent=2)
+            write_json(self.config_file, data if data is not None else self.config, indent=2)
         except Exception as e:
             logger.error(f"Failed to save config: {e}")
 

@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence
 
 from shared_appdata import get_appdata_path
+from shared_json_store import read_json, write_json
 
 # 80 mm paper on the TM-T70II prints 42 Font A characters per line (its
 # 42-column mode); measured on the real printer, 48 overflowed by 6.
@@ -73,11 +74,9 @@ def settings_path() -> Path:
 def load_settings() -> Dict:
     data = dict(_DEFAULT_SETTINGS)
     try:
-        with open(settings_path(), "r", encoding="utf-8") as f:
-            stored = json.load(f)
-        if isinstance(stored, dict):
-            data.update({k: v for k, v in stored.items() if k in _DEFAULT_SETTINGS})
-    except (OSError, ValueError):
+        stored = read_json(settings_path(), default=dict, valid=lambda d: isinstance(d, dict))
+        data.update({k: v for k, v in stored.items() if k in _DEFAULT_SETTINGS})
+    except OSError:
         pass
     try:
         data["columns"] = max(24, min(80, int(data["columns"])))
@@ -87,11 +86,8 @@ def load_settings() -> Dict:
 
 
 def save_settings(data: Dict) -> None:
-    path = settings_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
     clean = {k: data.get(k, v) for k, v in _DEFAULT_SETTINGS.items()}
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(clean, f, indent=2)
+    write_json(settings_path(), clean, indent=2)
 
 
 # ---------------------------------------------------------------- text cleanup

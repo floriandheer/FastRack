@@ -3755,6 +3755,11 @@ def main():
     # Create main application
     app = ProfessionalPipelineGUI(root)
 
+    # Back up the profile (invoice registry, project database, settings)
+    # once a day into the synced work folder - see profile_backup.py.
+    from profile_backup import AutoBackup
+    AutoBackup(root, app.update_status).start()
+
     # Pin the hub to the bottom of the Windows z-order so it behaves
     # like a launcher pane — other apps and standalone module windows
     # always appear above, even when the user clicks on the hub.

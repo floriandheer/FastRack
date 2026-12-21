@@ -6,16 +6,15 @@ Handles project registration, client management, archiving, and path normalizati
 """
 
 import copy
-import json
 import uuid
 import os
 import sys
 from pathlib import Path
 from datetime import datetime
 from typing import List, Dict, Optional
-import shutil
 
 from shared_logging import get_logger
+from shared_json_store import read_json, write_json
 import project_identity
 from rack_settings import get_rack_settings
 from shared_appdata import get_appdata_path, project_store_dir
@@ -80,36 +79,20 @@ class ProjectDatabase:
         required_keys = ["version", "clients", "projects", "archive_history"]
         return all(key in data for key in required_keys)
 
-    def _backup_corrupt_db(self):
-        """Backup corrupt database file."""
-        if self.db_path.exists():
-            backup_path = self.db_path.with_suffix('.json.bak')
-            shutil.copy2(self.db_path, backup_path)
-            logger.warning(f"Backed up corrupt database to: {backup_path}")
-
     def _load_or_create(self) -> Dict:
-        """Load database from file or create new one."""
-        try:
-            if self.db_path.exists():
-                with open(self.db_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                    if self._validate_schema(data):
-                        self._migrate_sandbox_status(data)
-                        return data
-                    else:
-                        logger.error("Invalid database schema, creating new database")
-                        self._backup_corrupt_db()
-                        return self._create_empty_db()
-            else:
-                logger.info("Database file not found, creating new database")
-                return self._create_empty_db()
-        except json.JSONDecodeError as e:
-            logger.error(f"Failed to parse database JSON: {e}")
-            self._backup_corrupt_db()
-            return self._create_empty_db()
-        except Exception as e:
-            logger.error(f"Error loading database: {e}")
-            return self._create_empty_db()
+        """Load database from file or create new one.
+
+        A damaged file is kept as project_database.json.corrupt-<time> and a
+        new database is started. A file that cannot be read (locked, no
+        permission) raises UnreadableJSON: starting empty would save an empty
+        database over every project on the next change.
+        """
+        if not self.db_path.exists():
+            logger.info("Database file not found, creating new database")
+        data = read_json(self.db_path, default=self._create_empty_db,
+                         valid=lambda d: isinstance(d, dict) and self._validate_schema(d))
+        self._migrate_sandbox_status(data)
+        return data
 
     def _migrate_sandbox_status(self, data: Dict) -> None:
         """Fold legacy status='sandbox' into status='active' + metadata.is_sandbox.
@@ -130,8 +113,7 @@ class ProjectDatabase:
         if changed:
             logger.info("Migrated legacy sandbox status to metadata flag")
             try:
-                with open(self.db_path, 'w', encoding='utf-8') as f:
-                    json.dump(data, f, indent=2, ensure_ascii=False)
+                write_json(self.db_path, data, indent=2, ensure_ascii=False)
             except Exception as e:
                 logger.error(f"Failed to persist sandbox migration: {e}")
 
@@ -191,8 +173,7 @@ class ProjectDatabase:
         if self._profile_default and project_store_dir(self.db_path.parent).exists():
             raise RuntimeError("Project storage changed. Restart FastRack before saving.")
         try:
-            with open(self.db_path, 'w', encoding='utf-8') as f:
-                json.dump(self.data, f, indent=2, ensure_ascii=False)
+            write_json(self.db_path, self.data, indent=2, ensure_ascii=False)
             logger.debug("Database saved successfully")
         except Exception as e:
             logger.error(f"Failed to save database: {e}")

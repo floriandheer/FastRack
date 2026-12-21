@@ -11,7 +11,6 @@ fastrack_hub.py otherwise gives to ProjectTrackerApp (creative categories) or
 InvoiceManager (Business).
 """
 
-import json
 import os
 import tkinter as tk
 from datetime import datetime
@@ -19,6 +18,7 @@ from tkinter import ttk, font
 from typing import Dict, List, Optional, Tuple
 
 from shared_appdata import get_appdata_path
+from shared_json_store import read_json, write_json
 from shared_logging import get_logger
 from shared_selection_style import (
     ITEM_BG, ITEM_BG_SELECTED, paint_widget_card, style_treeview_selection,
@@ -105,11 +105,8 @@ class SandboxViewSettings:
         self.path = get_appdata_path() / "sandbox_settings.json"
         self.data = dict(self.DEFAULTS)
         try:
-            if self.path.exists():
-                with open(self.path, "r", encoding="utf-8") as f:
-                    loaded = json.load(f)
-                if isinstance(loaded, dict):
-                    self.data.update({k: v for k, v in loaded.items() if k in self.DEFAULTS})
+            loaded = read_json(self.path, default=dict, valid=lambda d: isinstance(d, dict))
+            self.data.update({k: v for k, v in loaded.items() if k in self.DEFAULTS})
         except Exception as e:
             logger.warning(f"Failed to load sandbox view settings: {e}")
 
@@ -119,9 +116,7 @@ class SandboxViewSettings:
     def set(self, key, value):
         self.data[key] = value
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.path, "w", encoding="utf-8") as f:
-                json.dump(self.data, f, indent=2)
+            write_json(self.path, self.data, indent=2)
         except Exception as e:
             logger.warning(f"Failed to save sandbox view settings: {e}")
 

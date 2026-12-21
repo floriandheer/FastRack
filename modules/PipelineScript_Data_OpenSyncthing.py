@@ -13,7 +13,6 @@ Finding syncthing.exe, in order:
   4. ask once with a file picker, then remember the choice
 """
 
-import json
 import os
 import ssl
 import subprocess
@@ -25,6 +24,7 @@ import xml.etree.ElementTree as ET
 
 from shared_appdata import get_appdata_path
 from shared_logging import get_logger, setup_logging as setup_shared_logging
+from shared_json_store import read_json, write_json
 from workstation_apps import load_apps, resolve_exe_path
 
 logger = get_logger("data_open_syncthing")
@@ -37,8 +37,7 @@ START_TIMEOUT = 20  # seconds to wait for the web UI after starting Syncthing
 
 def _load_settings() -> dict:
     try:
-        with open(SETTINGS_FILE, encoding="utf-8") as fh:
-            return json.load(fh)
+        return read_json(SETTINGS_FILE)
     except (OSError, ValueError):
         return {}
 
@@ -49,8 +48,7 @@ def _save_exe(exe: str) -> None:
         return
     settings["exe"] = exe
     try:
-        with open(SETTINGS_FILE, "w", encoding="utf-8") as fh:
-            json.dump(settings, fh, indent=2)
+        write_json(SETTINGS_FILE, settings, indent=2)
     except OSError as exc:
         logger.warning(f"Couldn't remember Syncthing path: {exc}")
 

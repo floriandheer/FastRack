@@ -17,6 +17,7 @@ from typing import Dict, Optional, Tuple
 
 from shared_logging import get_logger
 from shared_appdata import get_appdata_path
+from shared_json_store import protect, read_json, write_json
 
 logger = get_logger(__name__)
 
@@ -354,6 +355,15 @@ class RackSettings:
         # Manager).
         "photo": {
             "affinity_template": ""
+        },
+        # Profile backup — a daily zip of this profile (invoice registry,
+        # project database, settings ...) in <folder>/<computer name>.
+        # Empty folder = <work folder>/_PIPELINE/_Backup/FastRack, inside
+        # the synced work folder. See profile_backup.py.
+        "profile_backup": {
+            "enabled": True,
+            "folder": "",
+            "keep": 30
         }
     }
 
@@ -387,9 +397,11 @@ class RackSettings:
         """
         import copy
         try:
-            if self.config_path.exists():
-                with open(self.config_path, 'r', encoding='utf-8') as f:
-                    loaded = json.load(f)
+            # A damaged file is kept as rack_config.json.corrupt-<time> and
+            # then treated as missing; an unreadable one raises UnreadableJSON.
+            loaded = read_json(self.config_path, default=None,
+                               valid=lambda d: isinstance(d, dict))
+            if loaded is not None:
                 if sys.platform != "win32":
                     loaded = self._migrate_windows_paths(loaded)
                 # Merge with defaults to handle new fields
@@ -408,8 +420,12 @@ class RackSettings:
                 self._save(seeded)
                 return seeded
         except Exception as e:
+            # Run on the defaults for this session, but never save them over
+            # a settings file that exists and could not be read or used.
             logger.error(f"Error loading config: {e}")
-            return self.DEFAULT_CONFIG.copy()
+            if self.config_path.exists():
+                protect(self.config_path, f"settings could not be loaded: {e}")
+            return copy.deepcopy(self.DEFAULT_CONFIG)
 
     def _migrate_windows_paths(self, loaded: Dict) -> Dict:
         """One-time repair of a rack_config.json holding paths that cannot work
@@ -554,6 +570,9 @@ class RackSettings:
         if "business" in loaded:
             result["business"].update(loaded["business"])
 
+        if isinstance(loaded.get("profile_backup"), dict):
+            result["profile_backup"].update(loaded["profile_backup"])
+
         # Per-category settings sections ("photo", ... - see category_settings.py)
         from category_settings import CATEGORY_SETTINGS
         for category in CATEGORY_SETTINGS:
@@ -573,9 +592,7 @@ class RackSettings:
             config = self.config
 
         try:
-            self.config_path.parent.mkdir(parents=True, exist_ok=True)
-            with open(self.config_path, 'w', encoding='utf-8') as f:
-                json.dump(config, f, indent=2, ensure_ascii=False)
+            write_json(self.config_path, config, indent=2, ensure_ascii=False)
             logger.debug("Configuration saved")
         except Exception as e:
             logger.error(f"Failed to save config: {e}")
@@ -681,6 +698,39 @@ class RackSettings:
         in AppData under PipelineManager/global_invoice/invoices.sqlite.
         """
         return (self.config.get("business") or {}).get("invoice_db_path", "")
+
+    def _profile_backup(self) -> Dict:
+        return self.config.get("profile_backup") or {}
+
+    def get_profile_backup_enabled(self) -> bool:
+        """Whether FastRack backs up its profile once a day."""
+        return bool(self._profile_backup().get("enabled", True))
+
+    def get_profile_backup_folder(self) -> str:
+        """Folder the profile backups go in (each computer gets its own
+        subfolder). Empty means the default, worked out by profile_backup
+        from the active base: <work folder>/_PIPELINE/_Backup/FastRack."""
+        return self._profile_backup().get("folder", "") or ""
+
+    def get_profile_backup_keep(self) -> int:
+        """How many backups of this computer are kept (at least 1)."""
+        try:
+            return max(1, int(self._profile_backup().get("keep", 30)))
+        except (TypeError, ValueError):
+            return 30
+
+    def set_profile_backup(self, enabled: bool, folder: str, keep: int):
+        """Save the profile backup settings. An empty folder restores the default."""
+        try:
+            keep = max(1, int(keep))
+        except (TypeError, ValueError):
+            keep = 30
+        self.config["profile_backup"] = {
+            "enabled": bool(enabled),
+            "folder": _normalize_user_path(folder or ""),
+            "keep": keep,
+        }
+        self._save()
 
     def get_soffice_path(self) -> str:
         """Explicit LibreOffice ``soffice`` binary path.

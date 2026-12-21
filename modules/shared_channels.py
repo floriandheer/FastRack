@@ -40,6 +40,7 @@ from typing import Dict, List, Optional
 
 from pipeline_categories import archive_category
 from project_workflow import IMAGE_EXTENSIONS, PREDICATES, ProjectProbe
+from shared_json_store import read_json, write_json
 from shared_recordings import WEB_AUDIO
 
 VIDEO_EXTENSIONS = {".mp4", ".webm", ".mov"}
@@ -288,18 +289,21 @@ def _same_folder(a: Path, b: Path) -> bool:
 
 
 def read_posted(source: Optional[Path]) -> List[str]:
+    """A damaged file is kept aside in the folder; one that cannot be read
+    gives no marks and is not saved over by write_posted."""
     if source is None:
         return []
     try:
-        data = json.loads((source / POSTED_FILE).read_text(encoding="utf-8"))
+        data = read_json(source / POSTED_FILE, default=dict,
+                         valid=lambda d: isinstance(d, dict) and isinstance(d.get("posted", []), list))
         return [str(x) for x in data.get("posted", [])]
-    except (OSError, ValueError, AttributeError):
+    except OSError:
         return []
 
 
 def write_posted(source: Path, posted: List[str]) -> None:
-    (source / POSTED_FILE).write_text(json.dumps({"posted": sorted(set(posted))}, indent=2),
-                                      encoding="utf-8")
+    # In the project folder, which syncs: never leave half a file for it.
+    write_json(source / POSTED_FILE, {"posted": sorted(set(posted))}, indent=2)
 
 
 def item_for(channel_key: str, project: Dict, folder: Optional[Path] = None,

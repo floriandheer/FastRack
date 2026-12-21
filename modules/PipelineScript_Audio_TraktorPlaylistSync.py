@@ -37,6 +37,7 @@ from typing import Optional, Dict, List, Any, Tuple
 
 from shared_window_icon import apply_category_icon
 from shared_logging import get_logger, setup_logging as setup_shared_logging
+from shared_json_store import read_json, write_json
 from shared_open_path import open_path
 from shared_scrollable_frame import ScrollableFrame
 from shared_color_button import ColorButton
@@ -136,21 +137,16 @@ class ConfigManager:
     def _load_settings(self) -> SyncSettings:
         if os.path.exists(self.config_path):
             try:
-                import json
-                with open(self.config_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                    logger.info(f"Loaded settings from {self.config_path}")
-                    return SyncSettings.from_dict(data)
+                data = read_json(self.config_path)
+                logger.info(f"Loaded settings from {self.config_path}")
+                return SyncSettings.from_dict(data)
             except Exception as e:
                 logger.warning(f"Failed to load settings: {e}, using defaults")
         return SyncSettings()
 
     def save_settings(self) -> bool:
         try:
-            import json
-            os.makedirs(os.path.dirname(self.config_path), exist_ok=True)
-            with open(self.config_path, 'w', encoding='utf-8') as f:
-                json.dump(self.settings.to_dict(), f, indent=2)
+            write_json(self.config_path, self.settings.to_dict(), indent=2)
             logger.info(f"Settings saved to {self.config_path}")
             return True
         except Exception as e:

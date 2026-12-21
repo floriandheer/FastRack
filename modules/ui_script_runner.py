@@ -86,6 +86,10 @@ class ScriptRunner:
 
         cmd = [sys.executable, script_path] + (args or [])
         env = os.environ.copy()
+        # The tool writes UTF-8 and the hub reads UTF-8. Left to the locale
+        # (cp1252 on Windows), the tool fails to print an emoji into the pipe,
+        # and a byte cp1252 lacks would stop the hub's reader.
+        env.setdefault("PYTHONIOENCODING", "utf-8")
         if env_vars:
             env.update(env_vars)
 
@@ -100,19 +104,15 @@ class ScriptRunner:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 bufsize=1
             )
 
-            def monitor_output():
-                for line in iter(process.stdout.readline, ''):
-                    if line.strip():
-                        logger.info(line.strip())
-                        if callback:
-                            callback(line.strip(), "info")
-
+            def read_errors():
                 # Filter out Python warnings from stderr
                 warning_indicators = ['Warning:', 'SyntaxWarning', 'DeprecationWarning', 'FutureWarning', 'UserWarning']
-                warning_context_lines = 0  # Track lines after a warning (usually code context)
+                in_warning = False  # inside a warning's indented source lines
 
                 for line in iter(process.stderr.readline, ''):
                     if line.strip():
@@ -122,19 +122,33 @@ class ScriptRunner:
                         is_warning_line = any(indicator in stripped_line for indicator in warning_indicators)
 
                         if is_warning_line:
-                            # This is a warning - skip it and the next 2 lines (usually file path + code)
-                            warning_context_lines = 2
+                            # "file.py:12: DeprecationWarning: ..." is followed by
+                            # its source line, indented. Skip both, not the next
+                            # line after that, which may be a real error.
+                            in_warning = True
                             continue
 
-                        if warning_context_lines > 0:
-                            # Skip context lines after a warning
-                            warning_context_lines -= 1
+                        if in_warning and line[:1].isspace():
                             continue
+                        in_warning = False
 
                         # This is a real error - show it
                         logger.error(stripped_line)
                         if callback:
                             callback(stripped_line, "error")
+
+            def monitor_output():
+                # Both pipes are read at the same time. Reading stderr only
+                # after stdout closed froze any tool that wrote more to stderr
+                # than the pipe holds (a few KB of tracebacks) while running.
+                errors = threading.Thread(target=read_errors, daemon=True)
+                errors.start()
+                for line in iter(process.stdout.readline, ''):
+                    if line.strip():
+                        logger.info(line.strip())
+                        if callback:
+                            callback(line.strip(), "info")
+                errors.join()
 
                 exit_code = process.wait()
 

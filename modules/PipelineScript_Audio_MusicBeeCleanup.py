@@ -11,7 +11,6 @@ MusicBee's library database are never touched.
 
 import csv
 import datetime
-import json
 import os
 import sys
 import threading
@@ -24,6 +23,7 @@ import shared_dialogs as dialogs
 import shared_musicbee_playlists as mb
 from shared_appdata import get_appdata_path
 from shared_logging import get_logger, setup_logging as setup_shared_logging
+from shared_json_store import read_json, write_json
 from shared_open_path import reveal_path
 from shared_window_icon import apply_category_icon
 
@@ -45,17 +45,14 @@ class Settings:
     @classmethod
     def load(cls, path: str = CONFIG_FILE) -> "Settings":
         try:
-            with open(path, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            data = read_json(path)
             return cls(**{k: v for k, v in data.items() if k in cls.__dataclass_fields__})
         except (OSError, ValueError, TypeError):
             return cls()
 
     def save(self, path: str = CONFIG_FILE) -> None:
         try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(asdict(self), f, indent=2)
+            write_json(path, asdict(self), indent=2)
         except OSError as e:
             logger.warning(f"Could not save settings: {e}")
 

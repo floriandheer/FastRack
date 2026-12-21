@@ -20,7 +20,6 @@ left on the card. A write-locked card stops the deleting, not the copying.
 
 import ctypes
 import errno
-import json
 import os
 import stat
 import shutil
@@ -189,19 +188,19 @@ def load_delete_from_card() -> bool:
     """The remembered 'delete from card after copying' choice (default off)."""
     try:
         from shared_appdata import get_appdata_path
-        with open(os.path.join(str(get_appdata_path()), SETTINGS_FILENAME), encoding="utf-8") as fh:
-            return bool(json.load(fh).get("delete_from_card", False))
-    except (OSError, ValueError, ImportError, AttributeError):
+        from shared_json_store import read_json
+        stored = read_json(get_appdata_path() / SETTINGS_FILENAME, default=dict,
+                           valid=lambda d: isinstance(d, dict))
+        return bool(stored.get("delete_from_card", False))
+    except (OSError, ImportError):
         return False
 
 
 def save_delete_from_card(value: bool) -> None:
     try:
         from shared_appdata import get_appdata_path
-        folder = str(get_appdata_path())
-        os.makedirs(folder, exist_ok=True)
-        with open(os.path.join(folder, SETTINGS_FILENAME), "w", encoding="utf-8") as fh:
-            json.dump({"delete_from_card": bool(value)}, fh, indent=2)
+        from shared_json_store import write_json
+        write_json(get_appdata_path() / SETTINGS_FILENAME, {"delete_from_card": bool(value)}, indent=2)
     except (OSError, ImportError):
         pass
 

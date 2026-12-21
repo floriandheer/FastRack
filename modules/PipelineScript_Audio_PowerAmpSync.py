@@ -22,7 +22,6 @@ Features:
 
 import os
 import sys
-import json
 import re
 import shutil
 import threading
@@ -75,6 +74,7 @@ DEFAULT_PRESET_NAME = "Default (Auto)"
 # ============================================================================
 
 from shared_logging import get_logger, setup_logging as setup_shared_logging
+from shared_json_store import read_json, write_json
 from shared_color_button import make_button
 
 logger = get_logger("poweramp_sync")
@@ -241,10 +241,9 @@ class ConfigManager:
         """Load settings from file or create defaults."""
         if os.path.exists(self.config_path):
             try:
-                with open(self.config_path, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                    logger.info(f"Loaded settings from {self.config_path}")
-                    return SyncSettings.from_dict(data)
+                data = read_json(self.config_path)
+                logger.info(f"Loaded settings from {self.config_path}")
+                return SyncSettings.from_dict(data)
             except Exception as e:
                 logger.warning(f"Failed to load settings: {e}, using defaults")
 
@@ -253,9 +252,7 @@ class ConfigManager:
     def save_settings(self) -> bool:
         """Save current settings to file."""
         try:
-            os.makedirs(os.path.dirname(self.config_path), exist_ok=True)
-            with open(self.config_path, 'w', encoding='utf-8') as f:
-                json.dump(self.settings.to_dict(), f, indent=2)
+            write_json(self.config_path, self.settings.to_dict(), indent=2)
             logger.info(f"Settings saved to {self.config_path}")
             return True
         except Exception as e:

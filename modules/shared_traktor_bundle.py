@@ -25,6 +25,8 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 
+from shared_json_store import write_json
+
 MUSIC_SUBFOLDER = "DJ Library"
 XML_NAME = "DJ Library.xml"
 PLAYLIST_SUBFOLDER = "PlaylistSync"
@@ -273,8 +275,7 @@ def export_bundle(dj_library_dir: str, itunes_xml: str, bundle_dir: str, log: Lo
         "xml": XML_NAME,
         "playlist_file": playlist_rel,
     }
-    with open(os.path.join(bundle_dir, MANIFEST_NAME), "w", encoding="utf-8") as f:
-        json.dump(manifest, f, indent=2)
+    write_json(os.path.join(bundle_dir, MANIFEST_NAME), manifest, indent=2)
     return result
 
 
