@@ -280,7 +280,9 @@ def test_export_replaces_a_track_whose_source_was_replaced(tmp_path):
 
     log = []
     stub = SimpleNamespace(append_to_text_widget=lambda widget, text: log.append(text), sync_text=None,
-                           status_var=SimpleNamespace(set=lambda s: None), get_track_title=lambda p: "Ghost Rockets")
+                           status_var=SimpleNamespace(set=lambda s: None), get_track_title=lambda p: "Ghost Rockets",
+                           cancel_requested=False, _keep_expected={})
+    stub.create_path_mapping = lambda *a: ts.PlaylistSyncUI.create_path_mapping(stub, *a)
     source = tmp_path / "M" / "02 Ghost Rockets.flac"
     source.parent.mkdir()
     source.write_bytes(b"CORRUPT")

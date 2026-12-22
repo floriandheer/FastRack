@@ -803,42 +803,6 @@ class ProfessionalPipelineGUI(
         except Exception as e:
             self.update_status(f"Error opening logs folder: {e}", "error")
 
-    def _add_tooltip(self, widget, text):
-        """Add a tooltip to a widget."""
-        tooltip = None
-
-        def show_tooltip(event):
-            nonlocal tooltip
-            x, y, _, _ = widget.bbox("insert") if hasattr(widget, 'bbox') else (0, 0, 0, 0)
-            x += widget.winfo_rootx() + 25
-            y += widget.winfo_rooty() + 25
-
-            tooltip = tk.Toplevel(widget)
-            tooltip.wm_overrideredirect(True)
-            tooltip.wm_geometry(f"+{x}+{y}")
-
-            label = tk.Label(
-                tooltip,
-                text=text,
-                bg="#333333",
-                fg="white",
-                relief=tk.SOLID,
-                borderwidth=1,
-                font=("Segoe UI", 9),
-                padx=8,
-                pady=4
-            )
-            label.pack()
-
-        def hide_tooltip(event):
-            nonlocal tooltip
-            if tooltip:
-                tooltip.destroy()
-                tooltip = None
-
-        widget.bind("<Enter>", show_tooltip)
-        widget.bind("<Leave>", hide_tooltip)
-
     def _add_header_hint(self, widget, text):
         """Add a hint that shows in the status bar header when hovering over a widget."""
         def show_hint(event):

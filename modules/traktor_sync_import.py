@@ -11,6 +11,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from shared_color_button import ColorButton
 from traktor_sync_config import VALID_EXTENSIONS, detect_import_source
+from traktor_sync_names import forget_names
 from shared_logging import get_logger
 
 logger = get_logger("traktor_sync")
@@ -204,6 +205,7 @@ class ImportTabMixin:
         try:
             skip_existing = self.import_skip_existing_var.get()
             os.makedirs(dest_dj_library, exist_ok=True)
+            forget_names(dest_dj_library)   # these files were named by another computer's syncs
 
             self.append_to_text_widget(self.import_text, f"Importing from: {source_dj_library_dir}\n")
             self.append_to_text_widget(self.import_text, f"Into: {dest_dj_library}\n\n")

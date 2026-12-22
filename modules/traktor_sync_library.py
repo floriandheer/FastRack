@@ -11,6 +11,7 @@ import tempfile
 
 from shared_musicbee_playlists import merge_track_ids
 from traktor_sync_config import VALID_EXTENSIONS, source_changed_since_export
+from traktor_sync_names import plan_destinations, record_names
 
 
 class LibraryUpdateMixin:
@@ -361,7 +362,7 @@ class LibraryUpdateMixin:
 
         # Remove duplicates from tracks_to_copy
         tracks_before_dedup = len(tracks_to_copy)
-        tracks_to_copy = list(set(tracks_to_copy))
+        tracks_to_copy = sorted(set(tracks_to_copy))
         tracks_after_dedup = len(tracks_to_copy)
 
         if tracks_before_dedup != tracks_after_dedup:
@@ -448,55 +449,14 @@ class LibraryUpdateMixin:
         return selected_playlist_data, tracks_to_copy, tracks_metadata, source_path_to_playlists
 
     def create_path_mapping(self, tracks, dj_library, convert_to_flac=True):
-        """
-        Create a mapping from original file paths to destination DJ library paths
-        without actually copying files. Used in export-xml-only mode.
-        """
-        file_mapping = {}
-
-        for track_path in tracks:
-            try:
-                file_ext = os.path.splitext(track_path)[1].lower()
-                original_base_name = os.path.splitext(os.path.basename(track_path))[0]
-
-                # Extract track title from metadata
-                track_title = self.get_track_title(track_path)
-                base_name = track_title if track_title else original_base_name
-
-                # Determine destination extension
-                dest_ext = ".flac" if convert_to_flac and file_ext != '.flac' else file_ext
-                dest_path = os.path.join(dj_library, base_name + dest_ext)
-                original_dest_path = dest_path
-
-                # Handle filename conflicts with OTHER tracks in current session.
-                # Mirror update_dj_library's " -01"/" -02" numbering so paths match
-                # the files the original sync actually wrote to disk. Do NOT renumber
-                # just because the file exists — in export-xml-only mode every
-                # mapped file is expected to already be on disk.
-                if dest_path in file_mapping.values() and dest_path != file_mapping.get(track_path):
-                    # Renumber the first occurrence to " -01"
-                    name_without_ext = os.path.splitext(original_dest_path)[0]
-                    for src_path, dst_path in file_mapping.items():
-                        if dst_path == original_dest_path:
-                            file_mapping[src_path] = f"{name_without_ext} -01{dest_ext}"
-                            break
-
-                    # Find the next available "-NN" suffix for this track
-                    counter = 2
-                    dest_path = f"{name_without_ext} -{counter:02d}{dest_ext}"
-                    while dest_path in file_mapping.values() and dest_path != file_mapping.get(track_path):
-                        counter += 1
-                        dest_path = f"{name_without_ext} -{counter:02d}{dest_ext}"
-
-                file_mapping[track_path] = dest_path
-
-            except Exception as e:
-                self.append_to_text_widget(self.sync_text,
-                    f"Warning: Could not create mapping for {os.path.basename(track_path)}: {e}\n")
-                # Fall back to simple path mapping
-                file_mapping[track_path] = os.path.join(dj_library, os.path.basename(track_path))
-
-        return file_mapping
+        """The file in the DJ library of every track (see traktor_sync_names), without copying anything.
+        Used by the sync, Export XML and Update Tags. Empty when cancelled."""
+        return plan_destinations(
+            tracks, dj_library, convert_to_flac, self.get_track_title,
+            expected=self._keep_expected,
+            cancelled=lambda: self.cancel_requested,
+            progress=lambda done, total: done % 20 and done != total or self.status_var.set(
+                f"Checking file names: {done}/{total}"))
 
     def update_dj_library(self, tracks, dj_library, skip_existing=True, convert_to_flac=True, preserve_album_art=True, source_path_to_playlists=None):
         """Update the DJ Library by copying tracks and optionally converting to FLAC with album art.
@@ -526,7 +486,8 @@ class LibraryUpdateMixin:
         file_mapping = {}
         
         total_tracks = len(tracks)
-        track_list = list(tracks)
+        plan = self.create_path_mapping(tracks, dj_library, convert_to_flac)
+        track_list = list(plan)
 
         # Create a temporary directory for album art operations in the DJ Library location
         # This ensures it's on the same drive with sufficient space
@@ -534,69 +495,14 @@ class LibraryUpdateMixin:
         
         try:
             for i, track_path in enumerate(track_list):
+                if self.cancel_requested:
+                    break
                 try:
                     file_ext = os.path.splitext(track_path)[1].lower()
-                    original_base_name = os.path.splitext(os.path.basename(track_path))[0]
-                    
-                    # Extract track title from metadata
-                    track_title = self.get_track_title(track_path)
-                    base_name = track_title if track_title else original_base_name
-                    
-                    dest_ext = ".flac" if convert_to_flac and file_ext != '.flac' else file_ext
-                    dest_path = os.path.join(dj_library, base_name + dest_ext)
+                    dest_path = plan[track_path]
+                    base_name = os.path.splitext(os.path.basename(dest_path))[0]
 
-                    # Handle filename conflicts with OTHER tracks in current session
-                    # When duplicates exist, ALL instances get numbered starting from -01
-                    original_dest_path = dest_path
-
-                    # Check if this filename is already used by another track in this session
-                    if dest_path in file_mapping.values() and dest_path != file_mapping.get(track_path):
-                        # Find the first track that's using this base name (without number)
-                        first_track_path = None
-                        for src_path, dst_path in file_mapping.items():
-                            if dst_path == original_dest_path:
-                                first_track_path = src_path
-                                break
-
-                        # Rename the first occurrence to add -01
-                        if first_track_path:
-                            name_without_ext = os.path.splitext(original_dest_path)[0]
-                            new_first_dest = f"{name_without_ext} -01{dest_ext}"
-                            old_first_dest = file_mapping[first_track_path]
-
-                            # Update the mapping
-                            file_mapping[first_track_path] = new_first_dest
-
-                            # If the file was already copied, rename it on disk
-                            if os.path.exists(old_first_dest) and not os.path.exists(new_first_dest):
-                                try:
-                                    os.rename(old_first_dest, new_first_dest)
-                                    self.append_to_text_widget(
-                                        self.sync_text,
-                                        f"→ Renumbered first occurrence: {os.path.basename(new_first_dest)}\n"
-                                    )
-                                except Exception as e:
-                                    self.append_to_text_widget(
-                                        self.sync_text,
-                                        f"⚠ Could not rename {os.path.basename(old_first_dest)}: {e}\n"
-                                    )
-
-                        # Now find the next available number for this track
-                        counter = 2  # Start from -02 since first one is now -01
-                        name_without_ext = os.path.splitext(original_dest_path)[0]
-                        dest_path = f"{name_without_ext} -{counter:02d}{dest_ext}"
-
-                        # Keep incrementing until we find an unused number
-                        while dest_path in file_mapping.values() and dest_path != file_mapping.get(track_path):
-                            counter += 1
-                            dest_path = f"{name_without_ext} -{counter:02d}{dest_ext}"
-
-                        self.append_to_text_widget(
-                            self.sync_text,
-                            f"→ Numbered duplicate: {os.path.basename(dest_path)}\n"
-                        )
-
-                    # NOW check if file already exists and we should skip it (from previous run) - unless the
+                    # Check if file already exists and we should skip it (from previous run) - unless the
                     # source was modified after that copy was written: then it is exported again.
                     source_changed = (skip_existing and os.path.exists(dest_path)
                                       and source_changed_since_export(track_path, dest_path))
@@ -638,10 +544,7 @@ class LibraryUpdateMixin:
                     is_flac = file_ext == '.flac'
                     
                     progress_pct = (i + 1) * 100 / total_tracks
-                    if track_title:
-                        progress_msg = f"Processing track {i+1}/{total_tracks} ({progress_pct:.1f}%): {track_title}\n"
-                    else:
-                        progress_msg = f"Processing track {i+1}/{total_tracks} ({progress_pct:.1f}%): {os.path.basename(track_path)}\n"
+                    progress_msg = f"Processing track {i+1}/{total_tracks} ({progress_pct:.1f}%): {base_name}\n"
                     self.status_var.set(f"Processing track {i+1}/{total_tracks} ({progress_pct:.1f}%)")
                     
                     if source_changed:
@@ -726,6 +629,7 @@ class LibraryUpdateMixin:
                     self.append_to_text_widget(self.sync_text, f"✗ Error processing {track_path}: {e}\n")
                     error_count += 1
         finally:
+            record_names(dj_library, file_mapping)
             # Clean up temporary directory
             try:
                 shutil.rmtree(temp_dir)

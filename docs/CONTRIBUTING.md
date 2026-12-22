@@ -96,7 +96,9 @@ it also keeps Save, Cancel and Reset):
 | Playlist list, selection and presets | [traktor_sync_playlists.py](../modules/traktor_sync_playlists.py) |
 | New, changed and removed tracks | [traktor_sync_changes.py](../modules/traktor_sync_changes.py) |
 | Tags, album art and conversion | [traktor_sync_audio.py](../modules/traktor_sync_audio.py) |
+| Update Tags on already exported files | [traktor_sync_tags.py](../modules/traktor_sync_tags.py) |
 | Reading the iTunes library, copying to the DJ Library | [traktor_sync_library.py](../modules/traktor_sync_library.py) |
+| Which file belongs to which track, `-01`/`-02` names | [traktor_sync_names.py](../modules/traktor_sync_names.py) |
 | The export XML | [traktor_sync_xml.py](../modules/traktor_sync_xml.py) |
 
 Offline database migrations and the command-line website backup are in

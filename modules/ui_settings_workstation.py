@@ -153,7 +153,7 @@ class WorkstationSettingsMixin:
                 self._build_app_row(section, a, wa, installed_by_id.get(id(a), False))
 
     def _build_app_row(self, parent, app, wa, installed):
-        """One row per app: status icon, name, description, download button."""
+        """One row per app: status icon, name, description, install and download buttons."""
         row = tk.Frame(parent, bg=COLORS["bg_card"])
         row.pack(fill=tk.X, pady=2)
 
@@ -165,7 +165,7 @@ class WorkstationSettingsMixin:
             method = "winget" if app.install_method == "winget" else "manual"
             status_text = f"missing ({method}) — {app.why}"
 
-        # Pack the download button first (side=RIGHT) so it is always
+        # Pack the buttons first (side=RIGHT) so they are always
         # visible; the status label fills whatever space remains and wraps.
         if app.url:
             make_button(
@@ -173,6 +173,16 @@ class WorkstationSettingsMixin:
                 command=lambda a=app: self._wa.open_download_page(a),
                 bg=COLORS["bg_secondary"], fg=COLORS["text_primary"],
                 font=font.Font(family="Segoe UI", size=9),
+                relief=tk.FLAT, cursor="hand2", padx=8, pady=2,
+            ).pack(side=tk.RIGHT, padx=(4, 0))
+
+        # Only where winget can do it; other apps have the download page.
+        if not installed and app.effective_method() == wa.WINGET:
+            make_button(
+                row, text="Install",
+                command=lambda a=app: self._apps_install_one(a),
+                bg=COLORS["accent_dark"], fg="#ffffff",
+                font=font.Font(family="Segoe UI", size=9, weight="bold"),
                 relief=tk.FLAT, cursor="hand2", padx=8, pady=2,
             ).pack(side=tk.RIGHT, padx=(4, 0))
 
@@ -207,56 +217,39 @@ class WorkstationSettingsMixin:
         status_label.bind("<Configure>", _update_wrap)
 
     def _apps_install_one(self, app):
-        """Install one app. winget = new console; manual = open URL."""
+        """Install one app with winget, in its own console."""
         wa = self._wa
-        if app.install_method == "winget" and app.winget_id:
-            if sys.platform != "win32" or not wa.winget_available():
-                messagebox.showwarning(
-                    "winget unavailable",
-                    f"winget is not available on this machine.\n\n"
-                    f"Install {app.name} manually from:\n{app.url}",
-                    parent=self.dialog,
-                )
-                return
-            try:
-                # Open a new console so winget can show progress and the
-                # user can confirm UAC prompts. cmd /k keeps the window
-                # up after winget finishes so success/failure stays
-                # visible.
-                subprocess.Popen(
-                    ["cmd", "/k", "winget", "install", "--id", app.winget_id,
-                     "--accept-source-agreements",
-                     "--accept-package-agreements"],
-                    creationflags=subprocess.CREATE_NEW_CONSOLE,
-                )
-                logger.info("Launched winget install for %s", app.name)
-                messagebox.showinfo(
-                    "Install Started",
-                    f"winget is installing {app.name} in a new console.\n\n"
-                    "Click Refresh after it finishes to update the status.",
-                    parent=self.dialog,
-                )
-            except Exception as e:
-                logger.exception("winget install failed to launch")
-                messagebox.showerror(
-                    "Launch Failed",
-                    f"Could not start winget:\n{e}",
-                    parent=self.dialog,
-                )
-            return
-
-        # Manual install: open the vendor download page
-        if not app.url:
-            messagebox.showinfo(
-                app.name,
-                "No download URL configured for this app.",
+        if sys.platform != "win32" or not wa.winget_available():
+            messagebox.showwarning(
+                "winget unavailable",
+                f"winget is not available on this machine.\n\n"
+                f"Install {app.name} manually from:\n{app.url}",
                 parent=self.dialog,
             )
             return
-        if not wa.open_download_page(app):
-            messagebox.showwarning(
-                "Could not open browser",
-                f"Open this URL manually:\n{app.url}",
+        try:
+            # Open a new console so winget can show progress and the
+            # user can confirm UAC prompts. cmd /k keeps the window
+            # up after winget finishes so success/failure stays
+            # visible.
+            subprocess.Popen(
+                ["cmd", "/k", "winget", "install", "--id", app.winget_id,
+                 "--accept-source-agreements",
+                 "--accept-package-agreements"],
+                creationflags=subprocess.CREATE_NEW_CONSOLE,
+            )
+            logger.info("Launched winget install for %s", app.name)
+            messagebox.showinfo(
+                "Install Started",
+                f"winget is installing {app.name} in a new console.\n\n"
+                "Click Refresh after it finishes to update the status.",
+                parent=self.dialog,
+            )
+        except Exception as e:
+            logger.exception("winget install failed to launch")
+            messagebox.showerror(
+                "Launch Failed",
+                f"Could not start winget:\n{e}",
                 parent=self.dialog,
             )
 

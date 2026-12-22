@@ -233,11 +233,12 @@ class LibraryChangesMixin:
 
         return deleted_count
 
-    def count_new_tracks(self, track_locations, debug=False, return_details=False):
+    def count_new_tracks(self, track_locations, plan, debug=False, return_details=False):
         """Count how many tracks from the given list don't exist in the DJ Library
 
         Args:
             track_locations: List of track file paths to check
+            plan: {source: file in the DJ Library} from create_path_mapping
             debug: Enable debug output
             return_details: If True, return (count, list_of_new_track_info)
 
@@ -252,7 +253,6 @@ class LibraryChangesMixin:
                 return len(track_locations), []
             return len(track_locations)
 
-        convert_to_flac = self.convert_flac_var.get()
         new_count = 0
         new_tracks_details = []
 
@@ -266,7 +266,6 @@ class LibraryChangesMixin:
             print(f"\n=== DEBUG: Checking {len(track_locations)} tracks ===")
             print(f"DJ Library: {dj_library}")
             print(f"Existing files in DJ Library: {len(existing_files)}")
-            print(f"Convert to FLAC: {convert_to_flac}")
 
         for track_path in track_locations:
             try:
@@ -276,16 +275,7 @@ class LibraryChangesMixin:
                         print(f"SKIP (doesn't exist): {track_path}")
                     continue
 
-                file_ext = os.path.splitext(track_path)[1].lower()
-                original_base_name = os.path.splitext(os.path.basename(track_path))[0]
-
-                # Extract track title from metadata (same logic as in update_dj_library)
-                track_title = self.get_track_title(track_path)
-                base_name = track_title if track_title else original_base_name
-
-                # Determine destination extension
-                dest_ext = ".flac" if convert_to_flac and file_ext != '.flac' else file_ext
-                dest_filename = base_name + dest_ext
+                dest_filename = os.path.basename(plan[track_path])
 
                 # Check if file doesn't exist in DJ Library
                 is_new = dest_filename not in existing_files
@@ -296,7 +286,7 @@ class LibraryChangesMixin:
                             'source_path': track_path,
                             'source_filename': os.path.basename(track_path),
                             'dest_filename': dest_filename,
-                            'track_title': track_title if track_title else original_base_name
+                            'track_title': os.path.splitext(dest_filename)[0]
                         })
 
                 if debug:
@@ -315,21 +305,14 @@ class LibraryChangesMixin:
             return new_count, new_tracks_details
         return new_count
 
-    def find_changed_sources(self, track_locations):
-        """Tracks already exported whose source file was modified after the exported copy was written."""
-        dj_library = self.dj_library_var.get()
-        if not dj_library or not os.path.isdir(dj_library):
-            return []
-        convert_to_flac = self.convert_flac_var.get()
+    def find_changed_sources(self, plan):
+        """Tracks already exported whose source file was modified after the exported copy was written.
+        `plan` is {source: file in the DJ Library} from create_path_mapping."""
         changed = []
-        for track_path in track_locations:
+        for track_path, dest_path in plan.items():
             try:
                 if not os.path.exists(track_path):
                     continue
-                file_ext = os.path.splitext(track_path)[1].lower()
-                base_name = self.get_track_title(track_path) or os.path.splitext(os.path.basename(track_path))[0]
-                dest_ext = ".flac" if convert_to_flac and file_ext != '.flac' else file_ext
-                dest_path = os.path.join(dj_library, base_name + dest_ext)
                 if os.path.exists(dest_path) and source_changed_since_export(track_path, dest_path):
                     changed.append({
                         'source_path': track_path,
@@ -439,8 +422,12 @@ class LibraryChangesMixin:
         self.analysis_text.insert(tk.END, "NEW TRACKS ANALYSIS\n")
         self.analysis_text.insert(tk.END, "=" * 80 + "\n\n")
 
-        # Collect all track locations from selected playlists for later comparison
-        all_selected_track_locations = set()
+        # The file every selected track has, or will get, in the DJ Library
+        all_selected_track_locations = {
+            track_id_to_location[tid] for name in selected_playlists
+            for tid in self.playlist_data.get(name, {}).get('track_ids', []) if tid in track_id_to_location}
+        plan = self.create_path_mapping(
+            all_selected_track_locations, self.dj_library_var.get(), self.convert_flac_var.get())
 
         for idx, playlist_name in enumerate(selected_playlists, 1):
             # Update progress for each playlist
@@ -453,12 +440,9 @@ class LibraryChangesMixin:
             # Get locations for these track IDs
             track_locations = [track_id_to_location[tid] for tid in track_ids if tid in track_id_to_location]
 
-            # Add to the set of all selected tracks
-            all_selected_track_locations.update(track_locations)
-
             # Count how many are new and get details (enable debug for first playlist only)
             debug_enabled = (idx == 1)
-            new_count, new_tracks_details = self.count_new_tracks(track_locations, debug=debug_enabled, return_details=True)
+            new_count, new_tracks_details = self.count_new_tracks(track_locations, plan, debug=debug_enabled, return_details=True)
             self.playlist_data[playlist_name]['new_track_count'] = new_count
             total_new_found += new_count
 
@@ -476,7 +460,7 @@ class LibraryChangesMixin:
         # Tracks whose source file was replaced or edited after they were exported
         self.status_var.set("Checking for changed source files...")
         self.root.update_idletasks()
-        changed_sources = self.find_changed_sources(sorted(all_selected_track_locations))
+        changed_sources = self.find_changed_sources(plan)
         self.analysis_text.insert(tk.END, "\n" + "=" * 80 + "\n")
         self.analysis_text.insert(tk.END, "CHANGED TRACKS (source file modified after it was exported)\n")
         self.analysis_text.insert(tk.END, "=" * 80 + "\n\n")
@@ -505,7 +489,7 @@ class LibraryChangesMixin:
             # Get all files currently in DJ Library
             try:
                 existing_files = os.listdir(dj_library)
-                convert_to_flac = self.convert_flac_var.get()
+                planned_files = {os.path.basename(dest) for dest in plan.values()}
 
                 # For each file in DJ Library, check if it corresponds to any selected track
                 for existing_file in existing_files:
@@ -516,22 +500,7 @@ class LibraryChangesMixin:
                     if not os.path.isfile(file_path):
                         continue
 
-                    # Check if this file corresponds to any track in our selected playlists
-                    is_orphaned = True
-                    for track_location in all_selected_track_locations:
-                        # Calculate what this track would be named
-                        file_ext = os.path.splitext(track_location)[1].lower()
-                        original_base_name = os.path.splitext(os.path.basename(track_location))[0]
-                        track_title = self.get_track_title(track_location)
-                        base_name = track_title if track_title else original_base_name
-                        dest_ext = ".flac" if convert_to_flac and file_ext != '.flac' else file_ext
-                        expected_filename = base_name + dest_ext
-
-                        if existing_file == expected_filename:
-                            is_orphaned = False
-                            break
-
-                    if is_orphaned:
+                    if existing_file not in planned_files:
                         removed_tracks.append(existing_file)
 
             except Exception as e:

@@ -131,10 +131,6 @@ class HubToolsMixin:
             if not finished:
                 frame.destroy()
 
-    def _fill_tools_page(self, parent, valid_keys):
-        for _ in self._fill_tools_page_steps(parent, valid_keys):
-            pass
-
     def _fill_tools_page_steps(self, parent, valid_keys):
         # Collect tools from every selected category. Each tool is tagged with
         # its source category so it keeps the right color accent. Project-

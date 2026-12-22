@@ -29,14 +29,19 @@ from traktor_sync_changes import LibraryChangesMixin
 from traktor_sync_audio import AudioFilesMixin
 from traktor_sync_library import LibraryUpdateMixin
 from traktor_sync_xml import ExportXmlMixin
+from traktor_sync_tags import TagRefreshMixin
 
 # Get logger reference (configured in main())
 logger = get_logger("traktor_sync")
 
 
+class SyncCancelled(Exception):
+    """Cancel was pressed."""
+
+
 class PlaylistSyncUI(
     ImportTabMixin, PlaylistSelectionMixin, LibraryChangesMixin, AudioFilesMixin,
-    LibraryUpdateMixin, ExportXmlMixin,
+    LibraryUpdateMixin, ExportXmlMixin, TagRefreshMixin,
 ):
     def __init__(self, root):
         self.root = root
@@ -100,6 +105,7 @@ class PlaylistSyncUI(
         self.status_bar.grid(row=3, column=0, sticky="ew")
 
         self.syncing = False
+        self.cancel_requested = False   # set by Cancel; the running worker stops at its next step
         self.importing = False
         self.headless = False
         self._doctor_extras = {}
@@ -416,6 +422,9 @@ class PlaylistSyncUI(
         self.export_xml_btn = ColorButton(action_btns, text="Export XML", command=self.export_xml_only, width=15, bg="yellow", fg="black", font=('', 9, 'bold'))
         self.export_xml_btn.pack(side=tk.LEFT, padx=(0, 5))
 
+        self.update_tags_btn = ColorButton(action_btns, text="Update Tags", command=self.start_tag_update, width=15, bg="#2980b9", fg="white", font=('', 9, 'bold'))
+        self.update_tags_btn.pack(side=tk.LEFT, padx=(0, 5))
+
         self.sync_btn = ColorButton(action_btns, text="Start Sync", command=self.start_sync, width=15, bg="green", fg="white", font=('', 9, 'bold'))
         self.sync_btn.pack(side=tk.LEFT, padx=(0, 5))
 
@@ -500,23 +509,6 @@ class PlaylistSyncUI(
             import_skip_existing=self.import_skip_existing_var.get(),
             import_overwrite_all=self.import_overwrite_all_var.get(),
         )
-
-    def check_ffmpeg_for_flac_conversion(self, *args):
-        """Check if FFmpeg is available when FLAC conversion is enabled"""
-        if self.convert_flac_var.get():  # If the checkbox was checked
-            has_ffmpeg = self.check_ffmpeg()
-            if not has_ffmpeg:
-                messagebox.showwarning(
-                    "FFmpeg Not Found", 
-                    "FFmpeg is not installed or not in your PATH. FLAC conversion will not work.\n\n"
-                    "To enable FLAC conversion, please install FFmpeg:\n"
-                    "- Windows: https://ffmpeg.org/download.html\n"
-                    "- macOS: brew install ffmpeg\n"
-                    "- Linux: apt-get install ffmpeg or equivalent\n\n"
-                    "The FLAC conversion option has been disabled."
-                )
-                # Disable the checkbox without triggering this function again
-                self.root.after(100, lambda: self.convert_flac_var.set(False))
 
     def create_results_panel(self, parent):
         results_frame = ttk.LabelFrame(parent, text="Sync Progress and Results")
@@ -639,84 +631,14 @@ class PlaylistSyncUI(
             
         return process_args
 
-    def check_ffmpeg_ui(self):
-        self.status_var.set("Checking for FFmpeg...")
-        
-        self.analysis_text.delete(1.0, tk.END)
-        self.analysis_text.insert(tk.END, "Checking for FFmpeg...\n\n")
-        self.root.update_idletasks()
-        
-        try:
-            process_args = self.get_subprocess_args()
-            result = subprocess.run(["ffmpeg", "-version"], **process_args)
-            version_output = result.stdout.decode()
-            version_info = version_output.split('\n')[0] if version_output else "Unknown version"
-            
-            self.analysis_text.insert(tk.END, f"✓ FFmpeg is installed and available\n\n")
-            self.analysis_text.insert(tk.END, f"Version information:\n{version_info}\n\n")
-            self.analysis_text.insert(tk.END, "You can enable FLAC conversion with album art embedding in the options.")
-            
-            self.status_var.set("FFmpeg check complete - Available")
-        except FileNotFoundError:
-            self.analysis_text.insert(tk.END, "✗ FFmpeg is NOT installed or not in your PATH.\n\n")
-            self.analysis_text.insert(tk.END, "Audio conversion to FLAC will be disabled.\n\n")
-            self.analysis_text.insert(tk.END, "To enable FLAC conversion, please install FFmpeg:\n")
-            self.analysis_text.insert(tk.END, "- Windows: https://ffmpeg.org/download.html\n")
-            self.analysis_text.insert(tk.END, "- macOS: brew install ffmpeg\n")
-            self.analysis_text.insert(tk.END, "- Linux: apt-get install ffmpeg or equivalent\n")
-            
-            self.convert_flac_var.set(False)
-            self.status_var.set("FFmpeg check complete - Not available")
-        except Exception as e:
-            self.analysis_text.insert(tk.END, f"Error checking for FFmpeg: {e}\n")
-            self.status_var.set("Error checking for FFmpeg")
-
-    def check_flac_ui(self):
-        self.status_var.set("Checking for FLAC...")
-
-        self.analysis_text.delete(1.0, tk.END)
-        self.analysis_text.insert(tk.END, "Checking for FLAC encoder/decoder...\n\n")
-        self.root.update_idletasks()
-
-        try:
-            process_args = self.get_subprocess_args()
-            result = subprocess.run(["flac", "--version"], **process_args)
-            version_output = result.stdout.decode()
-            version_info = version_output.strip() if version_output else "Unknown version"
-
-            self.analysis_text.insert(tk.END, f"✓ FLAC is installed and available\n\n")
-            self.analysis_text.insert(tk.END, f"Version information:\n{version_info}\n\n")
-            self.analysis_text.insert(tk.END, "FLAC encoder/decoder is available for audio processing.")
-
-            self.status_var.set("FLAC check complete - Available")
-        except FileNotFoundError:
-            self.analysis_text.insert(tk.END, "✗ FLAC is NOT installed or not in your PATH.\n\n")
-            self.analysis_text.insert(tk.END, "Note: This application uses FFmpeg for FLAC conversion, so a standalone FLAC encoder is optional.\n\n")
-            self.analysis_text.insert(tk.END, "To install FLAC encoder/decoder:\n")
-            self.analysis_text.insert(tk.END, "- Windows: Download from https://xiph.org/flac/download.html\n")
-            self.analysis_text.insert(tk.END, "- macOS: brew install flac\n")
-            self.analysis_text.insert(tk.END, "- Linux: apt-get install flac or equivalent\n")
-
-            self.status_var.set("FLAC check complete - Not available")
-        except Exception as e:
-            self.analysis_text.insert(tk.END, f"Error checking for FLAC: {e}\n")
-            self.status_var.set("Error checking for FLAC")
-
     def export_xml_only(self):
         """Export XML without copying files"""
-        # Set export_xml_only mode to True
-        self.export_xml_only_var = tk.BooleanVar(value=True)
-        # Call the regular sync process
-        self.start_sync()
+        self.start_sync(export_xml_only=True)
 
-    def start_sync(self):
+    def start_sync(self, export_xml_only=False):
         if self.importing:
             messagebox.showerror("Error", "An import is currently running - wait for it to finish first.")
             return
-
-        # Initialize export_xml_only_var if it doesn't exist (for normal sync)
-        if not hasattr(self, 'export_xml_only_var'):
-            self.export_xml_only_var = tk.BooleanVar(value=False)
 
         itunes_xml = self.itunes_xml_var.get()
         dj_library = self.dj_library_var.get()
@@ -778,17 +700,24 @@ class PlaylistSyncUI(
 
         self.sync_btn.config(state=tk.DISABLED)
         self.export_xml_btn.config(state=tk.DISABLED)
+        self.update_tags_btn.config(state=tk.DISABLED)
         self.cancel_btn.config(state=tk.NORMAL)
         self.syncing = True
+        self.cancel_requested = False
 
         self.analysis_text.delete(1.0, tk.END)
         self.sync_text.delete(1.0, tk.END)
         self.xml_text.delete(1.0, tk.END)
 
-        thread = threading.Thread(target=self.sync_process, daemon=True)
+        thread = threading.Thread(target=self.sync_process, args=(export_xml_only,), daemon=True)
         thread.start()
 
-    def sync_process(self):
+    def _stop_if_cancelled(self):
+        if self.cancel_requested:
+            raise SyncCancelled
+
+    def sync_process(self, export_xml_only=False):
+        xml_written = False
         try:
             itunes_xml = self.itunes_xml_var.get()
             dj_library = self.dj_library_var.get()
@@ -798,7 +727,6 @@ class PlaylistSyncUI(
             skip_existing = self.skip_existing_var.get()  # True = skip existing files, False = overwrite all
             convert_to_flac = self.convert_flac_var.get()
             preserve_album_art = self.preserve_album_art_var.get()
-            export_xml_only = self.export_xml_only_var.get()
             
             # Check for FFmpeg at the beginning if FLAC conversion is enabled
             if convert_to_flac:
@@ -827,6 +755,7 @@ class PlaylistSyncUI(
             # Modified to return more detailed information including ALL playlist memberships
             selected_playlist_data, tracks_to_copy, tracks_metadata, source_path_to_playlists = self.analyze_library(
                 itunes_xml, debug_missing)
+            self._stop_if_cancelled()
 
             step1_time = time.time() - start_time
             self.append_to_text_widget(self.analysis_text, f"Step 1 completed in {step1_time:.2f} seconds\n\n")
@@ -857,6 +786,9 @@ class PlaylistSyncUI(
                     self.append_to_text_widget(self.sync_text, f"Step 2 completed in {step2_time:.2f} seconds\n\n")
                     self._report_keep_names(file_mapping)
 
+                # A cancelled copy step has only part of the tracks: writing the XML from it, or removing
+                # what it lacks, would drop the others from Traktor.
+                self._stop_if_cancelled()
                 if synced_tracks:
                     self.status_var.set("Step 3: Creating updated XML...")
                     self.append_to_text_widget(self.xml_text, "===== STEP 3: CREATING UPDATED XML =====\n")
@@ -866,8 +798,11 @@ class PlaylistSyncUI(
                     self.create_new_xml(
                         itunes_xml, export_xml, selected_playlist_data, tracks_metadata, file_mapping, dj_library, export_xml_only)
 
+                    xml_written = True
                     step3_time = time.time() - step3_start
                     self.append_to_text_widget(self.xml_text, f"Step 3 completed in {step3_time:.2f} seconds\n\n")
+
+            self._stop_if_cancelled()
 
             # Delete removed tracks if option is enabled
             if self.delete_removed_var.get() and not export_xml_only:
@@ -889,6 +824,14 @@ class PlaylistSyncUI(
             self.config_manager.update_settings(last_mode="export")
             self.root.after(0, self._save_settings_silent)
 
+        except SyncCancelled:
+            message = ("The export XML was written; no removed tracks were deleted." if xml_written else
+                       "Files already copied stay in the DJ Library. The export XML was not changed "
+                       "and nothing was deleted.")
+            self.append_to_text_widget(self.sync_text, f"\nCancelled. {message}\n")
+            self.status_var.set("Sync cancelled")
+            self.root.after(0, lambda: messagebox.showinfo("Sync Cancelled", message))
+
         except Exception as e:
             error_msg = f"Error during sync process: {str(e)}"
             logger.error(error_msg)
@@ -897,18 +840,20 @@ class PlaylistSyncUI(
             self.root.after(0, lambda: messagebox.showerror("Sync Error", error_msg))
         
         finally:
+            self.syncing = self.cancel_requested = False
             self.root.after(0, self.enable_buttons)
-            self.syncing = False
     
     def enable_buttons(self):
         self.sync_btn.config(state=tk.NORMAL)
         self.export_xml_btn.config(state=tk.NORMAL)
+        self.update_tags_btn.config(state=tk.NORMAL)
         self.cancel_btn.config(state=tk.DISABLED)
 
     def _cancel_sync(self):
-        """Cancel the current sync operation."""
-        self.syncing = False
-        self.status_var.set("Cancelling...")
+        """Ask the running sync to stop. It finishes the file it is on; self.syncing stays set until then."""
+        self.cancel_requested = True
+        self.cancel_btn.config(state=tk.DISABLED)
+        self.status_var.set("Cancelling after the current file...")
     
     def append_to_text_widget(self, text_widget, message):
         if self.headless:
@@ -927,14 +872,6 @@ class PlaylistSyncUI(
         try:
             process_args = self.get_subprocess_args()
             subprocess.run(["ffmpeg", "-version"], **process_args)
-            return True
-        except:
-            return False
-
-    def check_flac(self):
-        try:
-            process_args = self.get_subprocess_args()
-            subprocess.run(["flac", "--version"], **process_args)
             return True
         except:
             return False

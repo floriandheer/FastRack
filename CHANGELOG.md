@@ -5,6 +5,29 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-22
+
+### Added
+- **Traktor Sync: Update Tags** - brings the playlist names (COMMENT) and genre of files already in
+  the DJ Library in line with the iTunes XML, for the selected playlists, without copying audio.
+  A normal sync leaves existing files as they were exported. Files whose source changed are
+  skipped and listed under Sync Progress (the next sync replaces them). Cancel stops it. Needs
+  `metaflac` and `ffprobe`.
+- **Settings > Workstation Apps: Install** on each missing app that winget can install. It opens
+  winget in its own console. Other apps keep only the Download button.
+
+### Fixed
+- **Traktor Sync: Start Sync copies files again after Export XML** - it kept exporting only the
+  XML until the window was reopened.
+- **Traktor Sync: Cancel stops the sync** - it only changed the status text. The sync now stops
+  after the current file, keeps what was copied, and leaves the export XML and the other files in
+  the DJ Library alone.
+- **Traktor Sync: tracks that share a title keep their own file** - the `-01`/`-02` numbers could
+  change from one sync to the next, so the XML pointed to another track's file. The names are now
+  remembered in `traktor_sync_names.json` in the FastRack profile. Files from earlier syncs are
+  recognised by their audio. A file is no longer renamed when a second track gets its title.
+  Export XML, Update Tags and Calculate New Tracks use the same names.
+
 ## [0.6.0] - 2026-12-22
 
 Everything since January 2025. Builds from that whole period called themselves 0.5.0.
