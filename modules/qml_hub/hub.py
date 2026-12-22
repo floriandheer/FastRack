@@ -1,0 +1,453 @@
+"""The hub window: sidebar, tools, status log, and which panel shows."""
+import datetime
+import inspect
+import os
+import subprocess
+import sys
+import threading
+import time
+
+from PySide6.QtCore import Property, QObject, Signal, Slot
+
+import fastrack_hub as tk_hub
+import folder_structure_extensions.photo as photo_extension
+import pipeline_layout
+from category_settings import has_settings as has_category_settings
+from pipeline_categories import CATEGORIES, apply_label_overrides
+from rack_settings import get_rack_settings, join_native_path
+from shared_logging import get_logger
+from shared_open_path import open_path
+from shared_photo_import import run_import
+from ui_config_manager import ConfigManager
+from workstation_apps import app_folders as workstation_app_folders, load_apps as load_workstation_apps
+from ui_pipeline_categories import APP_VERSION, CREATIVE_CATEGORIES, LOGO_PATH, PIPELINE_CATEGORIES, all_tool_refs, refresh_category_labels
+from ui_session_state import CHANGE_CATEGORIES, CHANGE_PROJECT, CHANGE_SCOPES, SessionState
+
+from . import bridge
+from .creation import Creation
+from .datamap import DataMap
+from .forms import Forms
+from .overview import Overview
+from .runtime import Dialogs, Loop, RowsModel
+from .sandbox import Sandbox
+from .tracker import Tracker
+
+logger = get_logger("pipeline")
+BOTH = {"personal", "client"}
+PERSONAL_FOLDERS = {"VISUAL", "REALTIME", "WEB", "PHOTO"}      # categories with a _Personal folder
+
+_BORROWED = ("run_script", "open_note", "open_folder", "open_logs_folder", "open_help", "_check_configured_paths",
+             "_check_optional_dependencies", "_get_traktor_mode", "_set_traktor_mode", "_is_mode_locked",
+             "_get_script_priority", "_start_reopen_watch", "_launch_data_app")
+
+
+def _borrow(cls):
+    for name in _BORROWED:
+        setattr(cls, name, inspect.getattr_static(tk_hub.ProfessionalPipelineGUI, name))
+    return cls
+
+
+@_borrow
+class Hub(QObject):
+    selectionChanged = Signal()
+    scopesChanged = Signal()
+    toolsChanged = Signal()
+    statusChanged = Signal()
+    hintChanged = Signal()
+    refreshAsked = Signal(str)          # F5 on a panel that is loaded by its own controller
+    _line = Signal(str, str, str)
+
+    LOG_LINES = 5000
+
+    def __init__(self, live=True):
+        """live=False (a throwaway copy): no folder sync, profile backup or reopen watch."""
+        super().__init__()
+        self.root, self.live = Loop(self), live
+        self._dialogs = Dialogs(self)
+        self._dialogs.install()
+        self._log = RowsModel(("id", "time", "line", "kind"), self, id_key="id")
+        self._line.connect(self._append)
+        self._log_id, self._hint = 0, ""
+        self.config_manager, self.settings = ConfigManager(), get_rack_settings()
+        config = self.config_manager.config
+        self.session = SessionState(config.get("last_selected_categories") or [],
+                                    config.get("filter_scopes") or sorted(BOTH))
+        self._tracker = Tracker(self.root, self.session, self.update_status, self.set_hint)
+        self._creation = self._tracker.creation = Creation(self._tracker)
+        self._creation.created.connect(self._project_created)
+        self._overview = Overview(self._tracker, self._board_categories)
+        self._tracker.on_star_changed = self._overview._draw
+        self._tracker.open_invoice_manager = lambda: self.select("BUSINESS", False)
+        self._sandbox = Sandbox(join_native_path(self.settings.get_work_drive(), "_Sandbox"), self.update_status, self.root)
+        self._forms = Forms(self)
+        self._data_map = DataMap(self.root, self._forms, self.update_status, self.run_script, self._launch_data_app,
+                                 self._app_names, all_tool_refs, self.settings.get_mapped_software_path,
+                                 workstation_app_folders, self.settings.get_mapped_hardware_path, scan=live)
+        self._last_sync = 0.0
+        self._load_sidebar()
+        self.session.add_listener(self._session_changed)
+        photo_extension.import_with_progress_window = self._import_photos
+
+        keys = [k for k in self.session.categories if k in self._keys] or [self._fallback()]
+        self.session._categories = keys
+        self._apply()
+
+    def start(self):
+        """Background work that belongs to a running hub, not to a test."""
+        self.root.after(200, self._check_configured_paths)
+        self.root.after(400, self._check_optional_dependencies)
+        if self.live:
+            from profile_backup import AutoBackup
+            AutoBackup(self.root, self.update_status).start()
+            self.root.after(1000, self.activated)
+            self.root.after(4000, self._start_reopen_watch)
+
+    # ----- status log and hint line
+
+    def update_status(self, message, status_type="info"):
+        """Safe from any thread."""
+        self._line.emit(datetime.datetime.now().strftime("%H:%M:%S"), str(message), status_type)
+
+    @Slot(str, str, str)
+    def _append(self, stamp, text, kind):
+        model = self._log
+        if len(model.rows) >= self.LOG_LINES + 500:
+            model.beginRemoveRows(model.index(-1).parent(), 0, 499)
+            del model.rows[:500]
+            model.endRemoveRows()
+        self._log_id += 1
+        n = len(model.rows)
+        model.beginInsertRows(model.index(-1).parent(), n, n)
+        model.rows.append({"id": str(self._log_id), "time": stamp, "line": text, "kind": kind})
+        model.endInsertRows()
+        self.statusChanged.emit()
+
+    @Slot(str)
+    def set_hint(self, text):
+        self._hint = text
+        self.hintChanged.emit()
+
+    @Slot(bool)
+    def setLogOpen(self, is_open):
+        self.config_manager.config["status_log_expanded"] = is_open
+        self.config_manager._save_config()
+        self.statusChanged.emit()
+
+    @staticmethod
+    def _app_names():
+        try:
+            return sorted(a.name for a in load_workstation_apps())
+        except Exception:
+            logger.exception("Could not read the workstation apps catalog")
+            return []
+
+    # ----- sidebar
+
+    def _load_sidebar(self):
+        layout = pipeline_layout.current_layout()
+        self._sidebar = []
+        for key in ("categories", "operations"):
+            items = [{"key": n.upper(), "name": PIPELINE_CATEGORIES[n.upper()]["name"],
+                      "icon": PIPELINE_CATEGORIES[n.upper()]["icon"], "color": CATEGORIES[n]["color"],
+                      "banner": pipeline_layout.item_style(layout, n) == pipeline_layout.STYLE_BANNER}
+                     for n in pipeline_layout.section_items(layout, key) if n.upper() in PIPELINE_CATEGORIES]
+            self._sidebar.append({"title": pipeline_layout.section_title(layout, key), "items": items})
+        self._keys = [i["key"] for s in self._sidebar for i in s["items"]]
+        # One grid for the arrow keys, as pipeline_layout lays the tiles out.
+        self._grid, offset = [], 0
+        for s in self._sidebar:
+            items = s["items"]
+            rows = pipeline_layout.grid_rows([i["key"] for i in items],
+                                             lambda k, items=items: next(i["banner"] for i in items if i["key"] == k))
+            self._grid += [[offset + i for i in row] for row in rows]
+            offset += len(items)
+
+    def _fallback(self):
+        return "VISUAL" if "VISUAL" in self._keys else self._keys[0]
+
+    def _board_categories(self):
+        return [CREATIVE_CATEGORIES[k]["category_key"] for k in self._keys if k in CREATIVE_CATEGORIES]
+
+    @Slot(str, bool)
+    def select(self, key, additive):
+        if key in self._keys:
+            self.session.toggle_category(key, additive)
+
+    @Slot(int, int)
+    def moveCategory(self, dx, dy):
+        current = self._keys.index(self.primary)
+        row = next(i for i, r in enumerate(self._grid) if current in r)
+        if dx:
+            target = current + dx
+        else:
+            if not 0 <= row + dy < len(self._grid):
+                return
+            cells = self._grid[row + dy]
+            target = cells[min(self._grid[row].index(current), len(cells) - 1)]
+        if 0 <= target < len(self._keys):
+            self.select(self._keys[target], False)
+
+    def _session_changed(self, change):
+        if change == CHANGE_CATEGORIES:
+            self._apply()
+            config = self.config_manager.config
+            config["last_selected_category"], config["last_selected_categories"] = self.primary, self.session.categories
+            self.config_manager._save_config()
+        elif change == CHANGE_SCOPES:
+            self.config_manager.config["filter_scopes"] = sorted(self.session.scopes)
+            self.config_manager._save_config()
+            self.scopesChanged.emit()
+        elif change == CHANGE_PROJECT:
+            self.selectionChanged.emit()
+
+    def _apply(self):
+        self._creation.cancel()
+        self._tools = self._build_tools()
+        self.toolsChanged.emit()
+        creative = [CREATIVE_CATEGORIES[k]["category_key"] for k in self.session.categories if k in CREATIVE_CATEGORIES]
+        if creative:
+            self._tracker.set_categories(creative)
+        elif self.view == "overview":
+            self._overview.refresh()
+        elif self.view == "sandbox":
+            self._sandbox.refresh()
+        elif self.view == "data":
+            self._data_map.shown()
+        self.selectionChanged.emit()
+        self.scopesChanged.emit()       # the folder button's label
+
+    @Slot(str)
+    def toggleScope(self, name):
+        self.session.toggle_scope(name, additive=True)
+
+    @Slot("QVariantList")
+    def setScopes(self, names):
+        self.session.set_scopes(names)
+
+    @Slot()
+    def cycleScope(self):
+        scopes = self.session.scopes
+        self.session.set_scopes({"client"} if scopes == {"personal"} else BOTH if scopes == {"client"} else {"personal"})
+
+    # ----- tools
+
+    def _build_tools(self):
+        """The rows of the Tools list, in the Tk hub's order: by category, headed groups last, then priority."""
+        out = []
+        for category in self.session.categories:
+            data, plain, headed = PIPELINE_CATEGORIES[category], [], {}
+            for key, script in data["scripts"].items():
+                plain.append((key, "", script))
+            for sub_key, sub in data["subcategories"].items():
+                target = headed.setdefault(sub["name"], []) if sub.get("tools_header") else plain
+                target += [(key, sub_key, script) for key, script in sub["scripts"].items()]
+            for title, entries in [("", plain), *headed.items()]:
+                entries = [e for e in entries if e[2].get("show_in_tools") is not False]
+                entries.sort(key=lambda e: self._get_script_priority(e[0], e[2]["name"]))
+                for i, (key, sub_key, script) in enumerate(entries):
+                    module = script.get("module", "") if script.get("mode_switch") else ""
+                    out.append({"category": category, "key": key, "sub": sub_key, "name": script["name"],
+                                "icon": script["icon"], "hint": script["description"], "header": title if i == 0 else "",
+                                "gear": script["direct_run"], "direct": script["direct_run"], "module": module,
+                                "mode": self._get_traktor_mode(module) if module else "",
+                                "locked": self._is_mode_locked(module) if module else False,
+                                "color": CATEGORIES[data["category_key"]]["color"]})
+        return out
+
+    @Slot(int, bool)
+    def runTool(self, index, window):
+        """Run a tool as its name (window=False) or its gear (True) does."""
+        if 0 <= index < len(self._tools):
+            t = self._tools[index]
+            self.run_script(t["category"], t["key"], t["sub"] or None, direct_run=t["direct"] and not window)
+
+    @Slot(int, str, result=bool)
+    def setMode(self, index, mode):
+        saved = self._set_traktor_mode(self._tools[index]["module"], mode)
+        self.refreshTools()
+        return saved
+
+    def refreshTools(self):
+        self._tools = self._build_tools()
+        self.toolsChanged.emit()
+
+    @Slot()
+    def openCategoryFolder(self):
+        statuses = self._tracker._get_active_statuses()
+        path = PIPELINE_CATEGORIES[self.primary].get("folder_path")
+        if not path:
+            return
+        if statuses == {"archived"} and self.primary in CREATIVE_CATEGORIES:
+            path = self.settings.get_archive_path(PIPELINE_CATEGORIES[self.primary]["category_key"])
+        elif self.session.scopes == {"personal"} and self.primary in PERSONAL_FOLDERS:
+            path = os.path.join(path, "_Personal")
+        self.open_folder(path)
+
+    @Slot()
+    def openNotes(self):
+        self.open_note(self.primary)
+
+    @Slot()
+    def openLogs(self):
+        self.open_logs_folder()
+
+    @Slot(str)
+    def copy(self, text):
+        self.root.clipboard_append(text)
+        self.update_status(f"Copied: {text}")
+
+    @Slot(str)
+    def openPath(self, path):
+        if not open_path(path):
+            self.update_status(f"Failed to open {path}", "error")
+
+    @Slot()
+    def openHelp(self):
+        self.open_help()
+
+    # ----- windows still drawn by Tk
+
+    @Slot(str)
+    def openSettings(self, category):
+        name, args = ("category-settings", (category,)) if category else ("settings", ())
+        bridge.open_window(self.root, name, *args, status=self.update_status, done=self._settings_closed)
+
+    def _settings_closed(self):
+        """The settings process saved its files: read them again, in place (others hold the same object)."""
+        self.settings.config = self.settings._load_or_create()
+        apply_label_overrides(pipeline_layout.label_overrides(pipeline_layout.reload_current()))
+        refresh_category_labels()
+        self._load_sidebar()
+        self._tracker.reload()
+        self._apply()
+
+    @Slot()
+    def openBusiness(self):
+        script = os.path.join(tk_hub.SCRIPTS_DIR, "PipelineScript_Business_InvoiceManager.py")
+        subprocess.Popen([sys.executable, script])
+        self.update_status("Opening Business in its own window")
+
+    # ----- refresh and sync
+
+    @Slot()
+    def refresh(self):
+        """F5: what is on screen, from disk."""
+        view = self.view
+        if view == "overview":
+            self._last_sync = time.monotonic()
+            if self.live:
+                self._tracker.sync_projects(on_done=lambda _stats: self._overview.refresh(rescan=True))
+            else:
+                self._overview.refresh(rescan=True)
+            self.update_status("Overview: reading the project folders again")
+        elif view == "projects":
+            self._last_sync = time.monotonic()
+            if self.live:
+                self._tracker.refresh_and_import(silent=True)
+            else:
+                self._tracker.reload()
+        else:
+            self.refreshAsked.emit(view)
+
+    @Slot()
+    def activated(self):
+        """The window came to the front: projects may have changed on disk or a step may be done."""
+        self.refreshTools()
+        if self.live and time.monotonic() - self._last_sync > 5 and not self._creation.active:
+            self._last_sync = time.monotonic()
+            self._tracker.sync_projects(on_done=lambda s: self._overview.refresh() if s and any(s.values())
+                                        and self.view == "overview" else None)
+        self._tracker.refresh_progress()
+        if self.view == "overview":
+            self._overview.refresh()
+
+    # ----- projects
+
+    @Slot()
+    def newProject(self):
+        creative = [k for k in self.session.categories if k in CREATIVE_CATEGORIES]
+        if len(creative) == 1:
+            self._creation.start(CREATIVE_CATEGORIES[creative[0]]["category_key"])
+            self.selectionChanged.emit()
+
+    def _project_created(self, _data):
+        self.selectionChanged.emit()
+
+    @Slot(str)
+    def showProject(self, pid):
+        """From the Overview (or Business) to the project in its category, selected."""
+        project = self._tracker.db.get_project_by_id(pid)
+        if project is None:
+            return
+        self._tracker.focus_project(pid)
+        category = (tk_hub.ProfessionalPipelineGUI._project_category_key(self, project))
+        if category:
+            self.session.set_categories([category])
+            self._tracker.select_project_by_id(pid)
+
+    def _import_photos(self, _parent, plan, delete_from_card=False):
+        """The card import of a new Photo project: on a thread, with its progress on the status line."""
+        from PySide6.QtCore import QEventLoop
+        out, loop = {}, QEventLoop()
+
+        def work():
+            try:
+                out["result"] = run_import(plan, lambda i, n, name: self.root.after(
+                    0, lambda: self.set_hint(f"Importing from card  {i}/{n}  {name}")), delete_from_card)
+            except Exception as exc:
+                out["error"] = exc
+            self.root.after(0, loop.quit)
+
+        threading.Thread(target=work, daemon=True).start()
+        loop.exec()
+        self.set_hint("")
+        if "error" in out:
+            raise out["error"]
+        return out["result"]
+
+    # ----- properties
+
+    @property
+    def primary(self):
+        return self.session.primary_category or self._fallback()
+
+    @Property(str, notify=selectionChanged)
+    def view(self):
+        keys = self.session.categories
+        if any(k in CREATIVE_CATEGORIES for k in keys):
+            return "projects"
+        for key in ("BUSINESS", "SANDBOX", "DATA", "OVERVIEW"):
+            if key in keys:
+                return key.lower()
+        return "blank"
+
+    @Property(str, notify=scopesChanged)
+    def folderLabel(self):
+        if not PIPELINE_CATEGORIES[self.primary].get("folder_path"):
+            return ""
+        personal = self.session.scopes == {"personal"} and self.primary in PERSONAL_FOLDERS
+        return f"{self.primary.title()} {'Personal' if personal else 'Directory'}"
+
+    selected = Property("QVariantList", lambda s: s.session.categories, notify=selectionChanged)
+    primaryKey = Property(str, lambda s: s.primary, notify=selectionChanged)
+    title = Property(str, lambda s: ", ".join(PIPELINE_CATEGORIES[k]["name"] for k in s.session.categories),
+                     notify=selectionChanged)
+    currentProject = Property("QVariantMap", lambda s: s.session.project or {}, notify=selectionChanged)
+    scopes = Property("QVariantList", lambda s: sorted(s.session.scopes), notify=scopesChanged)
+    sidebar = Property("QVariantList", lambda s: s._sidebar, notify=selectionChanged)
+    tools = Property("QVariantList", lambda s: s._tools, notify=toolsChanged)
+    hasSettings = Property(bool, lambda s: has_category_settings(s.primary), notify=selectionChanged)
+    hint = Property(str, lambda s: s._hint, notify=hintChanged)
+    log = Property(QObject, lambda s: s._log, constant=True)
+    lastLine = Property(str, lambda s: s._log.rows[-1]["line"] if s._log.rows else "", notify=statusChanged)
+    logOpen = Property(bool, lambda s: bool(s.config_manager.config.get("status_log_expanded", False)),
+                       notify=statusChanged)
+    version = Property(str, lambda s: APP_VERSION, constant=True)
+    logo = Property(str, lambda s: "file:///" + LOGO_PATH.replace("\\", "/").lstrip("/"), constant=True)
+    dialogs = Property(QObject, lambda s: s._dialogs, constant=True)
+    tracker = Property(QObject, lambda s: s._tracker, constant=True)
+    creation = Property(QObject, lambda s: s._creation, constant=True)
+    forms = Property(QObject, lambda s: s._forms, constant=True)
+    dataMap = Property(QObject, lambda s: s._data_map, constant=True)
+    sandbox = Property(QObject, lambda s: s._sandbox, constant=True)
+    overview = Property(QObject, lambda s: s._overview, constant=True)

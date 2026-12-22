@@ -1,0 +1,30 @@
+import QtQuick
+import QtQuick.Window
+
+// A small always-on-top window with one project's folder, record and tools.
+Window {
+    id: deck
+    required property var hub
+    required property var project
+    width: 260; height: column.height + 28
+    flags: Qt.Tool | Qt.WindowStaysOnTopHint
+    title: project.name || ""
+    color: Theme.bg
+    visible: true
+    onClosing: destroy()
+    Item { focus: true; Keys.onEscapePressed: deck.close() }
+    Column {
+        id: column
+        x: 14; y: 14; width: 232
+        spacing: 7
+        Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: (deck.project.icon || "") + "  " + deck.project.name; color: Theme.fg; font { pixelSize: 15; bold: true } }
+        Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: [deck.project.client, deck.project.date].filter(x => x).join(" \u00b7 "); color: Theme.muted; font.pixelSize: 12 }
+        FlatButton { width: parent.width; height: 34; base: Theme.green; text: "Open folder"; onClicked: deck.hub.tracker.openFolderOf(deck.project.pid) }
+        FlatButton { width: parent.width; text: "Project record"; onClicked: deck.hub.tracker.openRecord(deck.project.pid) }
+        Text { visible: (deck.project.actions || []).length === 0; text: "No actions available"; color: Theme.muted; font.pixelSize: 12 }
+        Repeater {
+            model: deck.project.actions || []
+            FlatButton { required property var modelData; width: 232; alignLeft: true; base: Qt.darker(modelData.color, 1.5); text: modelData.icon + "  " + modelData.name; onClicked: deck.hub.tracker.runAction(deck.project.pid, modelData.key) }
+        }
+    }
+}

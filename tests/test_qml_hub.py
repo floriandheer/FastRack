@@ -1,0 +1,402 @@
+"""The Qt Quick hub (modules/qml_hub), on a temporary profile and temporary project folders.
+
+Needs PySide6, so it runs from its own environment and is skipped elsewhere:
+    .venv-qml/Scripts/python -m pytest tests/test_qml_hub.py
+"""
+import os
+import sys
+import time
+from pathlib import Path
+from tkinter import filedialog, messagebox, simpledialog
+
+import pytest
+
+pytest.importorskip("PySide6")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / "modules")]
+
+from PySide6.QtCore import Qt, qInstallMessageHandler
+from PySide6.QtTest import QTest
+
+
+def until(check, ms=6000):
+    end = time.monotonic() + ms / 1000
+    while not check():
+        assert time.monotonic() < end, "timed out"
+        QTest.qWait(10)
+
+
+class Answers:
+    """Answers questions in order and keeps what was asked. An unexpected question fails the test."""
+
+    def __init__(self):
+        self.asked, self.next = [], []
+
+    def __call__(self, kind, title, message, initial):
+        self.asked.append((title, message))
+        assert self.next, f"unexpected question: {title}: {message}"
+        return self.next.pop(0)
+
+
+@pytest.fixture(scope="module")
+def env(tmp_path_factory):
+    import rack_settings
+    base = tmp_path_factory.mktemp("qml_hub")
+    work, archive = base / "Active", base / "Archive"
+    settings = rack_settings.get_rack_settings()
+    old = dict(settings.config["drives"])
+    settings.config["drives"].update(work=str(work), active_base=str(work), archive_base=str(archive))
+    for name in ("Visual", "Audio", "Physical", "Photo", "Web", "Realtime", "_Sandbox"):
+        (work / name).mkdir(parents=True)
+    archive.mkdir()
+    opened = []
+    saved = [(m, n, getattr(m, n)) for m in (messagebox, simpledialog, filedialog) for n in dir(m)
+             if n.startswith(("show", "ask"))]
+    patch = pytest.MonkeyPatch()
+    patch.setattr(os, "startfile", lambda p, *a: opened.append(str(p)), raising=False)
+    warnings = []
+    previous = qInstallMessageHandler(lambda _kind, _context, text: warnings.append(text))
+    import fastrack_hub_qml
+    app, engine, window, hub = fastrack_hub_qml.create(live=False)
+    window.resize(1500, 900)
+    window.show()
+    hub.answers = hub.dialogs.auto = Answers()
+    env = type("Env", (), dict(hub=hub, window=window, work=work, archive=archive, opened=opened, warnings=warnings,
+                               tracker=hub.tracker, answers=hub.answers, engine=engine))
+    yield env
+    window.close()
+    del env.engine, engine
+    qInstallMessageHandler(previous)
+    patch.undo()
+    settings.config["drives"].update(old)
+    for module, name, fn in saved:
+        setattr(module, name, fn)
+
+
+@pytest.fixture(autouse=True)
+def clean(env):
+    env.answers.asked.clear()
+    env.answers.next.clear()
+    env.opened.clear()
+    yield
+    env.hub.creation.cancel()
+    assert not env.answers.next, "a question that was expected never came"
+
+
+def key(env, k, modifier=Qt.NoModifier):
+    QTest.keyClick(env.window, k, modifier)
+    QTest.qWait(20)
+
+
+def make(env, category="VISUAL", client="Acme", name="Logo", subtype=None, **fields):
+    env.hub.select(category, False)
+    env.hub.newProject()
+    form = env.hub.creation
+    if not form.ready:
+        form.choose(subtype or form.subtypes[0]["key"])
+    form.set("client", client)
+    if form.kind != "photo":
+        form.set("project", name)
+    for field, value in fields.items():
+        form.set(field, value)
+    form.create()
+    return env.tracker.selected_project
+
+
+def test_no_qml_warnings(env):
+    for category in env.hub._keys:
+        env.hub.select(category, False)
+        QTest.qWait(80)
+    assert env.warnings == []
+
+
+def test_create_a_project_with_its_folder(env):
+    project = make(env, name="Created")
+    folder = Path(project["path"])
+    assert folder.is_dir() and env.work in folder.parents and any(folder.iterdir())
+    assert folder.name.endswith("Acme_Created")
+    assert not env.hub.creation.active
+    assert env.tracker.db.get_project_by_id(project["id"])["client_name"] == "Acme"
+
+
+def test_creation_asks_for_what_is_missing(env):
+    env.answers.next = [0]
+    env.hub.select("VISUAL", False)
+    env.hub.newProject()
+    env.hub.creation.choose(env.hub.creation.subtypes[0]["key"])
+    env.hub.creation.create()
+    assert "project name" in env.answers.asked[0][1]
+    assert env.hub.creation.active
+
+
+def test_physical_order_locks_its_library_folder(env):
+    env.hub.select("PHYSICAL", False)
+    env.hub.newProject()
+    form = env.hub.creation
+    form.set("order", True)
+    assert form.values["library"] and form.values["libraryLocked"]
+    form.set("library", False)
+    assert form.values["library"]
+    assert form.values["base"].endswith("/Order")
+    form.set("product", True)
+    assert not form.values["library"] and form.values["client"] == "alles3d" and not form.values["order"]
+
+
+def test_photo_project_is_named_by_place_and_activity(env):
+    project = make(env, "PHOTO", location="Gent", activity="Concert", client="Acme", importCard=False)
+    assert Path(project["path"]).name.endswith("_Gent_Concert")
+    assert project["client_name"] == "Acme"
+
+
+def test_rename_archive_restore(env):
+    project = make(env, name="Mover")
+    pid, before = project["id"], Path(project["path"])
+    env.answers.next = ["Moved"]
+    env.tracker.do("rename")
+    after = Path(env.tracker.db.get_project_by_id(pid)["path"])
+    assert after.name.endswith("Moved") and after.is_dir() and not before.exists()
+
+    env.answers.next = [1]
+    env.tracker.do("archive")
+    assert after.is_dir()       # No: nothing moved
+    env.answers.next = [0, 0]       # Yes, then OK on the result
+    env.tracker.do("archive")
+    archived = env.tracker.db.get_project_by_id(pid)
+    assert archived["status"] == "archived" and env.archive in Path(archived["path"]).parents
+    assert Path(archived["path"]).is_dir() and not after.exists()
+    assert env.tracker.selected == pid       # stays in view until another is picked
+
+    env.answers.next = [0, 0]
+    env.tracker.do("restore")
+    back = env.tracker.db.get_project_by_id(pid)
+    assert back["status"] == "active" and Path(back["path"]).is_dir()
+
+
+def test_promote_a_sandbox_project(env):
+    if "sandbox" not in env.tracker.statuses:
+        env.tracker.toggleStatus("sandbox")
+    project = make(env, name="Try", sandbox=True)
+    assert "_Sandbox" in project["path"]
+    env.answers.next = [0, 0]       # Yes, then OK on "promoted"
+    env.tracker.do("promote")
+    moved = env.tracker.db.get_project_by_id(project["id"])
+    assert "_Sandbox" not in moved["path"] and Path(moved["path"]).is_dir()
+
+
+def test_search_scopes_and_statuses_filter_the_list(env):
+    make(env, name="Needle")
+    make(env, name="Hay")
+    env.tracker.setSearch("needle")
+    assert [p["project_name"] for p in env.tracker.listed] == ["Needle"]
+    env.tracker.setSearch("")
+    env.hub.setScopes(["personal"])
+    assert not any(p["project_name"] == "Needle" for p in env.tracker.listed)
+    env.hub.setScopes(["personal", "client"])
+    env.tracker.toggleStatus("active")
+    assert not any(p["status"] == "active" and not p["metadata"].get("is_sandbox") for p in env.tracker.listed)
+    env.tracker.toggleStatus("active")
+
+
+def test_star_shows_on_the_overview(env):
+    project = make(env, name="Starry")
+    env.tracker.star()
+    env.hub.select("OVERVIEW", False)
+    board = env.hub.overview
+    board.setCategory("*")
+    until(lambda: not board.busy)
+    assert board.rows.get(board.rows.find(project["id"]))["starred"]
+    board.select(project["id"])
+    env.hub.showProject(project["id"])
+    assert env.hub.view == "projects" and env.tracker.selected == project["id"]
+    env.tracker.star()
+
+
+def test_ticking_a_step_is_saved(env):
+    project = make(env, name="Steps")
+    until(lambda: env.tracker.details["steps"])
+    step = next((s for s in env.tracker.details["steps"] if s["tickable"]), None)
+    if step is None:
+        pytest.skip("this project type has no step to tick")
+    env.tracker.tick(step["key"], True)
+    assert next(s for s in env.tracker.details["steps"] if s["key"] == step["key"])["ticked"]
+    assert step["key"] in str(env.tracker.db.get_project_by_id(project["id"])["metadata"])
+
+
+def test_folder_sync_finds_a_new_folder(env):
+    (env.work / "Visual" / "2026-01-02_GD_Beta_FromDisk").mkdir()
+    done = []
+    assert env.tracker.sync_projects(on_done=done.append)
+    until(lambda: done)
+    assert any("FromDisk" in p["path"] for p in env.tracker.db.get_all_projects())
+
+
+def test_keyboard(env):
+    make(env, name="KeyA")
+    make(env, name="KeyB")
+    w = env.window
+    key(env, Qt.Key_P, Qt.ShiftModifier)
+    assert env.hub.primary == "PHYSICAL"
+    key(env, Qt.Key_V, Qt.ShiftModifier)
+    assert env.hub.primary == "VISUAL" and w.property("panel") == "categories"
+    key(env, Qt.Key_D)
+    assert w.property("panel") == "content"
+    before = env.tracker.selected
+    key(env, Qt.Key_Home)
+    key(env, Qt.Key_Right if env.tracker.gridView else Qt.Key_Down)
+    key(env, Qt.Key_Down)
+    assert env.tracker.selected != before or len(env.tracker.listed) == 1
+    key(env, Qt.Key_Return)
+    assert env.opened and Path(env.opened[-1]).name == Path(env.tracker.selected_project["path"]).name
+    grid = env.tracker.gridView
+    key(env, Qt.Key_T)
+    assert env.tracker.gridView != grid
+    key(env, Qt.Key_T)
+    key(env, Qt.Key_D)
+    assert w.property("panel") == "side"
+    key(env, Qt.Key_Down)
+    key(env, Qt.Key_Escape)
+    assert w.property("panel") == "content"
+    key(env, Qt.Key_1)
+    assert env.hub.scopes == ["personal"]
+    key(env, Qt.Key_3)
+    assert env.hub.scopes == ["client", "personal"]
+    key(env, Qt.Key_Slash)
+    for letter in "keya":
+        QTest.keyClick(w, letter)
+    assert [p["project_name"] for p in env.tracker.listed] == ["KeyA"]
+    key(env, Qt.Key_Escape)
+    assert env.tracker.search == ""
+    key(env, Qt.Key_N, Qt.ControlModifier)
+    assert env.hub.creation.active
+    key(env, Qt.Key_Escape)
+    assert not env.hub.creation.active
+    key(env, Qt.Key_A)
+    assert w.property("panel") == "categories"
+
+
+def test_a_question_waits_for_its_answer(env):
+    env.hub.dialogs.auto = None
+    try:
+        env.hub.root.after(150, lambda: QTest.keyClick(env.window, Qt.Key_Return))
+        assert messagebox.askyesno("Sure?", "Really") is True
+        env.hub.root.after(150, lambda: QTest.keyClick(env.window, Qt.Key_Escape))
+        assert messagebox.askyesno("Sure?", "Really") is False
+        env.hub.root.after(150, lambda: QTest.keyClick(env.window, Qt.Key_Escape))
+        assert simpledialog.askstring("Name", "New name", initialvalue="x") is None
+    finally:
+        env.hub.dialogs.auto = env.answers
+    assert env.hub.dialogs.current == {}
+
+
+def test_sandbox_versions_tags_and_notes(env):
+    folder = env.work / "_Sandbox"
+    (folder / "idea.txt").write_text("one")
+    (folder / "deep").mkdir()
+    (folder / "deep" / "sketch.txt").write_text("two")
+    env.hub.select("SANDBOX", False)
+    box = env.hub.sandbox
+    box.setView("view_mode", "list")
+    box.reload()
+    assert [Path(r["path"]).name for r in box.rows.rows][:2] == ["deep", "idea.txt"]
+    box.fold(str(folder / "deep"), True)
+    assert any(r["name"] == "sketch.txt" and r["depth"] == 1 for r in box.rows.rows)
+    box.select(str(folder / "idea.txt"))
+    box.saveTags("fun, later")
+    box.versionUp()
+    assert Path(box.selected).is_file() and Path(box.selected).name != "idea.txt"
+    assert box.details["tags"] == "fun, later" and len(box.details["versions"]) == 2
+    box.saveNote(box.details["target"], "remember this")
+    assert box.details["note"].strip() == "remember this"
+    box.setFilter("later")
+    until(lambda: [r["name"] for r in box.rows.rows] == [Path(box.selected).name])
+    box.setFilter("")
+    box.setView("view_mode", "grid")
+    box.enter(str(folder / "deep"))
+    assert [r["name"] for r in box.rows.rows] == ["sketch.txt"]
+    box.up()
+    assert box.selected == str(folder / "deep")
+    assert (folder / "idea.txt").read_text() == "one"
+
+
+def test_running_a_tool_uses_the_script_runner(env, monkeypatch):
+    runs = []
+    import fastrack_hub as tk_hub
+    for name in ("run_script", "run_in_console"):
+        monkeypatch.setattr(tk_hub.ScriptRunner, name, staticmethod(lambda path, *a, _n=name, **k: runs.append((_n, path)) or True))
+    env.hub.select("AUDIO", False)
+    names = [t["name"] for t in env.hub.tools]
+    index = next(i for i, t in enumerate(env.hub.tools) if t["direct"])
+    env.hub.runTool(index, False)
+    until(lambda: runs)
+    env.hub.runTool(index, True)
+    until(lambda: len(runs) == 2)
+    assert names and runs[1][0] == "run_script" and Path(runs[0][1]).is_file()
+
+
+def test_settings_changes_are_picked_up(env):
+    env.hub._settings_closed()
+    assert env.hub.settings.get_active_base() is not None
+
+
+def test_data_map_edits_are_saved(env):
+    import shared_data_map as dm
+    env.hub.select("DATA", False)
+    page, forms = env.hub.dataMap, env.hub.forms
+    specs = []
+
+    def fill(action, **values):
+        def answer(spec):
+            specs.append(spec)
+            if "items" in spec:
+                return action, values.get("items", spec["items"])
+            return action, {**spec["values"], **values}
+        forms.auto = answer
+
+    try:
+        fill("save", name="Test vault", notes="why it is here")
+        page.newDataset("")
+        key = page.selectedKey
+        assert dm.find(dm.load()["datasets"], key)["notes"] == "why it is here"
+
+        location = page.locations[0]["key"]
+        fill("save", role="backup", path=r"X:\vault")
+        page.editPlace(key, location)
+        place = dm.place_at(dm.find(dm.load()["datasets"], key), location)
+        assert (place["role"], place["path"]) == ("backup", r"X:\vault")
+        assert page.details["places"][0]["path"] == r"X:\vault"
+
+        fill("delete")
+        page.editPlace(key, location)
+        assert dm.place_at(dm.find(dm.load()["datasets"], key), location) is None
+
+        fill("")            # cancelled: nothing changes
+        page.editDataset(key)
+        assert dm.find(dm.load()["datasets"], key)["name"] == "Test vault"
+
+        fill("save")
+        before = dm.load()
+        for which in ("groups", "locations", "transports"):
+            page.editList(which, "")
+        assert dm.load() == before      # opening and saving a list alters nothing
+
+        fill("delete")
+        page.editDataset(key)
+        assert dm.find(dm.load()["datasets"], key) is None
+    finally:
+        forms.auto = None
+
+
+def test_a_form_can_be_typed_and_saved(env):
+    """The real FormDialog: the first field has the focus, Ctrl+Enter saves."""
+    env.hub.select("DATA", False)
+
+    def fill():
+        QTest.qWait(150)
+        for letter in "abc":
+            QTest.keyClick(env.window, letter)
+        QTest.keyClick(env.window, Qt.Key_Return, Qt.ControlModifier)
+
+    env.hub.root.after(100, fill)
+    env.hub.dataMap.newDataset("")
+    assert env.hub.dataMap.details["name"].endswith("abc")
+    assert env.hub.forms.spec == {}

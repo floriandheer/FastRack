@@ -8,6 +8,9 @@ Working file for the `qml-hub` branch. Reread it before continuing. Tick an item
   installed into the system Python.
 - Reuse FastRack's own logic (`project_*`, `ui_script_runner`, static helpers of `ProjectTrackerApp`). Importing a Tk module is
   fine; creating a Tk root in the hub process is not, and neither is calling `messagebox`.
+- `runtime.py` replaces the functions of `tkinter.messagebox/simpledialog/filedialog` with QML popups and gives a `Loop` with
+  Tk's `after/after_cancel`. So controllers borrow methods straight from the Tk classes (`ProjectTrackerApp.__dict__[...]`,
+  `GenericFolderStructureCreator` with headless vars) instead of reimplementing them. Prefer this for every area.
 - Questions to the user go through `Dialogs.ask()` (QML popup + nested event loop), so confirm callbacks stay synchronous.
 - Complete at every stage: a screen that isn't rebuilt yet opens its Tk window in its own process (marked BRIDGE below).
 - Same files as the Tk hub (`config.json`, `tracker_settings.json`, project store). `--copy` runs on a throwaway copy.

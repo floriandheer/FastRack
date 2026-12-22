@@ -1,0 +1,57 @@
+"""FastRack hub in Qt Quick. Start it with FastRack QML.bat, or:
+
+    .venv-qml/Scripts/python fastrack_hub_qml.py [--copy]
+
+--copy works on a throwaway copy of the profile: nothing is saved and folders are not synced.
+"""
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path[:0] = [str(ROOT), str(ROOT / "modules")]
+
+
+def create(live=True):
+    """(app, engine, window, hub). The window is created but not shown."""
+    from PySide6.QtGui import QIcon
+    from PySide6.QtQml import QQmlApplicationEngine
+    from PySide6.QtQuickControls2 import QQuickStyle
+    from PySide6.QtWidgets import QApplication      # QFileDialog needs it
+    from qml_hub.hub import Hub
+    if sys.platform == "win32":
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("floriandheer.fastrack.qml")
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    app.setWindowIcon(QIcon(str(ROOT / "assets" / "Favicon_FlorianDheer.ico")))
+    QQuickStyle.setStyle("Basic")
+    hub = Hub(live=live)
+    engine = QQmlApplicationEngine()
+    engine.setInitialProperties({"hub": hub})
+    engine.load(str(ROOT / "modules" / "qml_hub" / "qml" / "Main.qml"))
+    if not engine.rootObjects():
+        raise RuntimeError("Main.qml did not load")
+    return app, engine, engine.rootObjects()[0], hub
+
+
+def main():
+    copy = "--copy" in sys.argv
+    if copy:
+        from qml_hub.snapshot import use_snapshot
+        use_snapshot()
+    from shared_logging import setup_logging
+    setup_logging("pipeline")
+    app, engine, window, hub = create(live=not copy)
+    if hub.settings.get_start_fullscreen():
+        window.showFullScreen()
+    else:
+        window.showMaximized()
+    if hub.settings.get_always_on_bottom():
+        window.setProperty("keepOnBottom", True)
+    hub.start()
+    code = app.exec()
+    del engine      # before the objects its bindings use
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main())
