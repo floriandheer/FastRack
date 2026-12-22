@@ -110,3 +110,6 @@ Fastrack.lnk
 
 # AI assistant
 .claude/
+
+# QML hub environment
+.venv-qml/
