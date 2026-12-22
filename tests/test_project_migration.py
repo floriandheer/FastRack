@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "modules")]
+sys.path[:0] = [str(ROOT), str(ROOT / "modules"), str(ROOT / "tools/migrations")]
 import migrate_projects as migration
 import shared_project_db
 from shared_project_db import ProjectDatabase

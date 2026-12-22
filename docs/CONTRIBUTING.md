@@ -56,6 +56,52 @@ Run `python -B -m pytest -q tests/test_project_operations.py tests/test_project_
 for focused checks. Run `python -B tests/rehearse_project_ui.py` without arguments
 to exercise creation, moves and reopening against a temporary profile.
 
+## Hub, Settings and Traktor Sync
+
+These windows are split into mixins the same way. The main file keeps the
+constructor, the overall layout and the entry point.
+
+**The hub** ([fastrack_hub.py](../fastrack_hub.py), `ProfessionalPipelineGUI`):
+
+| What you want to change | Where to start |
+| --- | --- |
+| Category and operation buttons, scopes, what a selection does | [ui_hub_sidebar.py](../modules/ui_hub_sidebar.py) |
+| Folding and scrolling the side panels, sidebar width | [ui_hub_side_panels.py](../modules/ui_hub_side_panels.py) |
+| The Tools list, tool buttons and mode switches | [ui_hub_tools.py](../modules/ui_hub_tools.py) |
+| What the right-hand area shows (tracker, overview, invoices, sandbox, data apps) | [ui_hub_right_panel.py](../modules/ui_hub_right_panel.py) |
+| Automatic project sync, building panels ahead of use | [ui_hub_preload.py](../modules/ui_hub_preload.py) |
+| The notes button | [ui_hub_notes.py](../modules/ui_hub_notes.py) |
+| The status log and startup checks | [ui_hub_status.py](../modules/ui_hub_status.py) |
+
+**Settings** ([ui_settings_dialog.py](../modules/ui_settings_dialog.py), `SettingsDialog`;
+it also keeps Save, Cancel and Reset):
+
+| Tab | Where to start |
+| --- | --- |
+| General, profile backup | [ui_settings_general.py](../modules/ui_settings_general.py) |
+| Environment Setup steps and status | [ui_settings_environment.py](../modules/ui_settings_environment.py) |
+| Paths, Software | [ui_settings_paths.py](../modules/ui_settings_paths.py) |
+| Drives | [ui_settings_drives.py](../modules/ui_settings_drives.py) |
+| Startup Apps | [ui_settings_startup.py](../modules/ui_settings_startup.py) |
+| Pipeline, folder templates | [ui_settings_pipeline.py](../modules/ui_settings_pipeline.py) |
+| Workstation Apps | [ui_settings_workstation.py](../modules/ui_settings_workstation.py) |
+
+**Traktor Sync** ([PipelineScript_Audio_TraktorSync.py](../modules/PipelineScript_Audio_TraktorSync.py),
+`PlaylistSyncUI`; it also keeps the export run and the headless runs):
+
+| What you want to change | Where to start |
+| --- | --- |
+| Saved settings, import folder detection | [traktor_sync_config.py](../modules/traktor_sync_config.py) |
+| The Import tab | [traktor_sync_import.py](../modules/traktor_sync_import.py) |
+| Playlist list, selection and presets | [traktor_sync_playlists.py](../modules/traktor_sync_playlists.py) |
+| New, changed and removed tracks | [traktor_sync_changes.py](../modules/traktor_sync_changes.py) |
+| Tags, album art and conversion | [traktor_sync_audio.py](../modules/traktor_sync_audio.py) |
+| Reading the iTunes library, copying to the DJ Library | [traktor_sync_library.py](../modules/traktor_sync_library.py) |
+| The export XML | [traktor_sync_xml.py](../modules/traktor_sync_xml.py) |
+
+Offline database migrations and the command-line website backup are in
+[`tools/migrations/`](../tools/migrations/). Run them from the repository root.
+
 ## Code Style
 
 ### Python Style Guide

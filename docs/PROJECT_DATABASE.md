@@ -8,7 +8,7 @@ Run these examples from the repository root in PowerShell. Use Python with SQLit
 
 ```powershell
 $source = Join-Path $HOME 'AppData\Local\PipelineManager\project_database.json'
-python -B migrate_projects.py check $source
+python -B tools/migrations/migrate_projects.py check $source
 ```
 
 The importer accepts FastRack JSON version 1.0.0 with active or archived projects. It preserves IDs, original paths, client counts, ordering, metadata, history and extra fields. Repeated folder names and inconsistent client counts are reported without changing them. Invalid IDs, duplicate IDs, duplicate full paths, unsupported statuses and broken client references stop the import.
@@ -20,7 +20,7 @@ Use an existing private local directory outside the repository and synced folder
 ```powershell
 $output = Join-Path $env:LOCALAPPDATA 'FastRackMigration'
 New-Item -ItemType Directory -Force -Path $output
-python -B migrate_projects.py migrate $source $output
+python -B tools/migrations/migrate_projects.py migrate $source $output
 ```
 
 Each run creates a separate UTC-stamped directory. The tool verifies a byte-for-byte backup and SHA-256 checksum, imports within a transaction, checks SQLite integrity and foreign keys, reopens the database, compares every field and checks that the original bytes have not changed. Only then does it publish the final filename. Expect the following files on success.
@@ -38,8 +38,8 @@ Pass the verified filename to `ProjectDatabase(db_path=path)` in a test. Explici
 To export subsequent edits for a rollback rehearsal, set `$run` to the directory printed by the successful migration.
 
 ```powershell
-python -B migrate_projects.py export (Join-Path $run 'project_database.sqlite') (Join-Path $run 'export.json')
-python -B migrate_projects.py check (Join-Path $run 'export.json')
+python -B tools/migrations/migrate_projects.py export (Join-Path $run 'project_database.sqlite') (Join-Path $run 'export.json')
+python -B tools/migrations/migrate_projects.py check (Join-Path $run 'export.json')
 ```
 
 Export requires a new file and refuses to overwrite an existing one. Keep the backup for the pre-migration state. Use an export for changes made since migration. Neither command replaces the live JSON.
@@ -50,7 +50,7 @@ Close FastRack and all other writers. The Tk rehearsal uses temporary project fo
 
 ```powershell
 $profilePath = Split-Path $source
-$report = python -B migrate_projects.py check $source | ConvertFrom-Json
+$report = python -B tools/migrations/migrate_projects.py check $source | ConvertFrom-Json
 python -B tests/rehearse_project_ui.py
 python -B tests/rehearse_project_ui.py $profilePath
 ```
@@ -58,7 +58,7 @@ python -B tests/rehearse_project_ui.py $profilePath
 After both runs pass, activate the original, unmodified paths. This checks the source digest again, preserves both formats under `project_backups` and publishes a separate working database. The tool refuses to replace an existing activation.
 
 ```powershell
-python -B migrate_projects.py activate $profilePath --expected-sha256 $report.source_sha256
+python -B tools/migrations/migrate_projects.py activate $profilePath --expected-sha256 $report.source_sha256
 ```
 
 For rollback, stop all writers and export **the active database** to a new JSON file using the export and check commands above with `$run = Join-Path $profilePath 'projects-sqlite'`. Preserve the original JSON under a separate name. Copy the verified export to the profile's `project_database.json`, verify the bytes, then move the entire `projects-sqlite` directory to a separate safe location before reopening FastRack. Simply removing the directory would expose stale data.
@@ -68,10 +68,10 @@ For rollback, stop all writers and export **the active database** to a new JSON 
 After SQLite activation, close the Hub and other writers. Run the UI rehearsal above using the profile. It reads a SQLite snapshot and uses temporary folders, including for manual rename, archive and restore checks. Then inspect the read-only preflight before applying its exact digest.
 
 ```powershell
-$check = python -B activate_project_identities.py $profilePath | ConvertFrom-Json
+$check = python -B tools/migrations/activate_project_identities.py $profilePath | ConvertFrom-Json
 $check
-python -B activate_project_identities.py $profilePath --apply $check.sha256
-python -B activate_project_identities.py $profilePath
+python -B tools/migrations/activate_project_identities.py $profilePath --apply $check.sha256
+python -B tools/migrations/activate_project_identities.py $profilePath
 ```
 
 Each project root gets a hidden `.fastrack.json` containing only version 1 and the existing project UUID. From PowerShell in a project folder use `Get-Item -Force .fastrack.json` or `Get-Content -Force .fastrack.json`. Include hidden files in backups and transfers. Existing files are never replaced. If interrupted before activation, keep the Hub closed, resolve any reported conflict and repeat preflight. Matching files are reused.
@@ -91,9 +91,9 @@ Archiving a website moves the complete project to `Archive/Web/<site>` or `Archi
 For existing false registrations, close all FastRack writers. Run the read-only report, review the exact paths, IDs and file lists, then apply only the reviewed digest.
 
 ```powershell
-$plan = python -B separate_web_backups.py $profilePath | ConvertFrom-Json
+$plan = python -B tools/migrations/separate_web_backups.py $profilePath | ConvertFrom-Json
 $plan.collections | Format-List
-python -B separate_web_backups.py $profilePath --apply $plan.sha256
+python -B tools/migrations/separate_web_backups.py $profilePath --apply $plan.sha256
 ```
 
 The one-time cleanup requires identity mode. It skips mixed folders and empty folders without a matching active site. It stops on conflicting IDs, archive history, notes or extra metadata. It saves an SQLite snapshot, the six former identity files for the original rollout, and a collection inventory with active project links where available under `project_backups/web-collections-*`. It removes only the reviewed false registrations and their project markers and recalculates counts for affected clients. The ZIP files and original JSON are outside the write set.
@@ -103,9 +103,9 @@ For immediate recovery before further edits, stop all writers, preserve the curr
 For the original layout with only personal site collections and Laragon backups, run the following after separating false registrations. Stop all writers. Check the source, destination, site list and file count. Confirm that synchronized folders share a sync root. The move requires a single volume and an absent destination. It renames the entire reviewed `_Personal` and `_env` directories, verifies file IDs, sizes and timestamps, and preserves the previous settings and inventory in `project_backups/web-move-*`. It leaves `_OLD` and any other archive directories alone.
 
 ```powershell
-$move = python -B relocate_web_backups.py $profilePath | ConvertFrom-Json
+$move = python -B tools/migrations/relocate_web_backups.py $profilePath | ConvertFrom-Json
 $move
-python -B relocate_web_backups.py $profilePath --apply $move.sha256
+python -B tools/migrations/relocate_web_backups.py $profilePath --apply $move.sha256
 ```
 
 ## Regression tests

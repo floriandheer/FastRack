@@ -258,7 +258,7 @@ def _touch(path, mtime):
 
 
 def test_source_changed_since_export_compares_modified_dates(tmp_path):
-    import PipelineScript_Audio_TraktorSync as ts
+    import traktor_sync_config as ts
 
     src, dst = tmp_path / "src.flac", tmp_path / "dst.flac"
     src.write_bytes(b"a")

@@ -16,6 +16,6 @@ New ZIPs are written to a staging directory and read back before publication. Wo
 
 ## Setup and unattended runs
 
-From the repository root, preview current UUIDs and paths with `python -B website_backups.py`. Check the links before using `python -B website_backups.py --link REVIEWED_SHA256` for initial setup. Existing links are retained. The isolated rehearsal runs with `python -B tests/rehearse_website_backups.py "$env:LOCALAPPDATA\PipelineManager"` on Windows. It uses synthetic ZIPs and temporary sites.
+From the repository root, preview current UUIDs and paths with `python -B tools/migrations/website_backups.py`. Check the links before using `python -B tools/migrations/website_backups.py --link REVIEWED_SHA256` for initial setup. Existing links are retained. The isolated rehearsal runs with `python -B tests/rehearse_website_backups.py "$env:LOCALAPPDATA\PipelineManager"` on Windows. It uses synthetic ZIPs and temporary sites.
 
-For an optional scheduled job, use the same Python environment and Windows account as FastRack. Run `python -B website_backups.py --all` for active Web development backups or `python -B website_backups.py --project UUID --kind pub` for a single local export. These commands apply retention and return a nonzero exit code if any requested backup fails. No schedule is installed automatically.
+For an optional scheduled job, use the same Python environment and Windows account as FastRack. Run `python -B tools/migrations/website_backups.py --all` for active Web development backups or `python -B tools/migrations/website_backups.py --project UUID --kind pub` for a single local export. These commands apply retention and return a nonzero exit code if any requested backup fails. No schedule is installed automatically.

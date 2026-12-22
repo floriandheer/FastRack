@@ -12,7 +12,7 @@ SIDE_PANEL_MAX_WIDTH = 400
 SIDE_PANEL_WIDTH_FRACTION = 0.26
 SIDE_PANEL_RAIL_WIDTH = 34   # folded: just the toggle bar (ToggleBar)
 # Left/right padding of its content. The sidebar uses the same inset
-# (fastrack_hub LEFT_CONTENT_INSET), so on both sides the keyboard-focus bar
+# (ui_hub_side_panels LEFT_CONTENT_INSET), so on both sides the keyboard-focus bar
 # at the panel's edge sits the same distance from the text.
 SIDE_PANEL_PAD = 19
 

@@ -8,7 +8,7 @@ import zipfile
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT), str(ROOT / "modules")]
+sys.path[:0] = [str(ROOT), str(ROOT / "modules"), str(ROOT / "tools/migrations")]
 import relocate_web_backups as move
 import PipelineScript_Web_DevBackup as dev
 import PipelineScript_Web_PublishStatic as publish

@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "modules"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "modules"))
 from shared_appdata import get_appdata_path
 from project_sqlite import snapshot
 from PipelineScript_Web_DevBackup import DevBackupConfig

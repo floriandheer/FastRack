@@ -7,7 +7,7 @@ import re
 import sys
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "modules"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "modules"))
 import project_identity
 import web_archive
 

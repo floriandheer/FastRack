@@ -15,6 +15,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "modules"))
+sys.path.insert(0, str(REPO_ROOT / "tools/migrations"))
 
 import fastrack_project_explorer as fpe  # noqa: E402
 import shared_project_db  # noqa: E402

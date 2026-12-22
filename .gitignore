@@ -84,6 +84,7 @@ templates/invoice_templates_ott/*
 # Tools directory - binaries downloaded externally, keep README
 tools/*
 !tools/platform-tools/
+!tools/migrations/
 tools/platform-tools/*
 !tools/platform-tools/README.txt
 

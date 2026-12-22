@@ -16,7 +16,7 @@ from pathlib import Path
 
 
 def project_store_dir(profile: Path) -> Path:
-    """Published by migrate_projects.activate as a single directory rename."""
+    """Published by tools/migrations/migrate_projects.activate as a single directory rename."""
     return profile / "projects-sqlite"
 
 
