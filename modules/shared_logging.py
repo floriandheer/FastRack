@@ -9,10 +9,12 @@ Provides consistent logging across all pipeline modules:
 - Per-module daily files: modulename_2025-12-28.log
 - Deferred file creation: log files only created when something is logged
 - Console output included by default
+- Daily files older than 90 days are removed when FastRack starts (prune_logs)
 """
 
 import os
 import sys
+import re
 import logging
 import datetime
 
@@ -34,6 +36,9 @@ LOG_DIR = _get_log_dir()
 
 # Standard log format
 LOG_FORMAT = "%(asctime)s [%(levelname)s] %(message)s"
+
+KEEP_LOG_DAYS = 90
+_DAILY_LOG = re.compile(r".+_(\d{4}-\d{2}-\d{2})\.log")
 
 
 class DeferredFileHandler(logging.Handler):
@@ -90,6 +95,27 @@ class DeferredFileHandler(logging.Handler):
         super().setLevel(level)
         if self._file_handler is not None:
             self._file_handler.setLevel(level)
+
+
+def prune_logs(log_dir: str = None, keep_days: int = KEEP_LOG_DAYS) -> int:
+    """Delete daily log files dated more than `keep_days` days ago. Only files
+    named the way DeferredFileHandler names them are touched. Returns how many
+    were removed; one that cannot be removed is left for the next time."""
+    cutoff = datetime.date.today() - datetime.timedelta(days=keep_days)
+    try:
+        entries = list(os.scandir(log_dir or LOG_DIR))
+    except OSError:
+        return 0
+    removed = 0
+    for entry in entries:
+        match = _DAILY_LOG.fullmatch(entry.name)
+        try:
+            if match and datetime.date.fromisoformat(match.group(1)) < cutoff:
+                os.unlink(entry.path)
+                removed += 1
+        except (OSError, ValueError):      # in use, or not a real date
+            pass
+    return removed
 
 
 def get_logger(module_name: str) -> logging.Logger:

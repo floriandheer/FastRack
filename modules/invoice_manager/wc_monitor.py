@@ -15,6 +15,7 @@ import os
 import re
 import sys
 import shutil
+import sqlite3
 import requests
 from requests.auth import HTTPBasicAuth
 import time
@@ -26,6 +27,8 @@ import base64
 
 from shared_logging import get_logger
 from shared_json_store import read_json, write_json
+import shared_secrets as secrets
+from shared_secrets import SecretField
 from rack_settings import get_rack_settings
 from shared_project_db import ProjectDatabase
 from shared_appdata import get_appdata_path
@@ -90,6 +93,36 @@ def _migrate_legacy_data() -> None:
 # CONFIGURATION
 # ====================================
 
+# The WooCommerce credentials live in the credential store (Windows
+# Credential Manager, the Keychain), not in config.json - see shared_secrets.
+WC_SECRETS = (
+    SecretField(("woocommerce", "consumer_key"), "woocommerce/consumer_key"),
+    SecretField(("woocommerce", "consumer_secret"), "woocommerce/consumer_secret"),
+    SecretField(("woocommerce", "monitor_secret_key"), "woocommerce/monitor_secret_key"),
+)
+
+
+def read_monitor_config(path: Optional[Path] = None) -> Dict:
+    """The monitor's config.json with its credentials filled in. Every reader
+    of the file goes through here. Credentials still in the file (from
+    before) are moved into the credential store and the file saved without
+    them."""
+    path = Path(path or CONFIG_PATH)
+    data = read_json(path, valid=lambda d: isinstance(d, dict))
+    if secrets.fill(data, WC_SECRETS):
+        try:
+            write_monitor_config(data, path)
+        except Exception as e:
+            logger.error(f"Credentials stay in {path} until its next save: {e}")
+    return data
+
+
+def write_monitor_config(data: Dict, path: Optional[Path] = None) -> None:
+    """Save config.json without the credentials (they go to the store)."""
+    write_json(Path(path or CONFIG_PATH), secrets.strip(data, WC_SECRETS),
+               indent=4, ensure_ascii=False)
+
+
 class Config:
     """Configuration manager for WooCommerce order monitoring"""
 
@@ -144,7 +177,7 @@ class Config:
             try:
                 # Damaged: kept aside as config.json.corrupt-<time>.
                 # Unreadable: the defaults below are never saved over it.
-                loaded_config = read_json(self.config_file, valid=lambda d: isinstance(d, dict))
+                loaded_config = read_monitor_config(self.config_file)
                 self._merge_config(default_config, loaded_config)
                 # Reset stale / empty path overrides to defaults so old
                 # in-repo paths from before the AppData migration don't
@@ -166,8 +199,11 @@ class Config:
                 return default_config
             except Exception as e:
                 print(f"Error loading config: {e}")
+                # The stored credentials, so no later save removes them.
+                secrets.fill(default_config, WC_SECRETS)
                 return default_config
         else:
+            secrets.fill(default_config, WC_SECRETS)
             self.save_config(default_config)
             return default_config
 
@@ -186,7 +222,7 @@ class Config:
             self.config = config
 
         try:
-            write_json(self.config_file, self.config, indent=4)
+            write_monitor_config(self.config, self.config_file)
             return True
         except Exception as e:
             print(f"Error saving config: {e}")
@@ -358,10 +394,11 @@ class WooCommerceClient:
             params = {
                 'action': 'pipeline_get_invoice',
                 'order_id': order_id,
-                'secret': secret_key
             }
             logger.debug(f"Requesting invoice from {endpoint} for order {order_id}")
-            response = requests.get(endpoint, params=params, timeout=30, allow_redirects=False)
+            from invoice_manager.core.wc_bridge import get_with_secret
+            response = get_with_secret(requests.get, endpoint, params, secret_key,
+                                       timeout=30, allow_redirects=False)
             logger.debug(f"Invoice response: HTTP {response.status_code}, content-type: {response.headers.get('content-type', 'unknown')}, size: {len(response.content)} bytes")
 
             if response.status_code in (301, 302, 303, 307, 308):
@@ -1036,7 +1073,9 @@ class OrderMonitor:
             self._gi_config = gi_config
             logger.info("Global invoice registry attached to WC monitor")
         except Exception as e:
-            logger.info(
+            # Not configured is normal; a database that won't open is not.
+            log = logger.error if isinstance(e, sqlite3.Error) else logger.info
+            log(
                 f"Global invoice registry not active (will use WC plugin numbering): {e}"
             )
             self._gi_config = None

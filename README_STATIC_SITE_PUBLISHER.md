@@ -33,6 +33,10 @@ Configuration is stored at:
 %LOCALAPPDATA%\PipelineManager\web_publish_config.json
 ```
 
+Each site's FTP password is not in that file. It is kept in Windows Credential Manager (on a Mac, the Keychain) as `FastRack:publish_static/<site>/ftp_password`, and its field in the file stays empty. A password from an older version is moved there the first time Publish Static opens.
+
+**Protocol:** `ftpes` (FTP over TLS) is the default for new sites, and `sftp` is also available. Plain `ftp` sends the password and the files unencrypted; Settings and the publish log say so when a site uses it. If a host doesn't support TLS, keep `ftp`. If WinSCP rejects the host's certificate (common on shared hosting, where the certificate names the provider rather than your domain), the publish log shows WinSCP's message.
+
 ## Workflow
 
 ### floriandheer.com (with DokuWiki)

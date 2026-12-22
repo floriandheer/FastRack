@@ -18,6 +18,29 @@ from .models import LineItem, to_cents
 
 logger = get_logger(__name__)
 
+# The monitor secret goes in this header: in the URL (?secret=...) it would
+# be written to the web server's access logs.
+SECRET_HEADER = "X-Pipeline-Secret"
+_warned_old_endpoints: set = set()
+
+
+def get_with_secret(get, endpoint: str, params: Dict, secret: str, **kwargs):
+    """GET `endpoint` (with `get`: requests.get or a session's) sending the
+    secret in a header. An endpoint from before that change refuses it (403):
+    it gets one retry with the secret in the URL, and a warning, once per
+    endpoint, to update the endpoint on the site."""
+    response = get(endpoint, params=params, headers={SECRET_HEADER: secret}, **kwargs)
+    if response.status_code != 403:
+        return response
+    retry = get(endpoint, params={**params, "secret": secret}, **kwargs)
+    if retry.status_code != 403 and endpoint not in _warned_old_endpoints:
+        _warned_old_endpoints.add(endpoint)
+        logger.warning(
+            f"{endpoint} only accepts the monitor secret in the URL, where it ends up in "
+            f"the server's access logs. Update the endpoint on the site from "
+            f"modules/invoice_manager/wc_monitor_assets/pipeline-invoice-endpoint.php.")
+    return retry
+
 
 class WCBridgeError(Exception):
     pass
@@ -155,9 +178,10 @@ class WooCommerceBridge:
             return False
         try:
             endpoint = f"{self.base_url}/wp-admin/admin-ajax.php"
-            r = self.session.get(
-                endpoint,
-                params={"action": "pipeline_get_invoice", "order_id": order_id, "secret": self.monitor_secret_key},
+            r = get_with_secret(
+                self.session.get, endpoint,
+                {"action": "pipeline_get_invoice", "order_id": order_id},
+                self.monitor_secret_key,
                 timeout=30,
                 allow_redirects=False,
             )

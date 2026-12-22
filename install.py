@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -205,9 +206,9 @@ def step_prereq(opts) -> bool:
 
     # Python version
     ver = sys.version_info
-    py_ok = ver >= (3, 8)
+    py_ok = ver >= (3, 9)
     status(f"Python {ver.major}.{ver.minor}.{ver.micro}",
-           py_ok, "3.8+ required" if not py_ok else sys.executable)
+           py_ok, "3.9+ required" if not py_ok else sys.executable)
     if not py_ok:
         ok = False
 
@@ -269,10 +270,7 @@ def step_deps(opts) -> bool:
         status("requirements.txt", False, "not found - skipping")
         return False
 
-    lines = [
-        ln.strip() for ln in req.read_text(encoding="utf-8").splitlines()
-        if ln.strip() and not ln.strip().startswith("#")
-    ]
+    lines = _requirement_lines(req)
     status("requirements.txt", True, f"{len(lines)} package(s)")
 
     # Quick already-installed check
@@ -313,6 +311,24 @@ _PIP_TO_IMPORT = {
     "python-dateutil": "dateutil",
     "opencv-python": "cv2",
 }
+
+
+def _requirement_lines(req: Path) -> list:
+    """The requirements that apply to this computer: comments left out, and a
+    line whose sys_platform marker excludes it ('keyring>=24 ; sys_platform
+    != "win32"' on Windows) too, as pip itself does."""
+    lines = []
+    for raw in req.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        spec, _, marker = line.partition(";")
+        m = re.fullmatch(r"""sys_platform\s*(==|!=)\s*["']([^"']+)["']""",
+                         marker.split("#", 1)[0].strip())
+        if m and (sys.platform == m.group(2)) != (m.group(1) == "=="):
+            continue
+        lines.append(spec.strip())
+    return lines
 
 
 def _is_pkg_installed(req_line: str) -> bool:
@@ -1073,10 +1089,7 @@ def step_doctor(opts) -> bool:
     # Python deps actually importable?
     req = SCRIPT_DIR / "requirements.txt"
     if req.exists():
-        lines = [
-            ln.strip() for ln in req.read_text(encoding="utf-8").splitlines()
-            if ln.strip() and not ln.strip().startswith("#")
-        ]
+        lines = _requirement_lines(req)
         missing_py = [ln for ln in lines if not _is_pkg_installed(ln)]
         status("Python deps", not missing_py,
                "all importable" if not missing_py

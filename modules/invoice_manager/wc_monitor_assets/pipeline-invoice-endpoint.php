@@ -9,15 +9,27 @@
  * Authentication uses the BPOST_MONITOR_SECRET_KEY constant.
  * Define it in wp-config.php or your theme:
  *   define('BPOST_MONITOR_SECRET_KEY', 'your-secret-key-here');
+ *
+ * FastRack sends the secret in the X-Pipeline-Secret header, so it stays out
+ * of the web server's access logs. A secret in the URL (?secret=...) is still
+ * accepted from older FastRack copies; remove that branch once all are updated.
  */
 
 add_action('wp_ajax_nopriv_pipeline_get_invoice', 'pipeline_get_invoice');
 add_action('wp_ajax_pipeline_get_invoice', 'pipeline_get_invoice');
 
 function pipeline_get_invoice() {
-    $secret = isset($_GET['secret']) ? sanitize_text_field($_GET['secret']) : '';
+    if (isset($_SERVER['HTTP_X_PIPELINE_SECRET'])) {
+        $secret = (string) wp_unslash($_SERVER['HTTP_X_PIPELINE_SECRET']);
+    } elseif (isset($_GET['secret'])) {
+        $secret = (string) wp_unslash($_GET['secret']);
+    } else {
+        $secret = '';
+    }
 
-    if (!defined('BPOST_MONITOR_SECRET_KEY') || $secret !== BPOST_MONITOR_SECRET_KEY) {
+    // hash_equals takes the same time however much of the secret matches.
+    if (!defined('BPOST_MONITOR_SECRET_KEY') || (string) BPOST_MONITOR_SECRET_KEY === ''
+            || !hash_equals((string) BPOST_MONITOR_SECRET_KEY, $secret)) {
         wp_send_json_error('Unauthorized', 403);
     }
 

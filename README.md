@@ -84,7 +84,7 @@ See [docs/INSTALLATION.md](docs/INSTALLATION.md) for the full walkthrough.
 ## Requirements
 
 ### System Requirements
-- **Python**: 3.8 or higher
+- **Python**: 3.9 or higher
 - **Operating System**: Windows, macOS, or Linux
 - **Dependencies**: See `requirements.txt`
 
@@ -229,23 +229,17 @@ FastRack includes 14+ specialized scripts organized by category:
 
 ### Customizing Base Paths
 
-Edit the category definitions in `fastrack_hub.py` to customize base folder paths:
-
-```python
-CREATIVE_CATEGORIES = {
-    "AUDIO": {
-        "folder_path": "I:\\Audio",  # Change to your audio base path
-        # ...
-    },
-    # ...
-}
-```
+Open **Settings** in FastRack and go to the **Paths** tab. Set the active drive, active base and
+archive base there; each category's folder follows from them. Names, icons, colors and order of the
+sidebar items are under **Settings > Pipeline**.
 
 ### Adding Custom Scripts
 
 1. Create your script in the `modules/` directory
 2. Follow the naming convention: `PipelineScript_Category_Name.py`
-3. Add the script reference in `fastrack_hub.py` under the appropriate category
+3. Add an entry for it in `CATEGORIES` in `modules/pipeline_categories.py`
+
+See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the details.
 
 ## Troubleshooting
 

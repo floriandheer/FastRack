@@ -11,7 +11,6 @@ Guarantees:
 from __future__ import annotations
 
 import json
-import shutil
 import sqlite3
 import threading
 import time
@@ -20,6 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from shared_logging import get_logger
+from shared_sqlite import check_integrity, copy_database
 
 from .models import Invoice, LineItem
 
@@ -29,8 +29,6 @@ logger = get_logger(__name__)
 class RegistryConflictError(Exception):
     """Raised when an import would clash with an existing row."""
 
-
-SCHEMA_VERSION = 1
 
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS invoices (
@@ -88,13 +86,58 @@ CREATE TABLE IF NOT EXISTS contacts (
 );
 CREATE INDEX IF NOT EXISTS idx_contacts_name ON contacts(display_name);
 -- abbreviation / project_client_name indices are created after
--- the migration block adds those columns on older DBs (see
--- _ensure_schema). Keeping the index DDL out of SCHEMA_SQL means
+-- the upgrade that adds those columns on older DBs (see
+-- _add_contact_links). Keeping the index DDL out of SCHEMA_SQL means
 -- executescript() doesn't abort if an old DB has the contacts
 -- table without those columns yet.
-
-CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY);
 """
+
+
+def _columns(conn: sqlite3.Connection, table: str) -> set:
+    return {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+
+
+def _add_column(conn: sqlite3.Connection, table: str, name: str, declaration: str) -> None:
+    if name not in _columns(conn, table):
+        conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
+
+
+def _add_expense_items(conn: sqlite3.Connection) -> None:
+    _add_column(conn, "invoices", "expense_items_json", "TEXT NOT NULL DEFAULT '[]'")
+
+
+def _add_contact_links(conn: sqlite3.Connection) -> None:
+    _add_column(conn, "contacts", "project_client_name", "TEXT")
+    _add_column(conn, "contacts", "abbreviation", "TEXT")
+    _add_column(conn, "contacts", "project_categories", "TEXT NOT NULL DEFAULT '[]'")
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_contacts_project_client "
+        "ON contacts(project_client_name) WHERE project_client_name IS NOT NULL"
+    )
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_contacts_abbreviation "
+        "ON contacts(abbreviation) WHERE abbreviation IS NOT NULL"
+    )
+
+
+def _drop_wc_customer(conn: sqlite3.Connection) -> None:
+    conn.execute("DROP INDEX IF EXISTS idx_contacts_wc_customer")
+    # DROP COLUMN needs SQLite 3.35. On older versions the column stays as
+    # dead data, which is harmless: nothing reads it.
+    if sqlite3.sqlite_version_info >= (3, 35) and "wc_customer_id" in _columns(conn, "contacts"):
+        conn.execute("ALTER TABLE contacts DROP COLUMN wc_customer_id")
+
+
+# Upgrades in order; the database's `PRAGMA user_version` is how many of them
+# it has had. Only ever append. Databases from before user_version was used are
+# at 0 with any of the first three already applied, so those check first.
+# (Such databases also have an unused schema_version table.)
+MIGRATIONS = (_add_expense_items, _add_contact_links, _drop_wc_customer)
+SCHEMA_VERSION = len(MIGRATIONS)
+
+
+def _user_version(conn: sqlite3.Connection) -> int:
+    return conn.execute("PRAGMA user_version").fetchone()[0]
 
 
 def _now_iso() -> str:
@@ -133,76 +176,31 @@ class InvoiceRegistry:
             conn = self._connect()
             try:
                 conn.execute("PRAGMA journal_mode = WAL;")
-                conn.executescript(SCHEMA_SQL)
-                cur = conn.execute("SELECT version FROM schema_version LIMIT 1;")
-                row = cur.fetchone()
-                if row is None:
-                    conn.execute("INSERT INTO schema_version (version) VALUES (?)",
-                                 (SCHEMA_VERSION,))
-                # Idempotent migrations — add columns that may not exist yet.
-                try:
-                    conn.execute(
-                        "ALTER TABLE invoices ADD COLUMN "
-                        "expense_items_json TEXT NOT NULL DEFAULT '[]'"
-                    )
-                except Exception:
-                    pass  # column already exists
-                try:
-                    conn.execute(
-                        "ALTER TABLE contacts ADD COLUMN project_client_name TEXT"
-                    )
-                except Exception:
-                    pass  # column already exists
-                # The partial index here is also covered by SCHEMA_SQL above
-                # for fresh DBs; the ALTER path needs it created explicitly.
-                try:
-                    conn.execute(
-                        "CREATE UNIQUE INDEX IF NOT EXISTS "
-                        "idx_contacts_project_client "
-                        "ON contacts(project_client_name) "
-                        "WHERE project_client_name IS NOT NULL"
-                    )
-                except Exception:
-                    pass
-                try:
-                    conn.execute(
-                        "ALTER TABLE contacts ADD COLUMN abbreviation TEXT"
-                    )
-                except Exception:
-                    pass  # column already exists
-                try:
-                    conn.execute(
-                        "ALTER TABLE contacts ADD COLUMN "
-                        "project_categories TEXT NOT NULL DEFAULT '[]'"
-                    )
-                except Exception:
-                    pass  # column already exists
-                try:
-                    conn.execute(
-                        "CREATE UNIQUE INDEX IF NOT EXISTS "
-                        "idx_contacts_abbreviation "
-                        "ON contacts(abbreviation) "
-                        "WHERE abbreviation IS NOT NULL"
-                    )
-                except Exception:
-                    pass
-                # Retire the wc_customer_id column. SQLite 3.35+ supports
-                # DROP COLUMN; on older versions the ALTER silently fails
-                # and the column lingers as dead data — harmless because
-                # no code paths reference it anymore.
-                try:
-                    conn.execute("DROP INDEX IF EXISTS idx_contacts_wc_customer")
-                except Exception:
-                    pass
-                try:
-                    conn.execute(
-                        "ALTER TABLE contacts DROP COLUMN wc_customer_id"
-                    )
-                except Exception:
-                    pass  # old SQLite or column already absent
+                if _user_version(conn) < SCHEMA_VERSION:
+                    self._upgrade(conn)
                 self._initialised = True
+            except sqlite3.Error as exc:
+                logger.error(f"Could not open or upgrade the invoice database {self.db_path}: {exc}")
+                raise
             finally:
                 conn.close()
+
+    @staticmethod
+    def _upgrade(conn: sqlite3.Connection) -> None:
+        """Create the tables and run the upgrades this database has not had,
+        all in one transaction: it gets every one of them or stays as it was."""
+        try:
+            # executescript() commits an open transaction, so it starts this one.
+            conn.executescript("BEGIN IMMEDIATE;" + SCHEMA_SQL)
+            # Read under the write lock: another process may just have upgraded.
+            for migrate in MIGRATIONS[_user_version(conn):]:
+                migrate(conn)
+            conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            conn.execute("COMMIT")
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
 
     # ---------- read helpers ----------
 
@@ -652,48 +650,34 @@ class InvoiceRegistry:
 
     # ---------- backup / restore (debug mode) ----------
 
-    _SIDECAR_SUFFIXES = ("-wal", "-shm", "-journal")
-
-    def checkpoint(self) -> None:
-        """Flush WAL into the main DB file so a plain file copy is a complete snapshot."""
-        conn = self._connect()
-        try:
-            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
-        finally:
-            conn.close()
-
     def backup_db(self, dest: Path) -> Path:
-        """Copy the DB file (and any WAL/SHM sidecars) to `dest`. Returns `dest`."""
+        """Copy the DB to the new file `dest`, consistent even while the order
+        monitor is writing. Returns `dest`; on failure nothing is left there."""
         dest = Path(dest)
+        if dest.exists():
+            raise FileExistsError(f"DB backup already exists: {dest}")
         dest.parent.mkdir(parents=True, exist_ok=True)
-        self.checkpoint()
-        shutil.copy2(str(self.db_path), str(dest))
-        for suffix in self._SIDECAR_SUFFIXES:
-            sidecar = Path(str(self.db_path) + suffix)
-            if sidecar.exists():
-                shutil.copy2(str(sidecar), str(dest) + suffix)
+        try:
+            copy_database(self.db_path, dest)
+        except BaseException:
+            dest.unlink(missing_ok=True)
+            raise
         logger.info(f"Backed up DB {self.db_path} -> {dest}")
         return dest
 
     def restore_db(self, src: Path) -> None:
-        """Replace the DB file (and sidecars) with the backup at `src`.
-
-        Safe because connections are opened per call — there are no long-lived
-        handles to invalidate. Removes existing sidecars first so a clean copy
-        of the snapshot is restored.
-        """
+        """Replace the DB's contents with the backup at `src`, in one
+        transaction: the order monitor may have the DB open. The backup is
+        checked first, so a damaged one never replaces the DB."""
         src = Path(src)
         if not src.exists():
             raise FileNotFoundError(f"DB backup not found: {src}")
-        for suffix in ("",) + self._SIDECAR_SUFFIXES:
-            target = Path(str(self.db_path) + suffix)
-            if suffix and target.exists():
-                target.unlink()
-        shutil.copy2(str(src), str(self.db_path))
-        for suffix in self._SIDECAR_SUFFIXES:
-            sidecar = Path(str(src) + suffix)
-            if sidecar.exists():
-                shutil.copy2(str(sidecar), str(self.db_path) + suffix)
+        conn = sqlite3.connect(src)
+        try:
+            check_integrity(conn, src.name)
+        finally:
+            conn.close()
+        copy_database(src, self.db_path)
         logger.info(f"Restored DB {self.db_path} from {src}")
 
     # ---------- contacts ----------

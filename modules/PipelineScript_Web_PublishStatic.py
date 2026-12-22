@@ -28,6 +28,8 @@ from urllib.parse import quote
 # Setup logging using shared utility
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_json_store import read_json, write_json
+import shared_secrets as secrets
+from shared_secrets import SecretField
 from shared_wordpress import is_wordpress_folder
 from rack_settings import get_rack_settings, join_native_path
 from shared_appdata import get_appdata_path
@@ -146,7 +148,8 @@ class WebPublishConfig:
                     "wiki_local_dir": wiki_local_dir,
                     "wiki_remote_path": wiki_remote_path,
                     "ftp": {
-                        "protocol": "ftp",
+                        # FTP over TLS: plain "ftp" sends the password unencrypted
+                        "protocol": "ftpes",
                         "host": "",
                         "port": 21,
                         "username": "",
@@ -175,13 +178,25 @@ class WebPublishConfig:
                     k: v for k, v in default["sites"].items()
                     if k in discovered
                 }
+                # FTP passwords come from the credential store; one still in
+                # the file (from before) moves there and leaves the file.
+                if secrets.fill(default, self._secret_fields(default)):
+                    self._save(default)
                 return default
             except Exception as e:
                 logger.error(f"Error loading config: {e}")
+                secrets.fill(default, self._secret_fields(default))
                 return default
         else:
+            secrets.fill(default, self._secret_fields(default))
             self._save(default)
             return default
+
+    @staticmethod
+    def _secret_fields(config: Dict) -> List[SecretField]:
+        """Each site's FTP password, kept in the credential store."""
+        return [SecretField(("sites", key, "ftp", "password"), f"publish_static/{key}/ftp_password")
+                for key in config.get("sites", {})]
 
     def _merge(self, default: Dict, loaded: Dict):
         for key, value in loaded.items():
@@ -194,7 +209,8 @@ class WebPublishConfig:
         if config is None:
             config = self.config
         try:
-            write_json(self.config_file, config, indent=2, ensure_ascii=False)
+            write_json(self.config_file, secrets.strip(config, self._secret_fields(config)),
+                       indent=2, ensure_ascii=False)
         except Exception as e:
             logger.error(f"Failed to save config: {e}")
 
@@ -329,6 +345,19 @@ def npm_build_command() -> List[str]:
 # ====================================
 # WINSCP MANAGER
 # ====================================
+
+# Upload protocols, as WinSCP session URL schemes: FTP over TLS, SFTP, and
+# plain FTP, which sends the password (and the files) unencrypted.
+PROTOCOLS = ("ftpes", "sftp", "ftp")
+
+
+def protocol_warning(protocol: str) -> str:
+    """What to tell the user about a protocol; "" when it is encrypted."""
+    if protocol == "ftp":
+        return ("Plain FTP sends the password unencrypted. Choose ftpes (FTP over TLS) "
+                "if the host supports it.")
+    return ""
+
 
 class WinSCPManager:
     """Manages WinSCP binary detection and script execution."""
@@ -720,6 +749,9 @@ class PublishWorkflow:
             self._output("FTP credentials not configured. Open Settings to configure.")
             self._complete(False, "Validation failed: FTP not configured")
             return False
+        warning = protocol_warning(ftp_cfg.get("protocol", "ftp"))
+        if warning:
+            self._output(f"Note: {warning}")
 
         winscp = self.winscp_mgr.find_winscp()
         if not winscp:
@@ -953,10 +985,15 @@ class FTPSettingsDialog:
 
         row = 0
         tk.Label(ftp_frame, text="Protocol:").grid(row=row, column=0, sticky="w", padx=10, pady=4)
-        self.protocol_var = tk.StringVar(value="ftp")
+        self.protocol_var = tk.StringVar(value="ftpes")
         ttk.Combobox(ftp_frame, textvariable=self.protocol_var,
-                      values=["ftp", "sftp"], state="readonly", width=10
+                      values=list(PROTOCOLS), state="readonly", width=10
                       ).grid(row=row, column=1, sticky="w", padx=5, pady=4)
+        protocol_note = tk.Label(ftp_frame, fg="#b45309", anchor="w", justify="left",
+                                 wraplength=330)
+        protocol_note.grid(row=row, column=1, sticky="w", padx=(110, 5))
+        self.protocol_var.trace_add(
+            "write", lambda *_: protocol_note.config(text=protocol_warning(self.protocol_var.get())))
 
         row += 1
         tk.Label(ftp_frame, text="Host:").grid(row=row, column=0, sticky="w", padx=10, pady=4)

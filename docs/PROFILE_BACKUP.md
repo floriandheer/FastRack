@@ -31,7 +31,7 @@ Settings > General > **Profile Backup**:
 
 The zip is written under a temporary name (`.zip.partial`). FastRack then reads it back, checks it against the manifest and only then gives it its final name, so the folder never holds a half-written backup. A settings file another program keeps locked is left out, listed under `skipped` in the manifest and mentioned in the status log. A database that cannot be copied fails the whole backup.
 
-Settings files that hold passwords, such as the FTP login for Publish Static or the WooCommerce keys, are included in the backup. The backup folder therefore needs the same care as the profile itself.
+Passwords and API keys, such as Publish Static's FTP passwords and the WooCommerce keys, are not in the profile. They are in Windows Credential Manager (on a Mac, the Keychain), so they are not in the backup either. After restoring onto another computer, enter them again in the tools' settings. Backups made before 2026-12-22 still contain them as plain text, so keep the backup folder as private as the profile.
 
 ## Restore
 

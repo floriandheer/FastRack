@@ -21,40 +21,41 @@ python -m pytest tests/
 
 ### Run specific test file
 ```bash
-python -m pytest tests/test_specific.py
+python -m pytest tests/test_project_paths_platform.py
 ```
 
 ### Run with coverage
+
+Needs `pip install pytest-cov`.
+
 ```bash
 python -m pytest --cov=modules tests/
 ```
 
 ## Test Structure
 
-```
-tests/
-├── README.md              # This file
-├── test_pipeline.py       # Tests for main pipeline
-├── test_audio_scripts.py  # Tests for audio scripts
-├── test_visual_scripts.py # Tests for visual scripts
-└── fixtures/              # Test fixtures and sample data
-```
+- `test_*.py`: the tests, one file per module or feature, named after it.
+- `conftest.py`: the temporary profile described above, and shared fixtures such as `tk_window` (a
+  hidden window for tests that need Tk).
+- `rehearse_*.py` and `benchmark_*.py`: scripts to run by hand; pytest doesn't collect them.
 
 ## Writing Tests
 
-Use the unittest or pytest framework:
+Use pytest. The modules import each other by bare name, so put `modules/` on the path first:
 
 ```python
-import unittest
-from modules.PipelineScript_Example import some_function
+import sys
+from pathlib import Path
 
-class TestExample(unittest.TestCase):
-    def test_basic_functionality(self):
-        result = some_function("test")
-        self.assertEqual(result, expected_value)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modules"))
 
-if __name__ == '__main__':
-    unittest.main()
+import shared_json_store as js  # noqa: E402
+
+
+def test_write_then_read(tmp_path):
+    path = tmp_path / "settings.json"
+    js.write_json(path, {"name": "FastRack"})
+    assert js.read_json(path) == {"name": "FastRack"}
 ```
 
 ## Test Coverage

@@ -49,17 +49,19 @@ define('BPOST_MONITOR_SECRET_KEY', 'your-secret-here');
 
 Then configure the same key in the monitor's Advanced Settings > Monitor Secret Key.
 
+FastRack sends the key in an `X-Pipeline-Secret` header, so it stays out of the web server's access logs. An endpoint installed before that change only reads it from the URL. FastRack still works with it, retrying with the key in the URL, and logs a warning until you replace the file on the site with the current `pipeline-invoice-endpoint.php`. The bpost label endpoint is not part of this repository and still receives the key in the URL.
+
 ### 4. Configure the Monitor
 
-First run creates `woocommerce_monitor_data/config.json`. Key settings:
+Enter the URL, consumer key, consumer secret and monitor secret key in Business > Settings > WooCommerce. The key, secret and monitor key are kept in Windows Credential Manager (on a Mac, the Keychain), stored as `FastRack:woocommerce/...`. The other settings go to `%LOCALAPPDATA%\PipelineManager\wc_monitor\config.json`, where the three credential fields stay empty. A credential typed into that file by hand moves to Credential Manager the next time FastRack reads it. Key settings:
 
 ```json
 {
     "woocommerce": {
         "url": "https://yourdomain.com",
-        "consumer_key": "ck_...",
-        "consumer_secret": "cs_...",
-        "monitor_secret_key": "your-secret-here"
+        "consumer_key": "",
+        "consumer_secret": "",
+        "monitor_secret_key": ""
     },
     "monitoring": {
         "base_directory": "I:/Physical/Order",

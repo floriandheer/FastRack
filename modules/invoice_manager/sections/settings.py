@@ -22,6 +22,7 @@ from invoice_manager.core.debug_mode import (
 )
 from invoice_manager.dialogs import ask_yes_no, show_error, show_info
 from shared_logging import get_logger
+import shared_secrets
 
 from invoice_manager.bookkeeping import (
     QUARTERS, create_quarter_folders, get_current_quarter,
@@ -175,7 +176,8 @@ class SettingsSection(Section):
 
         intro = tk.Label(
             parent,
-            text=("Stored in AppData/PipelineManager/wc_monitor/config.json. "
+            text=("Stored in AppData/PipelineManager/wc_monitor/config.json; the key, "
+                  f"secret and monitor key in {shared_secrets.store_label()}. "
                   "Powers Orders, Outgoing → Sync WC, and File Quarter WC."),
             fg=C["text_dim"], bg=C["card_bg"],
             font=FONTS["small"], wraplength=820, justify="left",
@@ -271,13 +273,12 @@ class SettingsSection(Section):
         Missing file is fine — returns empty dicts so the editor shows
         blank fields the user can fill in for the first time.
         """
-        import json
+        from invoice_manager.wc_monitor import read_monitor_config
         p = self._wc_config_path()
         if not p.exists():
             return {}, {}, {}
         try:
-            with open(p, "r", encoding="utf-8") as f:
-                data = json.load(f)
+            data = read_monitor_config(p)       # credentials from the credential store
         except Exception as e:
             logger.exception(f"Could not read {p}")
             messagebox.showerror("WooCommerce settings",
@@ -299,14 +300,13 @@ class SettingsSection(Section):
         self._wc_status_var.set("Reloaded from disk.")
 
     def _wc_save(self) -> None:
-        import json
+        from invoice_manager.wc_monitor import read_monitor_config, write_monitor_config
         p = self._wc_config_path()
         # Read full file so we don't clobber sections we don't edit
         # (folder_structure, documents, logging, processed_orders_file, …)
         if p.exists():
             try:
-                with open(p, "r", encoding="utf-8") as f:
-                    data = json.load(f)
+                data = read_monitor_config(p)
             except Exception as e:
                 logger.exception(f"Could not read {p}")
                 messagebox.showerror("WooCommerce settings",
@@ -338,8 +338,7 @@ class SettingsSection(Section):
         ]
 
         try:
-            from shared_json_store import write_json
-            write_json(p, data, indent=4, ensure_ascii=False)
+            write_monitor_config(data, p)       # credentials to the credential store
         except Exception as e:
             logger.exception(f"Failed to save {p}")
             messagebox.showerror("WooCommerce settings",

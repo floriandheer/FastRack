@@ -631,7 +631,7 @@ class OutgoingSection(Section):
     # ----- row actions: registry --------------------------------------
 
     def _resolve_pdf(self, inv: Dict) -> Optional[Path]:
-        """Return the PDF path for an invoice.
+        r"""Return the PDF path for an invoice.
 
         Canonical (config-driven) location wins over whatever the
         registry remembers. That way a stale `pdf_path` pointing at an

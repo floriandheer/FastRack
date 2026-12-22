@@ -144,10 +144,10 @@ def step_prerequisites(cfg: dict) -> bool:
 
     # Python version
     ver = sys.version_info
-    py_ok = ver >= (3, 8)
+    py_ok = ver >= (3, 9)
     status_line("Python", py_ok, sys.version.split()[0])
     if not py_ok:
-        print("  ERROR: Python 3.8+ required.")
+        print("  ERROR: Python 3.9+ required.")
         ok = False
 
     # Modules importable

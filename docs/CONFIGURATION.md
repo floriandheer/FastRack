@@ -1,174 +1,110 @@
 # Configuration Guide
 
-## Overview
+Almost everything is set inside FastRack, under **Settings**. The code only needs editing to add a
+tool or change what a category is.
 
-FastRack can be customized by editing configuration values in the main script or by creating custom configuration files.
+## Where settings are stored
 
-## Basic Configuration
+Settings live in your profile folder, outside the repository:
 
-### Customizing Base Paths
+| Platform | Folder |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\PipelineManager` |
+| macOS | `~/Library/Application Support/PipelineManager` |
+| Linux | `~/.local/share/PipelineManager` |
 
-Edit `fastrack_hub.py` to change the base folder paths for each category:
+| File | What it holds |
+| --- | --- |
+| `rack_config.json` | Paths, category folders, software defaults and other settings |
+| `pipeline_layout.json` | Your sidebar: order, names, icons, colors, removed items |
+| `config.json` | Arguments and environment variables per tool |
 
-```python
-CREATIVE_CATEGORIES = {
-    "AUDIO": {
-        "name": "Audio",
-        "folder_path": "I:\\Audio",  # ← Change this
-        # ...
-    },
-    "PHOTO": {
-        "folder_path": "I:\\Photo",  # ← Change this
-        # ...
-    },
-    # ... etc
+`setup_config.json` in the repository folder describes the computer itself: drive mappings, folders to
+create and workstation apps. `install.py` and `setup_environment.py` read it. It also fills
+`rack_config.json` the first time FastRack starts on Windows; after that, change paths in Settings.
+See [INSTALLATION.md](INSTALLATION.md).
+
+The profile is backed up daily; see [PROFILE_BACKUP.md](PROFILE_BACKUP.md).
+
+## Base paths
+
+**Settings > Paths** sets the active drive, active base, archive base and the software, hardware,
+launchers and bookkeeping folders. The table below them shows the folder each category gets.
+
+A category's folder is the active drive (or archive base) plus a subfolder. To use a different
+subfolder, close FastRack and edit `categories` in `rack_config.json`:
+
+```json
+"categories": {
+  "Audio": {
+    "work_subpath": "Audio",
+    "archive_subpath": "Audio"
+  }
 }
 ```
 
-### Customizing Colors
+## Names, icons, colors and order
 
-The application uses a professional dark theme. To customize colors, edit the `COLORS` dictionary:
+**Settings > Pipeline** renames, recolors, reorders and removes the sidebar items. Renaming a category
+never touches its folders or projects.
 
-```python
-COLORS = {
-    "bg_primary": "#0d1117",      # Main background
-    "bg_secondary": "#161b22",    # Secondary background
-    "accent": "#58a6ff",          # Accent color
-    # ... etc
-}
-```
+The defaults are in `CATEGORIES` in [pipeline_categories.py](../modules/pipeline_categories.py). The
+colors of the dark theme itself are in [shared_colors.py](../modules/shared_colors.py).
 
-### Category Colors
+## Adding Custom Scripts
 
-Customize the color coding for each category:
+1. Create the script in `modules/`, named `PipelineScript_Category_ScriptName.py`.
+2. Add an entry to `CATEGORIES` in [pipeline_categories.py](../modules/pipeline_categories.py), either in
+   the category's `category_scripts` or in the `scripts` of one of its subtypes:
 
 ```python
-CATEGORY_COLORS = {
-    "AUDIO": "#9333ea",      # Purple
-    "PHOTO": "#10b981",      # Emerald
-    "VISUAL": "#f97316",     # Orange
-    # ... etc
-}
-```
-
-## Advanced Configuration
-
-### Adding Custom Scripts
-
-1. **Create your script** in the `modules/` directory
-   - Follow naming: `PipelineScript_Category_ScriptName.py`
-   - Include proper docstring and description
-
-2. **Register the script** in `fastrack_hub.py`:
-
-```python
-"your_script": {
+{
+    "key": "your_script",
     "name": "Your Script Name",
-    "path": os.path.join(SCRIPTS_DIR, "PipelineScript_Category_ScriptName.py"),
+    "module": "PipelineScript_Category_ScriptName",  # file name without .py
     "description": "What your script does",
-    "icon": "📝"  # Optional emoji icon
-}
+    "icon": "📝",
+},
 ```
 
-3. **Place in appropriate category**:
-   - Under main category for top-level scripts
-   - Under subcategory for specialized scripts
+The top of that file explains the optional fields, such as `context` for tools that work on the
+selected project.
 
-### Creating a Configuration File
+To give a category a setting of its own, add a `SettingField` in
+[category_settings.py](../modules/category_settings.py).
 
-For more advanced users, you can create a `config/settings.py` file:
+## Passwords and API keys
 
-```python
-# config/settings.py
+These are kept in Windows Credential Manager, or in the Keychain on a Mac, not in the settings files.
+Enter them in the settings of the tool that uses them. Without a credential store they stay in that
+tool's settings file.
 
-# Base paths
-AUDIO_BASE_PATH = "I:\\Audio"
-PHOTO_BASE_PATH = "I:\\Photo"
-VISUAL_BASE_PATH = "I:\\Visual"
-WEB_BASE_PATH = "I:\\Web"
-BUSINESS_BASE_PATH = "I:\\Business"
+## Tool settings
 
-# UI Settings
-WINDOW_WIDTH = 1200
-WINDOW_HEIGHT = 800
-THEME = "dark"
+- **MusicBee backup**: set the library folder and the rclone remote (such as `onedrive:_Music`) in the
+  tool's window.
+- **Incoming invoices**: the templates that recognize a vendor are in `templates/invoice_templates/`. To
+  add a vendor, create a `.yml` file with `issuer`, `keywords` and `fields.date`, for example by copying
+  an existing one.
 
-# Logging
-LOG_LEVEL = "INFO"
-LOG_FILE = "logs/pipeline.log"
+## Logs
 
-# Script execution
-DEFAULT_TIMEOUT = 300  # seconds
-SHOW_CONSOLE_OUTPUT = True
-```
+Each tool writes a daily file such as `pipeline_2026-12-22.log` to the `logs` folder in the profile
+(`~/Library/Logs/PipelineManager` on a Mac). Files older than 90 days are removed when FastRack starts.
 
-Then import in main script:
-```python
-try:
-    from config.settings import *
-except ImportError:
-    # Use defaults
-    pass
-```
+For more detail in FastRack's own log, change `setup_logging("pipeline")` in `fastrack_hub.py` to
+`setup_logging("pipeline", level=logging.DEBUG)` and import `logging` there.
 
-## Environment Variables
+## Environment variables
 
-You can also use environment variables for sensitive or machine-specific settings:
+These replace a default location, mainly for tests:
 
-```bash
-# .env file
-PIPELINE_AUDIO_PATH=/mnt/audio
-PIPELINE_PHOTO_PATH=/mnt/photo
-PIPELINE_LOG_LEVEL=DEBUG
-```
-
-Load with python-dotenv:
-```python
-from dotenv import load_dotenv
-load_dotenv()
-
-AUDIO_PATH = os.getenv('PIPELINE_AUDIO_PATH', 'I:\\Audio')
-```
-
-## Script-Specific Configuration
-
-### MusicBee Backup Script
-
-Edit variables in `PipelineScript_Audio_MusicBeeBackup.py`:
-```python
-MUSICBEE_PATH = "C:\\Program Files (x86)\\MusicBee"
-ONEDRIVE_PATH = "C:\\Users\\YourName\\OneDrive\\MusicBee"
-```
-
-### Invoice Checker
-
-The Invoice Checker uses invoice2data with custom YAML templates for automatic invoice renaming. Templates are stored in `templates/invoice_templates/`. To add a new vendor, create a `.yml` file with `issuer`, `keywords`, and `fields.date` entries.
-
-## Logging Configuration
-
-Configure logging in the main script:
-
-```python
-logging.basicConfig(
-    level=logging.INFO,  # Change to DEBUG for verbose output
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
-    handlers=[
-        logging.FileHandler('logs/pipeline.log'),
-        logging.StreamHandler()
-    ]
-)
-```
-
-## Best Practices
-
-1. **Never commit sensitive data** - Use .env files for secrets
-2. **Use config files** - Keep configuration separate from code
-3. **Document changes** - Comment why you changed defaults
-4. **Version control** - Track config changes in CHANGELOG.md
-5. **Test configurations** - Verify paths exist before running scripts
+| Variable | Replaces |
+| --- | --- |
+| `FASTRACK_APPDATA` | The profile folder |
+| `FASTRACK_PIPELINE_LAYOUT` | The path of `pipeline_layout.json` |
 
 ## See Also
 
 - [README.md](../README.md) - Main documentation
-- [INSTALLATION.md](INSTALLATION.md) - Installation guide
-- [TROUBLESHOOTING.md](TROUBLESHOOTING.md) - Common issues
+- [INSTALLATION.md](INSTALLATION.md) - Installation guide and troubleshooting

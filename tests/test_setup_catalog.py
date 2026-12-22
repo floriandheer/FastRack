@@ -11,7 +11,7 @@ sys.path.insert(0, str(REPO_ROOT / "modules"))
 
 import workstation_apps as wa  # noqa: E402
 
-CATALOGS = ["setup_config.json", "setup_config kopie.json.example.json"]
+CATALOGS = ["setup_config.json", "setup_config.json.example"]
 
 
 def _entry(catalog):

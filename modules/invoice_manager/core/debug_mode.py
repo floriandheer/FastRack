@@ -119,6 +119,9 @@ class DebugSession:
 def perform_rollback(session: "DebugSession", registry) -> str:
     """Restore the DB snapshot, delete tracked test PDFs, clear the session.
 
+    If the restore fails, nothing is deleted and the session stays active:
+    the snapshot is the only way back, so the user can try again.
+
     Returns a multi-line report suitable for a messagebox. Shared by the
     Settings panel's Exit button and the red debug-banner's Exit button
     so both paths produce identical results.
@@ -132,7 +135,9 @@ def perform_rollback(session: "DebugSession", registry) -> str:
             lines.append(f"✓ DB restored from {backup.name}")
         except Exception as e:
             logger.exception("DB restore failed")
-            lines.append(f"⚠ DB restore FAILED: {e}")
+            return (f"⚠ DB restore FAILED: {e}\n"
+                    f"Debug mode stays active and nothing was deleted. Try again; "
+                    f"the snapshot is {backup}")
     else:
         lines.append("⚠ DB backup missing — could not restore.")
 

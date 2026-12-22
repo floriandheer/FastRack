@@ -1,6 +1,8 @@
 """Shared test fixtures."""
 
+import atexit
 import os
+import shutil
 import tempfile
 import tkinter as tk
 from pathlib import Path
@@ -10,15 +12,22 @@ from pathlib import Path
 # is imported, since several work out their paths at import time.
 _profile = Path(tempfile.mkdtemp(prefix="fastrack_profile_"))
 os.environ["FASTRACK_APPDATA"] = str(_profile)
+# Nor the real credential store (Windows Credential Manager / the Keychain):
+# passwords saved by a test stay in that test process's memory.
+os.environ["FASTRACK_SECRETS"] = "memory"
 
 # Never read (or write) the user's real pipeline layout from a test: point it
 # at an empty folder of the run's own, so every test sees the shipped layout.
-os.environ["FASTRACK_PIPELINE_LAYOUT"] = str(
-    Path(tempfile.mkdtemp(prefix="fastrack_layout_")) / "pipeline_layout.json")
+_layout = Path(tempfile.mkdtemp(prefix="fastrack_layout_"))
+os.environ["FASTRACK_PIPELINE_LAYOUT"] = str(_layout / "pipeline_layout.json")
 # Nor the real invoice registry or saved invoice drafts (project_context).
 _scratch = Path(tempfile.mkdtemp(prefix="fastrack_context_"))
 os.environ["FASTRACK_INVOICE_DB"] = str(_scratch / "invoices.sqlite")
 os.environ["FASTRACK_DRAFTS_DIR"] = str(_scratch / "invoice_drafts")
+
+# The run's own folders go when it ends, so they don't pile up in %TEMP%.
+for _folder in (_profile, _layout, _scratch):
+    atexit.register(shutil.rmtree, _folder, ignore_errors=True)
 
 import pytest
 

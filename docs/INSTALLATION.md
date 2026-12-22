@@ -14,7 +14,7 @@ That's it — `install.py` is a single command that takes a brand-new machine al
 
 ### Python
 
-1. **Download Python 3.8 or higher** from [python.org](https://www.python.org/downloads/)
+1. **Download Python 3.9 or higher** from [python.org](https://www.python.org/downloads/)
 2. During installation, **check "Add Python to PATH"**
 3. Verify:
    ```bash

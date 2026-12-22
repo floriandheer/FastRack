@@ -34,7 +34,8 @@ SCRIPTS_DIR = os.path.join(SCRIPT_FILE_DIR, "modules")
 
 # Application constants
 APP_NAME = "FastRack"
-APP_VERSION = "0.5.0"
+# Raised with every change; CHANGELOG.md, "Version Numbering", says how.
+APP_VERSION = "0.6.0"
 APP_ICON = None
 LOGO_PATH = os.path.join(SCRIPT_FILE_DIR, "assets", "Logo_FlorianDheer_LogoWhite.png")
 DEFAULT_CONFIG_PATH = str(get_appdata_path() / "config.json")

@@ -258,11 +258,10 @@ class GlobalInvoiceConfig:
         if not company.wc_binding:
             return None
         if company.wc_binding.get("use_monitor_config"):
-            from invoice_manager.wc_monitor import CONFIG_PATH as monitor_cfg
+            from invoice_manager.wc_monitor import CONFIG_PATH as monitor_cfg, read_monitor_config
             if monitor_cfg.exists():
                 try:
-                    with open(monitor_cfg, "r", encoding="utf-8") as f:
-                        data = json.load(f)
+                    data = read_monitor_config(monitor_cfg)   # credentials from the credential store
                     return data.get("woocommerce")
                 except Exception as e:
                     logger.warning(f"Failed to read WC monitor config: {e}")

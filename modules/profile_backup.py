@@ -31,7 +31,6 @@ import sqlite3
 import tempfile
 import threading
 import zipfile
-from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -39,6 +38,7 @@ from typing import Callable, List, Optional, Tuple
 
 from shared_appdata import get_appdata_path
 from shared_logging import get_logger
+from shared_sqlite import copy_database
 
 logger = get_logger(__name__)
 
@@ -200,21 +200,6 @@ def _is_sqlite(path: Path) -> bool:
         return False
 
 
-def _copy_database(source: Path, target: Path) -> None:
-    """A consistent copy of a live SQLite database, checked for integrity."""
-    uri = source.resolve().as_uri()
-    try:
-        src = sqlite3.connect(uri + "?mode=rw", uri=True, timeout=30)   # never creates a file
-    except sqlite3.OperationalError:
-        src = sqlite3.connect(uri + "?mode=ro", uri=True, timeout=30)
-    with closing(src), closing(sqlite3.connect(target)) as dst:
-        src.backup(dst)
-    with closing(sqlite3.connect(target)) as dst:
-        result = dst.execute("PRAGMA integrity_check").fetchall()
-    if result != [("ok",)]:
-        raise BackupError(f"{source.name} failed its integrity check: {result[:3]}")
-
-
 def _manifest(profile: Path, now: datetime, entries: List[dict], skipped: List[dict]) -> dict:
     try:
         from ui_pipeline_categories import APP_VERSION
@@ -268,7 +253,7 @@ def create(profile: Path, folder: Path, now: Optional[datetime] = None) -> Snaps
                 try:
                     if database:
                         source = Path(scratch) / f"{len(entries)}.sqlite"
-                        _copy_database(path, source)
+                        copy_database(path, source)
                     else:
                         source = path
                     # Read once: the bytes hashed are the bytes stored, even if

@@ -5,7 +5,9 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-22
+
+Everything since January 2025. Builds from that whole period called themselves 0.5.0.
 
 ### Added
 - **The FastRack profile is backed up once a day** — the invoice registry, project database,
@@ -231,6 +233,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `requirements.txt` when present.
 
 ### Fixed
+- **The version number says which build this is** — it had stayed at 0.5.0 since January 2025, in
+  the window title and in every profile backup's manifest. It is now raised with every change
+  (see Version Numbering below), and `tests/test_version.py` fails when it doesn't match the
+  newest entry here.
+- **The installer asks for Python 3.9 or newer** — `install.py` and `setup_environment.py` accepted
+  3.8, on which FastRack fails.
+- **Setup works on a new computer again** — `setup_config.json.example`, which the installer copies to
+  `setup_config.json`, had been renamed by accident, so the environment step stopped.
+- **The docs describe the current code** — README, `docs/CONFIGURATION.md`,
+  `docs/CONTRIBUTING.md`, `config/README.md` and `tests/README.md` no longer mention
+  `CREATIVE_CATEGORIES` in the hub, `config/settings.py`, `.env` files, or scripts and tests that
+  don't exist.
+- **Passwords and API keys are no longer stored as plain text** — Publish Static's FTP
+  passwords and the WooCommerce consumer key, consumer secret and monitor secret key were in
+  JSON settings files, and so also in the daily profile backup. They are now kept in Windows
+  Credential Manager (`FastRack:...` generic credentials, through the Windows API, with no extra
+  package and nothing added to start-up), or on a Mac in the Keychain (through `keyring`, now in
+  `requirements.txt` for macOS only). Their fields in the settings files stay empty. Values from
+  before move there the first time each tool reads its settings; without a credential store they
+  stay in the file as before. See `modules/shared_secrets.py`.
+- **Publish Static offers FTP over TLS** — `ftpes` is the protocol for new sites, next to `sftp`.
+  A site on plain `ftp`, which sends the password unencrypted, gets a warning in Settings and in
+  the publish log; existing sites keep their protocol until you change it.
+- **The monitor secret stays out of the shop's access logs** — FastRack sends it in an
+  `X-Pipeline-Secret` header instead of the URL, and `pipeline-invoice-endpoint.php` reads that
+  header and compares in constant time (`hash_equals`). An endpoint not updated yet still works:
+  FastRack retries with the key in the URL and logs a warning to replace the file on the site.
+- **Entering debug mode snapshots the invoice database safely** — it copied the database file and
+  could miss an order the background check was writing at that moment, which leaving debug mode
+  then lost. It now uses the same checked SQLite copy as the daily profile backup
+  (`modules/shared_sqlite.py`).
+- **Leaving debug mode restores the invoice database safely** — it replaced the database file even
+  while the order check had it open, which could damage it. The snapshot is now checked and put
+  back in one transaction. If that fails, debug mode stays active and the snapshot and test PDFs
+  are kept, so you can try again; before, the snapshot was deleted anyway.
+- **A failed upgrade of the invoice database is no longer hidden** — every error was taken to mean
+  "column already exists". The database now records which upgrades it has had
+  (`PRAGMA user_version`), each runs once, all in one transaction, and a locked or damaged
+  database shows its error in the Invoice Manager and leaves the database as it was.
+- **Old logs are removed** — daily log files older than 90 days are deleted when FastRack starts.
+- **Two strings a future Python will reject** (invalid escape sequences) in Edit in Affinity and
+  the outgoing invoices are fixed.
 - **Settings and stores survive a crash, a damaged file or a locked one** — about 25 JSON files
   (rack_config.json, config.json with every tool's arguments, the project database before
   SQLite, sandbox tags, WooCommerce settings and processed orders, every tool's settings, a
@@ -483,3 +527,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Major version** (X.0.0): Incompatible API changes or major redesigns
 - **Minor version** (0.X.0): New features, backwards compatible
 - **Patch version** (0.0.X): Bug fixes, backwards compatible
+
+Every commit that changes what FastRack does gets its own number, so the window title and the
+profile backups identify the build:
+
+1. Add a `## [X.Y.Z] - YYYY-MM-DD` section at the top of this file (no "Unreleased" section).
+2. Set `APP_VERSION` in `modules/ui_pipeline_categories.py` to the same number.
+
+Commits that only touch docs or tests don't need one.

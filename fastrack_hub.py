@@ -3,7 +3,6 @@
 """
 Pipeline Management System - Professional UI
 Author: Florian Dheer
-Version: 0.5.0
 Description: Main launcher for various pipeline scripts with professional UI
 Location: P:\\_Scripts\\fastrack_hub.py
 """
@@ -54,7 +53,7 @@ SCRIPTS_DIR = os.path.join(SCRIPT_FILE_DIR, "modules")
 # ====================================
 
 sys.path.insert(0, SCRIPTS_DIR)
-from shared_logging import get_logger, setup_logging, LOG_DIR
+from shared_logging import get_logger, prune_logs, setup_logging, LOG_DIR
 from shared_side_panel import SIDE_PANEL_PAD, SIDE_PANEL_RAIL_WIDTH, ToggleBar
 from rack_settings import get_rack_settings, join_native_path
 from shared_open_path import open_path
@@ -3749,6 +3748,9 @@ def main():
     """Main application entry point."""
     # Setup logging when the app actually runs (not at import time)
     setup_logging("pipeline")
+    removed_logs = prune_logs()
+    if removed_logs:
+        logger.info(f"Removed {removed_logs} old log files")
 
     root = tk.Tk()
 

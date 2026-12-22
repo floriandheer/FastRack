@@ -164,16 +164,8 @@ if __name__ == "__main__":
 
 ### 3. Register the Script
 
-Add your script to `fastrack_hub.py`:
-
-```python
-"your_script": {
-    "name": "Your Script Name",
-    "path": os.path.join(SCRIPTS_DIR, "PipelineScript_Category_YourScript.py"),
-    "description": "Clear description of what it does",
-    "icon": "📝"
-}
-```
+Add an entry to `CATEGORIES` in `modules/pipeline_categories.py`. See
+[Adding Custom Scripts](CONFIGURATION.md#adding-custom-scripts) for the format.
 
 ### 4. Update Dependencies
 
@@ -232,7 +224,8 @@ if __name__ == '__main__':
 
 Update relevant files:
 - `README.md` - Add script to available scripts list
-- `CHANGELOG.md` - Document new features
+- `CHANGELOG.md` - Document the change under a new version number, and set `APP_VERSION` to match
+  (see [Version Numbering](../CHANGELOG.md#version-numbering))
 - Create specific docs in `docs/` if needed
 
 ## Submitting Changes
@@ -243,7 +236,7 @@ Update relevant files:
 - [ ] Script is tested and working
 - [ ] Dependencies are documented
 - [ ] README.md is updated
-- [ ] CHANGELOG.md is updated
+- [ ] CHANGELOG.md is updated and `APP_VERSION` raised
 - [ ] No sensitive data in code
 
 ### Change Description

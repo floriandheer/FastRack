@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""
+r"""
 PipelineScript_Photo_EditInAffinity.py
 Author: Florian Dheer
 Description: Put pictures of a photo project into the Affinity template
