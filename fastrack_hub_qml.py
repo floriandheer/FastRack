@@ -17,6 +17,7 @@ def create(live=True):
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuickControls2 import QQuickStyle
     from PySide6.QtWidgets import QApplication      # QFileDialog needs it
+    from qml_hub import tkqt
     from qml_hub.hub import Hub
     if sys.platform == "win32":
         import ctypes
@@ -30,7 +31,9 @@ def create(live=True):
     engine.load(str(ROOT / "modules" / "qml_hub" / "qml" / "Main.qml"))
     if not engine.rootObjects():
         raise RuntimeError("Main.qml did not load")
-    return app, engine, engine.rootObjects()[0], hub
+    window = engine.rootObjects()[0]
+    tkqt.setup(engine, hub.root, window)
+    return app, engine, window, hub
 
 
 def main():
@@ -49,6 +52,7 @@ def main():
         window.setProperty("keepOnBottom", True)
     hub.start()
     code = app.exec()
+    hub.business.stop()
     del engine      # before the objects its bindings use
     return code
 

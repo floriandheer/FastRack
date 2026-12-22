@@ -5,7 +5,7 @@ root.after(). install() points those functions at QML popups, and Loop is a stan
 runs the same methods as the Tk hub without a Tk window.
 """
 import threading
-from tkinter import filedialog, messagebox, simpledialog
+from tkinter import colorchooser, filedialog, messagebox, simpledialog
 
 from PySide6.QtCore import (Property, QAbstractListModel, QByteArray, QEventLoop, QModelIndex, QObject, Qt, QTimer,
                             Signal, Slot)
@@ -133,6 +133,13 @@ class Dialogs(QObject):
         return self.ask("text", title, prompt, buttons=("OK", "Cancel"), initial=options.get("initialvalue"))
 
     @staticmethod
+    def _askcolor(color=None, title="", **_options):
+        from PySide6.QtGui import QColor
+        from PySide6.QtWidgets import QColorDialog
+        picked = QColorDialog.getColor(QColor(color or "#ffffff"), None, title or "Choose colour")
+        return (picked.getRgb()[:3], picked.name()) if picked.isValid() else (None, None)
+
+    @staticmethod
     def _pick(mode, save=False, multiple=False):
         def show(**options):
             from PySide6.QtWidgets import QFileDialog
@@ -160,6 +167,7 @@ class Dialogs(QObject):
         messagebox.askquestion = self._choice(("Yes", "No"), ("yes", "no"))
         messagebox.askyesnocancel = self._choice(("Yes", "No", "Cancel"), (True, False, None))
         simpledialog.askstring = self._askstring
+        colorchooser.askcolor = self._askcolor
         filedialog.askdirectory = self._pick("folder")
         filedialog.askopenfilename = self._pick("file")
         filedialog.askopenfilenames = self._pick("file", multiple=True)

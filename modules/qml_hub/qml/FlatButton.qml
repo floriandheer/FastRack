@@ -11,7 +11,10 @@ Rectangle {
     property bool alignLeft: false
     property color base: Theme.button
     property color ink: Theme.fg
+    property int size: 13
+    property bool bold: false
     property bool navigable: true
+    property bool animated: true
     signal clicked()
     signal rightClicked()
     signal hinted(string text)
@@ -22,7 +25,7 @@ Rectangle {
     opacity: enabledLook ? 1 : 0.45
     color: on ? "#1f6feb" : area.containsMouse || focused ? Qt.lighter(base, 1.25) : base
     border { width: focused ? 2 : 0; color: Theme.accent }
-    Behavior on color { ColorAnimation { duration: 90 } }
+    Behavior on color { enabled: button.animated; ColorAnimation { duration: 90 } }
 
     Text {
         id: label
@@ -33,7 +36,7 @@ Rectangle {
         textFormat: Text.PlainText
         text: button.text
         color: button.ink
-        font { family: "Segoe UI"; pixelSize: 13 }
+        font { family: "Segoe UI"; pixelSize: button.size; bold: button.bold }
     }
     MouseArea {
         id: area

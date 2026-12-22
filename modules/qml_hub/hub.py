@@ -2,7 +2,6 @@
 import datetime
 import inspect
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -23,7 +22,8 @@ from workstation_apps import app_folders as workstation_app_folders, load_apps a
 from ui_pipeline_categories import APP_VERSION, CREATIVE_CATEGORIES, LOGO_PATH, PIPELINE_CATEGORIES, all_tool_refs, refresh_category_labels
 from ui_session_state import CHANGE_CATEGORIES, CHANGE_PROJECT, CHANGE_SCOPES, SessionState
 
-from . import bridge
+from . import tkqt
+from .business import Business
 from .creation import Creation
 from .datamap import DataMap
 from .forms import Forms
@@ -83,7 +83,8 @@ class Hub(QObject):
         self._data_map = DataMap(self.root, self._forms, self.update_status, self.run_script, self._launch_data_app,
                                  self._app_names, all_tool_refs, self.settings.get_mapped_software_path,
                                  workstation_app_folders, self.settings.get_mapped_hardware_path, scan=live)
-        self._last_sync = 0.0
+        self._business = Business(self.session, self._tracker, self.showProject, self.update_status, live)
+        self._last_sync, self._settings_window = 0.0, None
         self._load_sidebar()
         self.session.add_listener(self._session_changed)
         photo_extension.import_with_progress_window = self._import_photos
@@ -305,27 +306,30 @@ class Hub(QObject):
     def openHelp(self):
         self.open_help()
 
-    # ----- windows still drawn by Tk
+    # ----- settings
 
     @Slot(str)
     def openSettings(self, category):
-        name, args = ("category-settings", (category,)) if category else ("settings", ())
-        bridge.open_window(self.root, name, *args, status=self.update_status, done=self._settings_closed)
+        if self._settings_window is not None and self._settings_window.winfo_exists():
+            return
+        if category:
+            dialog = tkqt.load("ui_category_settings").CategorySettingsDialog(
+                tkqt.desk(), self.settings, category, title=category.title(),
+                icon=PIPELINE_CATEGORIES.get(category, {}).get("icon", ""))
+        else:
+            with tkqt.standing_in():
+                dialog = tkqt.load("ui_settings_dialog").SettingsDialog(tkqt.desk(), self.settings)
+        self._settings_window = dialog.dialog
+        dialog.dialog.bind("<Destroy>", lambda _e: self.root.after(0, self._settings_closed))
 
     def _settings_closed(self):
-        """The settings process saved its files: read them again, in place (others hold the same object)."""
+        """Something may have been saved: read the files again, in place (others hold the same object)."""
         self.settings.config = self.settings._load_or_create()
         apply_label_overrides(pipeline_layout.label_overrides(pipeline_layout.reload_current()))
         refresh_category_labels()
         self._load_sidebar()
         self._tracker.reload()
         self._apply()
-
-    @Slot()
-    def openBusiness(self):
-        script = os.path.join(tk_hub.SCRIPTS_DIR, "PipelineScript_Business_InvoiceManager.py")
-        subprocess.Popen([sys.executable, script])
-        self.update_status("Opening Business in its own window")
 
     # ----- refresh and sync
 
@@ -451,3 +455,4 @@ class Hub(QObject):
     dataMap = Property(QObject, lambda s: s._data_map, constant=True)
     sandbox = Property(QObject, lambda s: s._sandbox, constant=True)
     overview = Property(QObject, lambda s: s._overview, constant=True)
+    business = Property(QObject, lambda s: s._business, constant=True)

@@ -198,7 +198,8 @@ ApplicationWindow {
                 active: file !== ""
                 onFileChanged: if (file) setSource(file, {hub: root.hub})
                 Component.onCompleted: if (file) setSource(file, {hub: root.hub})
-                Connections { target: extra.item; ignoreUnknownSignals: true; function onTouched() { root.enter("content") } }
+                Connections { target: extra.item; ignoreUnknownSignals: true; function onTouched() { root.panel = "content" } function onLeaving() { root.home() } }
+                onLoaded: if (item.fallback !== undefined) item.fallback = keys
             }
             Loader {
                 anchors.fill: parent

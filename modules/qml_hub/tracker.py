@@ -21,7 +21,7 @@ from ui_pipeline_categories import PIPELINE_CATEGORIES
 from ui_project_details import ProjectDetailsMixin, ensure_project_details, project_details_exists
 from ui_session_state import CHANGE_SCOPES
 
-from . import bridge
+from . import bridge, tkqt
 from .runtime import RowsModel, Var
 
 logger = get_logger("project_tracker")
@@ -108,6 +108,7 @@ class Tracker(QObject):
         self.db, self.settings = ProjectDatabase(), fpe.TrackerSettings()
         self.creation = None                        # set by the hub
         self.on_star_changed = self.open_invoice_manager = self.on_show_project = None
+        self._record_windows = {}
         self._statusbar = status
         self.selected_project, self.selected_ids, self._anchor = None, [], None
         self.selected_categories = set()
@@ -448,7 +449,7 @@ class Tracker(QObject):
         if project:
             self._open_project_folder(project)
 
-    # ----- windows still drawn by Tk, in a process of their own
+    # ----- windows: the record and the invoice draw through tkqt, the print preview is still Tk in its own process
 
     def _window(self, name, *args):
         bridge.open_window(self.root, name, *args, status=self._update_status, done=self.reload)
@@ -458,18 +459,13 @@ class Tracker(QObject):
         self.open_project_record(pid)
 
     def open_project_record(self, project_id=None):
-        project_id = project_id or (self.selected_project or {}).get("id")
-        if project_id:
-            self._window("record", project_id)
-        else:
-            self._update_status("Select a project first")
+        tkqt.load("ui_project_record")
+        tkqt.load("ui_contact_roles")       # its Contacts button
+        return fpe.ProjectTrackerApp.open_project_record(self, project_id)
 
     def _open_project_invoice(self, project, state=None, after=None):
-        if not project or not self._can_invoice_project(project):
-            return False
-        project_focus.note_activity(project, "Invoiced")
-        self._window("invoice", project["id"])
-        return True
+        tkqt.load("ui_contact_roles")
+        return fpe.ProjectTrackerApp._open_project_invoice(self, project, state, after)
 
     def reload(self):
         """Another process may have saved projects: read the store again."""

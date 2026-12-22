@@ -6,6 +6,7 @@ Item {
     property string text
     property bool on: false
     property bool locked: false
+    property bool circle: false
     signal toggled(bool on)
     implicitWidth: row.implicitWidth
     implicitHeight: 30
@@ -18,7 +19,7 @@ Item {
         spacing: 7
         anchors.verticalCenter: parent.verticalCenter
         Rectangle {
-            width: 17; height: 17; radius: 4
+            width: 17; height: 17; radius: check.circle ? 9 : 4
             anchors.verticalCenter: parent.verticalCenter
             color: check.on ? "#1f6feb" : Theme.bg
             border { width: check.activeFocus ? 2 : 1; color: check.activeFocus ? Theme.accent : Theme.line }

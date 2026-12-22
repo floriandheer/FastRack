@@ -9,6 +9,7 @@ Popup {
     signal answered()
     anchors.centerIn: Overlay.overlay
     modal: true
+    z: 10
     closePolicy: Popup.NoAutoClose
     visible: q.kind !== undefined
     width: Math.min(560, parent ? parent.width - 60 : 560)
