@@ -1,4 +1,4 @@
-"""Windows that are still Tk, opened in their own process: a Tk root can't share the QML hub's event loop.
+"""The print preview, still a Tk window: opened in its own process, as a Tk root can't share the QML hub's event loop.
 
 open_window() is the hub's side. Run as a script, this file is the other side.
 """
@@ -38,7 +38,10 @@ def main(name, *args):
     from shared_logging import get_logger, setup_logging
     setup_logging("pipeline")
     root = tk.Tk()
-    root.withdraw()
+    # Invisible, but not withdrawn: a dialog that belongs to a withdrawn window never shows.
+    root.overrideredirect(True)
+    root.attributes("-alpha", 0)
+    root.geometry("1x1+200+100")
     from ui_theme import COLORS
     root.configure(bg=COLORS["bg_primary"])
     from tkinter import ttk
@@ -48,24 +51,21 @@ def main(name, *args):
     apply_clean_scrollbars(root)
     install_wheel_scrolling(root)
 
+    def windows(widget):
+        """The open windows under widget, however deep: the dialog hangs under the tracker's own frame."""
+        for kid in widget.winfo_children():
+            if isinstance(kid, tk.Toplevel):
+                yield kid
+            yield from windows(kid)
+
     def until_closed():
         """End once the last window is gone."""
-        if any(isinstance(w, tk.Toplevel) and w.winfo_exists() for w in root.winfo_children()):
+        if any(True for _ in windows(root)):
             root.after(200, until_closed)
         else:
             root.destroy()
 
-    if name == "settings":
-        from rack_settings import get_rack_settings
-        from ui_settings_dialog import SettingsDialog
-        SettingsDialog(root, get_rack_settings()).show()
-        return
-    if name == "category-settings":
-        from rack_settings import get_rack_settings
-        from ui_category_settings import CategorySettingsDialog
-        CategorySettingsDialog(root, get_rack_settings(), args[0], title=args[0].title()).show()
-        return
-    if name in ("record", "invoice", "print"):
+    if name == "print":
         import fastrack_project_explorer as fpe
         holder = tk.Frame(root)
         app = fpe.ProjectTrackerApp(holder, embedded=True, defer_initial_refresh=True)
@@ -73,13 +73,12 @@ def main(name, *args):
         if project is None:
             sys.exit(f"No project {args[0]}")
         app.selected_project = project
-        if name == "record":
-            app.open_project_record(args[0])
-        elif name == "invoice":
-            app._open_project_invoice(project)
-        else:
-            app._display_project_details(project)
-            app._print_project_details()
+        app._display_project_details(project)
+        app._print_project_details()
+        for window in windows(root):
+            window.transient("")        # its own taskbar button
+            window.lift()
+            window.focus_force()
         root.after(300, until_closed)
         root.mainloop()
         return

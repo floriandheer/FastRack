@@ -12,7 +12,10 @@ Working file for the `qml-hub` branch. Reread it before continuing. Tick an item
   Tk's `after/after_cancel`. So controllers borrow methods straight from the Tk classes (`ProjectTrackerApp.__dict__[...]`,
   `GenericFolderStructureCreator` with headless vars) instead of reimplementing them. Prefer this for every area.
 - Questions to the user go through `Dialogs.ask()` (QML popup + nested event loop), so confirm callbacks stay synchronous.
-- Complete at every stage: a screen that isn't rebuilt yet opens its Tk window in its own process (marked BRIDGE below).
+- Business, Settings, the project record and the project invoice are FastRack's own window code, unchanged, run on
+  `tkqt.py`: a stand-in for tkinter where every widget is a Qt Quick item. A change to those windows shows up in both hubs.
+  A widget option `tkqt` lacks raises or is ignored there, so look at both hubs after changing one of these windows.
+- Only the print preview is still a Tk window, in its own process (`bridge.py`).
 - Same files as the Tk hub (`config.json`, `tracker_settings.json`, project store). `--copy` runs on a throwaway copy.
 - Unclear behaviour: match the Tk hub and note it under "Notes".
 
@@ -21,40 +24,46 @@ Tests and checks run only on a temporary profile (`FASTRACK_APPDATA`) and tempor
 mail, publishing, git push. Never move, rename or archive a real project folder.
 
 ## Checklist
-Ticked = built and covered by `tests/test_qml_hub.py` or a driven run on a copy of the profile.
+Ticked = built and covered by `tests/test_qml_*.py` or a driven run on a copy of the profile.
 
 Shell
-- [x] sidebar, scopes, status filters, last category restored
-- [ ] Shift+click multi-select, driven by mouse
-- [ ] header buttons, status log, hints, F1/F5/F11/Ctrl+L/Ctrl+,
-- [x] tools: run and console run, gear (Shift+Enter)
-- [ ] out/in mode switch, category settings button
-- [x] folder sync
-- [ ] profile backup, always on bottom, reopen watch, start fullscreen (written, not checked)
+- [x] sidebar, scopes, status filters, last category restored, Shift+click multi-select by mouse
+- [x] F1, Ctrl+L, Ctrl+, · tools (run, console run, gear) · out/in mode switch · Photo settings
+- [x] folder sync, also when it starts with background work on; backup and reopen watch are started (stubbed in the test)
+- [x] always on bottom sets its window flag
 - [x] keyboard: WASD panels, arrows, Enter, scopes, search, Ctrl+N, Esc
 Projects
-- [x] search, filters, creation (Visual, Photo; Physical rules), rename, archive, restore, promote, star, step ticking
-- [ ] multi-select, sorting, deck, record / print / invoice windows (BRIDGE: `bridge.py`), category note log
+- [x] search, filters, sorting, multi-select, creation (Visual, Photo; Physical rules), rename, archive, restore, promote,
+      star, step ticking, category note log, deck window, record, print preview
 Overview
-- [x] board, category filter, show in category
-- [ ] archive and next step from the board
+- [x] board, category filter, show in category, archive and next step from the board
 Sandbox
 - [x] tree + grid, filter, tags, notes, versions
 Data
 - [x] map, places, datasets, list editors, forms by keyboard
 Settings
-- [ ] BRIDGE: the Tk Settings window in its own process (`bridge.py settings`); the hub rereads everything when it closes
+- [x] all seven tabs, Save (to temporary files)
 Business
-- [ ] BRIDGE for now: `PipelineScript_Business_InvoiceManager.py` in its own window. Next: native sections (see Notes)
+- [x] all sections by keyboard, Outgoing list, search and PDF opening, void, delete only the last number, line items and totals,
+      customer lookup, line-item and client-contacts windows; one made-up invoice generated as PDF and filed
 Finish
-- [ ] launcher `FastRack QML.bat`, bench on the real hub, full suite with system Python, README/CHANGELOG/SHORTCUTS mention
+- [x] launcher (started with `--copy`), README, full suite with system Python, timings on a locked screen
+
+Not checked yet
+- [ ] a real start on the real profile with background work on (sync, backup, WooCommerce monitor)
+- [ ] anything that talks to WooCommerce, mail or the portfolio; debug mode; filing incoming documents; year/company filter
+- [ ] real printing (the preview opens; nothing was printed)
+- [ ] first-time setup in `FastRack QML.bat` (it makes `.venv-qml`)
+- [ ] at merge: raise the version and add the changelog entry together (`tests/test_version.py`)
+- [ ] timings and resizing on an unlocked screen: `prototypes/qml_hub/bench_hub.py`
 
 ## Notes
-- Run the tests: `.venv-qml/Scripts/python -X utf8 -m pytest tests/test_qml_hub.py -q --no-header` (18 pass, ~9 s; skipped without PySide6).
+- Run the tests, one file at a time (they need the keyboard focus): `.venv-qml/Scripts/python -X utf8 -m pytest tests/test_qml_hub.py`,
+  then `test_qml_hub_more.py` and `test_qml_windows.py` (38 tests, ~22 s; skipped without PySide6).
 - Controllers: `runtime.py` (Loop, Dialogs, Var, RowsModel), `forms.py` (Forms.ask(spec) + FormDialog.qml), `tracker.py`,
   `overview.py`, `creation.py`, `sandbox.py`, `datamap.py`, `hub.py`. QML pages expose `move/activate/search/refresh/side`.
 - Pages load by `hub.view` in Main.qml's `extra` Loader (Business, Sandbox, Data).
 - Differences from Tk, on purpose: a renamed project stays selected; the photo card import shows its progress on the status line.
-- Business port: `AppState()` (invoice_manager/state.py) is nearly Tk-free (only needs `root.after`, which `Loop` has). Sections are
-  in `invoice_manager/sections/*.py`; borrow their methods as in tracker.py. Never start the WooCommerce monitor in tests
-  (`live=False`); outgoing/compose must keep the Tk rules for numbering, debug mode, finalising and filing.
+- `tkqt.load(name)` imports a window module with the stand-ins; `WINDOWS` lists which. `test_layout_matches_tk` compares its
+  pack/grid with real Tk. Never start the WooCommerce monitor in tests (`live=False`).
+- A dialog that waits runs a nested event loop: tests act on it from timers (`during()` in `test_qml_windows.py`).

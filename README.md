@@ -134,6 +134,11 @@ python fastrack_hub.py
 
 A `Fastrack.lnk` shortcut launches the hub through `pythonw.exe` (no console window) and can be pinned to the taskbar/Start menu like a native app. The running window groups under the same taskbar slot as the pinned icon thanks to the `AppUserModelID` set inside `fastrack_hub.py`.
 
+#### The Qt Quick hub (to try)
+
+`FastRack QML.bat` opens the hub drawn by Qt Quick, on the same settings and projects. The first start installs PySide6 into
+`.venv-qml`. Add `--copy` to work on a throwaway copy. Details and open points: [docs/QML_PORT.md](docs/QML_PORT.md).
+
 ### Creating the Windows Shortcut
 
 #### Option A — Generated (recommended)

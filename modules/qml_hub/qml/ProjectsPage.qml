@@ -163,7 +163,7 @@ ColumnLayout {
             header: Rectangle {
                 z: 2; width: list.width; height: 30; color: Theme.bg
                 Repeater {
-                    model: [["date", "Date"], ["client", "Client"], ["name", "Project"]]
+                    model: [["date", "Date"], ["client", "Client"], ["project", "Project"]]
                     Text {
                         required property var modelData
                         required property int index
