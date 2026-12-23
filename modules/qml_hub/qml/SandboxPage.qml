@@ -112,7 +112,7 @@ RowLayout {
                     radius: 8
                     color: GridView.isCurrentItem ? Theme.picked : cellArea.containsMouse ? Theme.raised : "transparent"
                     border { width: GridView.isCurrentItem ? 2 : 0; color: Theme.accent }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: cell.icon; color: cell.tint; font.pixelSize: 44 * cell.unit }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: cell.icon; color: Theme.tint(cell.tint); font.pixelSize: 44 * cell.unit }
                     Text { anchors { right: parent.right; rightMargin: 3; top: parent.top; topMargin: 7 } text: cell.version + (cell.note ? " \u270e" : ""); color: Theme.muted; font.pixelSize: 9 * cell.unit }
                     Text { id: label; x: 6; y: 61 * cell.unit; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WrapAtWordBoundaryOrAnywhere; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: cell.name; color: Theme.fg; font { pixelSize: 10.5 * cell.unit; bold: true } }
                     Text { x: 6; width: parent.width - 12; anchors.top: label.bottom; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: cell.tags || cell.sub; color: Theme.muted; font.pixelSize: 9 * cell.unit }
@@ -157,7 +157,7 @@ RowLayout {
                     }
                     Text { x: 8 + line.depth * 20; anchors.verticalCenter: parent.verticalCenter; visible: line.folder; text: line.open ? "\u25be" : "\u25b8"; color: Theme.muted; font.pixelSize: 15 * list.unit
                            MouseArea { anchors { fill: parent; margins: -7 } onClicked: page.box.fold(line.path, !line.open) } }
-                    Text { id: glyph; x: 26 + line.depth * 20; anchors.verticalCenter: parent.verticalCenter; text: line.icon; color: line.tint; font.pixelSize: 14 * list.unit }
+                    Text { id: glyph; x: 26 + line.depth * 20; anchors.verticalCenter: parent.verticalCenter; text: line.icon; color: Theme.tint(line.tint); font.pixelSize: 14 * list.unit }
                     Text { x: glyph.x + 26 * list.unit; width: parent.width * 0.62 - x; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideMiddle; textFormat: Text.PlainText
                            text: line.name + (line.note ? "  \u270e" : "") + (line.sub ? "    " + line.sub : ""); color: Theme.fg; font.pixelSize: 13 * list.unit }
                     Text { x: parent.width * 0.64; anchors.verticalCenter: parent.verticalCenter; text: line.version; color: Theme.muted; font.pixelSize: 12 * list.unit }
@@ -215,12 +215,12 @@ RowLayout {
                 Heading { text: (page.p.noteTitle || "Note").toUpperCase() }
                 ScrollView {
                     width: parent.width; height: 140
-                    background: Rectangle { color: Theme.bg; radius: 5; border.color: note.activeFocus ? Theme.accent : Theme.line }
+                    background: Rectangle { color: Theme.field; radius: 5; border.color: note.activeFocus ? Theme.accent : Theme.line }
                     TextArea { id: note; property string target: ""; color: Theme.fg; wrapMode: Text.Wrap; font { family: "Segoe UI"; pixelSize: 13 }
                                onActiveFocusChanged: if (!activeFocus) page.flushNote()
                                Keys.onEscapePressed: page.touched() }
                 }
-                Text { text: "Saved when you click away, or with Ctrl+S"; color: "#8b949e"; font.pixelSize: 11 }
+                Text { text: "Saved when you click away, or with Ctrl+S"; color: Theme.dim; font.pixelSize: 11 }
             }
         }
     }

@@ -13,7 +13,7 @@ Rectangle {
     property int size: 13
     property bool bold: false
     property bool italic: false
-    color: fill
+    color: Theme.light ? Theme.field : fill
     radius: 5
     border.color: area.activeFocus ? Theme.accent : Theme.line
     activeFocusOnTab: false
@@ -25,7 +25,7 @@ Rectangle {
             id: area
             text: item.value
             readOnly: item.off
-            color: item.ink
+            color: Theme.ink(item.ink)
             selectByMouse: true
             activeFocusOnTab: true
             wrapMode: item.wrap ? TextArea.Wrap : TextArea.NoWrap

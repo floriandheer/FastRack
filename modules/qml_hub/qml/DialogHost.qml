@@ -15,7 +15,7 @@ Popup {
     width: Math.min(560, parent ? parent.width - 60 : 560)
     padding: 22
     background: Rectangle { color: Theme.card; radius: 8; border.color: ({error: Theme.error, warning: Theme.warning})[host.q.level] || Theme.line }
-    Overlay.modal: Rectangle { color: "#a0000000" }
+    Overlay.modal: Rectangle { color: Theme.shade }
     onOpened: question.start()
 
     contentItem: Question { id: question; dialogs: host.dialogs; onAnswered: host.answered() }

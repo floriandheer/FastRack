@@ -38,7 +38,7 @@ Column {
         Repeater {
             model: body.q.buttons || []
             FlatButton { required property string modelData; required property int index; text: modelData; focused: body.choice === index
-                         base: index === 0 ? "#1f6feb" : Theme.button; onClicked: body.reply(index) }
+                         base: index === 0 ? Theme.primary : Theme.button; onClicked: body.reply(index) }
         }
     }
 }

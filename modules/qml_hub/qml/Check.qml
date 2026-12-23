@@ -21,7 +21,7 @@ Item {
         Rectangle {
             width: 17; height: 17; radius: check.circle ? 9 : 4
             anchors.verticalCenter: parent.verticalCenter
-            color: check.on ? "#1f6feb" : Theme.bg
+            color: check.on ? Theme.primary : Theme.field
             border { width: check.activeFocus ? 2 : 1; color: check.activeFocus ? Theme.accent : Theme.line }
             Text { anchors.centerIn: parent; text: check.on ? "\u2713" : ""; color: "white"; font { pixelSize: 12; bold: true } }
         }

@@ -13,6 +13,6 @@ Popup {
     padding: 1
     focus: false
     closePolicy: Popup.NoAutoClose
-    background: Rectangle { color: popup.fill; radius: 4; border.color: Theme.line }
+    background: Rectangle { color: Theme.surface(popup.fill); radius: 4; border.color: Theme.line }
     contentItem: Item { implicitWidth: popup.innerWidth; implicitHeight: popup.innerHeight; Item { id: inside; anchors.fill: parent } }
 }

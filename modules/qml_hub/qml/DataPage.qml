@@ -107,12 +107,12 @@ RowLayout {
                             x: list.nameWidth + index * list.cellWidth; width: list.cellWidth; height: parent.height
                             color: cellArea.containsMouse ? Theme.hover : "transparent"
                             Column { anchors.centerIn: parent
-                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: cell.modelData.glyph || (cellArea.containsMouse ? "+" : "\u00b7"); color: cell.modelData.glyph ? cell.modelData.color : Theme.muted; font { family: "Segoe UI Symbol"; pixelSize: 18 } }
+                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: cell.modelData.glyph || (cellArea.containsMouse ? "+" : "\u00b7"); color: cell.modelData.glyph ? Theme.ink(cell.modelData.color) : Theme.muted; font { family: "Segoe UI Symbol"; pixelSize: 18 } }
                                 Text { visible: text !== ""; width: cell.width - 6; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: cell.modelData.text; color: Theme.muted; font.pixelSize: 10 } }
                             MouseArea { id: cellArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onEntered: page.hint(cell.modelData.hint); onExited: page.hint(""); onClicked: page.map.editPlace(row.modelData.key, cell.modelData.location) }
                         }
                     }
-                    Text { anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter } text: row.modelData.gaps ? "\u26a0 " + row.modelData.gaps : "\u2713"; color: row.modelData.gaps ? Theme.warning : "#3fb950"; font.pixelSize: 13
+                    Text { anchors { right: parent.right; rightMargin: 20; verticalCenter: parent.verticalCenter } text: row.modelData.gaps ? "\u26a0 " + row.modelData.gaps : "\u2713"; color: row.modelData.gaps ? Theme.warning : Theme.good; font.pixelSize: 13
                            MouseArea { anchors { fill: parent; margins: -8 } hoverEnabled: true; onEntered: page.hint(row.modelData.gapText); onExited: page.hint(""); onClicked: page.map.select(row.modelData.key) } }
                 }
             }
@@ -120,7 +120,7 @@ RowLayout {
         Flow {
             Layout.fillWidth: true; spacing: 16
             Repeater { model: page.map.legend
-                Text { required property var modelData; textFormat: Text.StyledText; text: "<font color='" + modelData.color + "'>" + modelData.glyph + "</font>  " + modelData.label; color: Theme.muted; font { family: "Segoe UI Symbol"; pixelSize: 12 }
+                Text { required property var modelData; textFormat: Text.StyledText; text: "<font color='" + Theme.ink(modelData.color) + "'>" + modelData.glyph + "</font>  " + modelData.label; color: Theme.muted; font { family: "Segoe UI Symbol"; pixelSize: 12 }
                        HoverHandler { onHoveredChanged: page.hint(hovered ? modelData.hint : "") } } }
         }
     }
@@ -153,7 +153,7 @@ RowLayout {
             Text { visible: !(page.p.places || []).length; text: "Not mapped yet. Click a cell in its row."; color: Theme.muted; font.pixelSize: 12 }
             Repeater { model: page.p.places || []
                 Column { id: place; required property var modelData; width: 294; spacing: 2
-                    FlatButton { width: parent.width; alignLeft: true; text: place.modelData.glyph + "  " + place.modelData.name + "  \u00b7  " + place.modelData.role; ink: place.modelData.color; onClicked: page.map.editPlace(page.p.key, place.modelData.key) }
+                    FlatButton { width: parent.width; alignLeft: true; text: place.modelData.glyph + "  " + place.modelData.name + "  \u00b7  " + place.modelData.role; ink: Theme.ink(place.modelData.color); onClicked: page.map.editPlace(page.p.key, place.modelData.key) }
                     PathRow { visible: !!place.modelData.path; label: ""; path: place.modelData.path; onClicked: page.map.open(path); onRightClicked: page.hub.copy(path) }
                     Text { visible: !!place.modelData.notes; x: 4; width: parent.width - 8; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: place.modelData.notes; color: Theme.muted; font.pixelSize: 12 } } }
             Column {

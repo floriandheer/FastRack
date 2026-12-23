@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Controls
 
-// A dark combobox. `value` is the shown text; picked(text) reports a choice or typed text.
+// A combobox. `value` is the shown text; picked(text) reports a choice or typed text.
 ComboBox {
     id: box
     property string value
@@ -10,6 +10,7 @@ ComboBox {
     editable: typed
     implicitHeight: 30
     font { family: "Segoe UI"; pixelSize: 13 }
+    palette.dark: Theme.light ? Theme.off : "#c8c9cb"       // the arrows
     function sync() {
         const i = model ? Array.from(model).findIndex(x => String(x) === value) : -1
         currentIndex = i
@@ -21,7 +22,7 @@ ComboBox {
     displayText: value
     onActivated: i => picked(String(textAt(i)))
     onEditTextChanged: if (typed && activeFocus && editText !== value) picked(editText)
-    background: Rectangle { color: Theme.bg; radius: 5; border.color: box.activeFocus ? Theme.accent : Theme.line }
+    background: Rectangle { color: Theme.field; radius: 5; border.color: box.activeFocus ? Theme.accent : Theme.line }
     contentItem: TextInput {
         leftPadding: 9
         verticalAlignment: Text.AlignVCenter

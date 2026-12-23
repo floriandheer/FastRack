@@ -9,10 +9,10 @@ Rectangle {
     property bool hand: false
     property int corner: 0
     property bool live: false
-    color: fill
+    color: Theme.surface(fill)
     radius: corner
     clip: true
-    border { width: ring; color: ringColor }
+    border { width: ring; color: Theme.surface(ringColor) }
     MouseArea {
         anchors.fill: parent
         enabled: item.live

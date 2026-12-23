@@ -104,14 +104,14 @@ ColumnLayout {
             anchors { right: parent.right; bottom: parent.bottom; rightMargin: 26; bottomMargin: 20 }
             width: plusArea.containsMouse ? 60 + plusLabel.implicitWidth : 44; height: 44; radius: 10
             visible: page.tracker.canCreate
-            color: plusArea.containsMouse ? Qt.lighter(Theme.green, 1.25) : Theme.green
+            color: plusArea.containsMouse ? Theme.lit(Theme.green) : Theme.green
             Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             Behavior on color { ColorAnimation { duration: 90 } }
             Rectangle { z: -1; anchors { fill: parent; margins: -3 } radius: 13; color: Theme.bg }      // clear of the card under it
-            Rectangle { x: 14; y: 21; width: 16; height: 2; radius: 1; color: Theme.fg }
-            Rectangle { x: 21; y: 14; width: 2; height: 16; radius: 1; color: Theme.fg }
+            Rectangle { x: 14; y: 21; width: 16; height: 2; radius: 1; color: Theme.on(Theme.green) }
+            Rectangle { x: 21; y: 14; width: 2; height: 16; radius: 1; color: Theme.on(Theme.green) }
             Text { id: plusLabel; x: 44; width: Math.max(0, parent.width - x); height: parent.height; verticalAlignment: Text.AlignVCenter; clip: true
-                   text: "New project"; color: Theme.fg; font { family: "Segoe UI"; pixelSize: 13 } }
+                   text: "New project"; color: Theme.on(Theme.green); font { family: "Segoe UI"; pixelSize: 13 } }
             MouseArea { id: plusArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         onEntered: page.hub.set_hint("New project (Ctrl+N)"); onExited: page.hub.set_hint(""); onClicked: page.hub.newProject() }
         }

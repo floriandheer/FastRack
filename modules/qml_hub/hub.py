@@ -6,7 +6,7 @@ import sys
 import threading
 import time
 
-from PySide6.QtCore import Property, QCoreApplication, QObject, Signal, Slot
+from PySide6.QtCore import Property, QCoreApplication, QObject, Qt, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
 import fastrack_hub as tk_hub
@@ -20,7 +20,7 @@ from shared_open_path import open_path
 from shared_photo_import import run_import
 from ui_config_manager import ConfigManager
 from workstation_apps import app_folders as workstation_app_folders, load_apps as load_workstation_apps
-from ui_pipeline_categories import APP_VERSION, CREATIVE_CATEGORIES, LOGO_PATH, PIPELINE_CATEGORIES, all_tool_refs, refresh_category_labels
+from ui_pipeline_categories import APP_VERSION, CREATIVE_CATEGORIES, PIPELINE_CATEGORIES, all_tool_refs, refresh_category_labels
 from ui_session_state import CHANGE_CATEGORIES, CHANGE_PROJECT, CHANGE_SCOPES, SessionState
 
 from . import tkqt
@@ -57,6 +57,7 @@ class Hub(QObject):
     toolsChanged = Signal()
     statusChanged = Signal()
     hintChanged = Signal()
+    lightChanged = Signal()
     refreshAsked = Signal(str)          # F5 on a panel that is loaded by its own controller
     _line = Signal(str, str, str)
 
@@ -73,6 +74,7 @@ class Hub(QObject):
         self._line.connect(self._append)
         self._log_id, self._hint = 0, ""
         self.config_manager, self.settings = ConfigManager(), get_rack_settings()
+        self._use_color_scheme()
         config = self.config_manager.config
         self.session = SessionState(config.get("last_selected_categories") or [],
                                     config.get("filter_scopes") or sorted(BOTH))
@@ -155,6 +157,19 @@ class Hub(QObject):
         if self.config_manager.config.get("qml_fullscreen", False) != on:
             self.config_manager.config["qml_fullscreen"] = on
             self.config_manager._save_config()
+
+    @Slot(bool)
+    def setLight(self, on):
+        """Light or dark mode, also for the windows that are open."""
+        if on != self.light:
+            self.config_manager.config["qml_light"] = on
+            self.config_manager._save_config()
+            self._use_color_scheme()
+            self.lightChanged.emit()
+
+    def _use_color_scheme(self):
+        """For what isn't drawn with Theme.qml: Windows' title bars, menus, scroll bars, the file dialogs."""
+        QGuiApplication.styleHints().setColorScheme(Qt.ColorScheme.Light if self.light else Qt.ColorScheme.Dark)
 
     @Slot()
     def closing(self):
@@ -511,7 +526,7 @@ class Hub(QObject):
     logOpen = Property(bool, lambda s: bool(s.config_manager.config.get("status_log_expanded", True)),
                        notify=statusChanged)
     version = Property(str, lambda s: APP_VERSION, constant=True)
-    logo = Property(str, lambda s: "file:///" + LOGO_PATH.replace("\\", "/").lstrip("/"), constant=True)
+    light = Property(bool, lambda s: bool(s.config_manager.config.get("qml_light", False)), notify=lightChanged)
     dialogs = Property(QObject, lambda s: s._dialogs, constant=True)
     tracker = Property(QObject, lambda s: s._tracker, constant=True)
     creation = Property(QObject, lambda s: s._creation, constant=True)

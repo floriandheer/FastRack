@@ -27,13 +27,13 @@ Rectangle {
                 objectName: "segment-" + modelData[0]
                 width: label.implicitWidth + 24; height: strip.height - 4
                 radius: 4
-                color: on ? modelData[0] === "all" ? Theme.line : "#1f6feb" : area.containsMouse ? Theme.hover : "transparent"
+                color: on ? modelData[0] === "all" ? Theme.line : Theme.primary : area.containsMouse ? Theme.hover : "transparent"
                 Behavior on color { ColorAnimation { duration: 90 } }
                 Text {
                     id: label
                     anchors.centerIn: parent
                     text: segment.modelData[1]; textFormat: Text.PlainText
-                    color: segment.on || area.containsMouse ? Theme.fg : Theme.muted
+                    color: segment.on && segment.modelData[0] !== "all" ? Theme.on(Theme.primary) : segment.on || area.containsMouse ? Theme.fg : Theme.muted
                     font { family: "Segoe UI"; pixelSize: 13 }
                 }
                 MouseArea {

@@ -287,6 +287,24 @@ def test_windows_have_title_bars(env):
     assert not record.winfo_exists() and tkqt.front() is env.window
 
 
+def test_an_open_window_follows_light_mode(env):
+    env.hub.openSettings("PHOTO")
+    QTest.qWait(80)
+    window = env.hub._settings_window
+    dark = window._popup.color().name()
+    try:
+        env.hub.setLight(True)
+        QTest.qWait(20)
+        assert window._popup.color().lightnessF() > 0.9
+        assert window.cget("bg") == dark        # its own code still sees the colours it set
+    finally:
+        env.hub.setLight(False)
+        QTest.qWait(20)
+    assert window._popup.color().name() == dark
+    window._close_asked()
+    QTest.qWait(40)
+
+
 def test_a_question_shows_over_the_window_that_asks(env, monkeypatch):
     from PySide6.QtGui import QGuiApplication
     env.hub.openSettings("PHOTO")

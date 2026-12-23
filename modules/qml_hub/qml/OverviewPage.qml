@@ -95,7 +95,7 @@ ColumnLayout {
                 x: 10; anchors.verticalCenter: parent.verticalCenter
                 width: 40; height: 40; radius: 8
                 color: Qt.alpha(row.tint, 0.15)
-                Glyph { anchors.centerIn: parent; text: row.icon; color: row.tint; size: 18 }
+                Glyph { anchors.centerIn: parent; text: row.icon; color: Theme.tint(row.tint); size: 18 }
             }
             Column {
                 anchors { left: parent.left; leftMargin: 64; verticalCenter: parent.verticalCenter }
@@ -108,7 +108,7 @@ ColumnLayout {
                 x: parent.width * 0.6; width: parent.width * 0.4 - 50
                 anchors.verticalCenter: parent.verticalCenter
                 elide: Text.ElideRight; textFormat: Text.PlainText
-                text: row.step ? "\u25cf  " + row.step : ""; color: row.stepColor; font.pixelSize: 13
+                text: row.step ? "\u25cf  " + row.step : ""; color: Theme.ink(row.stepColor); font.pixelSize: 13
             }
             MouseArea {
                 id: rowArea
@@ -118,7 +118,7 @@ ColumnLayout {
             }
             Text {
                 anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
-                text: row.starred ? "\u2605" : "\u2606"; color: row.starred ? Theme.star : "#6e7681"; font.pixelSize: 18
+                text: row.starred ? "\u2605" : "\u2606"; color: row.starred ? Theme.star : Theme.off; font.pixelSize: 18
                 MouseArea { anchors { fill: parent; margins: -8 } cursorShape: Qt.PointingHandCursor; onClicked: { page.board.select(row.pid); page.hub.tracker.star() } }
             }
         }

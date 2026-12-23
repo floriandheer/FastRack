@@ -37,7 +37,7 @@ Item {
         Cell { unit: row.unit; x: row.byDate ? 110 * unit : row.at[0]; text: row.p.day; color: Theme.faint; font.pixelSize: 13 * unit }
         Cell { unit: row.unit; x: row.at[1]; width: row.at[2] - x - 16; text: row.p.name; color: Theme.fg; font { pixelSize: 15 * unit; weight: Font.DemiBold } }
         Cell { visible: row.detail > 0; unit: row.unit; x: row.at[2]; width: row.at[3] - x - 16; text: row.p.client }
-        Glyph { visible: row.detail > 0; x: row.at[3]; anchors.verticalCenter: parent.verticalCenter; text: row.p.icon; color: row.p.color; size: 13 * row.unit }
+        Glyph { visible: row.detail > 0; x: row.at[3]; anchors.verticalCenter: parent.verticalCenter; text: row.p.icon; color: Theme.tint(row.p.color); size: 13 * row.unit }
         Cell { visible: row.detail > 1; unit: row.unit; x: row.at[3] + 25 * unit; width: row.at[4] - x; text: row.p.about }
         Cell { visible: row.detail > 0; unit: row.unit; anchors { right: star.left; rightMargin: 8 } text: row.p.state; color: Theme.faint; font.pixelSize: 13 * unit }
         Cell { id: star; unit: row.unit; anchors { right: parent.right; rightMargin: 14 } width: 16 * unit; text: row.p.starred ? "\u2605" : ""; color: Theme.star }

@@ -17,6 +17,7 @@ Item {
     Keys.onEnterPressed: w.click()
     HoverHandler { onHoveredChanged: item.w.event_(hovered ? "<Enter>" : "<Leave>") }
     FlatButton { anchors.fill: parent; text: item.text; animated: false
-                 base: Qt.colorEqual(item.fill, Theme.bg) || Qt.colorEqual(item.fill, Theme.raised) ? Theme.button : item.fill; ink: item.ink; size: item.size; bold: item.bold
+                 base: Qt.colorEqual(item.fill, "#0d1117") || Qt.colorEqual(item.fill, "#161b22") ? Theme.button : Theme.surface(item.fill)
+                 ink: Theme.over(item.fill, item.ink); size: item.size; bold: item.bold
                  enabledLook: !item.off; focused: item.activeFocus; onClicked: item.w.click() }
 }

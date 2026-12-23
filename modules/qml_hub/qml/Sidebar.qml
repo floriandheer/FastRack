@@ -53,13 +53,13 @@ Flickable {
                             height: 58; radius: 8
                             color: on ? modelData.color : tileArea.containsMouse ? Theme.hover : Theme.raised
                             // Which of several selected categories the tools' buttons below are for.
-                            border { width: on && bar.hub.selected.length > 1 && bar.hub.primaryKey === modelData.key ? 2 : 0; color: "white" }
+                            border { width: on && bar.hub.selected.length > 1 && bar.hub.primaryKey === modelData.key ? 2 : 0; color: Theme.strong }
                             Row {
                                 anchors.centerIn: parent
                                 spacing: tile.banner ? 12 : 7
-                                Glyph { id: mark; anchors.verticalCenter: parent.verticalCenter; text: tile.modelData.icon; size: tile.banner ? 24 : 20; color: tile.on ? "white" : tile.modelData.color }
+                                Glyph { id: mark; anchors.verticalCenter: parent.verticalCenter; text: tile.modelData.icon; size: tile.banner ? 24 : 20; color: tile.on ? Theme.light ? Theme.on(tile.modelData.color) : "white" : Theme.tint(tile.modelData.color) }
                                 Text { anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, tile.width - mark.width - parent.spacing - 6); elide: Text.ElideRight
-                                       text: tile.banner ? tile.modelData.name.toUpperCase() : tile.modelData.name; color: Theme.fg; font { pixelSize: tile.banner ? 16 : 13; bold: true } }
+                                       text: tile.banner ? tile.modelData.name.toUpperCase() : tile.modelData.name; color: tile.on ? Theme.on(tile.modelData.color) : Theme.fg; font { pixelSize: tile.banner ? 16 : 13; bold: true } }
                             }
                             MouseArea {
                                 id: tileArea
@@ -108,7 +108,7 @@ Flickable {
                         width: toolRows.width; height: 38; radius: 5
                         color: entry.here || toolArea.containsMouse ? Theme.hover : "transparent"
                         border { width: entry.here ? 2 : 0; color: Theme.accent }
-                        Glyph { x: 8; anchors.verticalCenter: parent.verticalCenter; text: entry.modelData.icon; color: entry.modelData.color; size: 16 }
+                        Glyph { x: 8; anchors.verticalCenter: parent.verticalCenter; text: entry.modelData.icon; color: Theme.tint(entry.modelData.color); size: 16 }
                         Text { x: 38; width: parent.width - 44 - (entry.modelData.gear ? 32 : 0) - (entry.modelData.mode ? 40 : 0); anchors.verticalCenter: parent.verticalCenter; text: entry.modelData.name; color: Theme.fg; font.pixelSize: 13; elide: Text.ElideRight }
                         MouseArea {
                             id: toolArea
@@ -125,7 +125,7 @@ Flickable {
                             border { width: 1; color: Theme.line }
                             SequentialAnimation { id: flash; PropertyAction { target: sw.border; property: "color"; value: Theme.error } PauseAnimation { duration: 350 } PropertyAction { target: sw.border; property: "color"; value: Theme.line } }
                             Repeater {
-                                model: [["export", "out", "#3fb950"], ["import", "in", "#f85149"]]
+                                model: [["export", "out", Theme.good], ["import", "in", Theme.error]]
                                 Rectangle {
                                     id: half
                                     required property var modelData
@@ -133,7 +133,7 @@ Flickable {
                                     readonly property bool on: entry.modelData.mode === modelData[0]
                                     x: 1; y: 1 + index * 15; width: 30; height: 15; radius: 3
                                     color: on ? modelData[2] : "transparent"
-                                    Text { anchors.centerIn: parent; text: half.modelData[1]; color: half.on ? Theme.bg : entry.modelData.locked ? "#6e7681" : Theme.fg; font { pixelSize: 10; bold: half.on } }
+                                    Text { anchors.centerIn: parent; text: half.modelData[1]; color: half.on ? Theme.bg : entry.modelData.locked ? Theme.off : Theme.fg; font { pixelSize: 10; bold: half.on } }
                                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (entry.modelData.locked) flash.restart(); else bar.hub.setMode(entry.index, half.modelData[0]) }
                                 }
                             }

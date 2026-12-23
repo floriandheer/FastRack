@@ -4,9 +4,9 @@ import QtQuick.Controls
 TextField {
     id: field
     color: Theme.fg
-    placeholderTextColor: "#8b949e"
+    placeholderTextColor: Theme.dim
     selectByMouse: true
     font { family: "Segoe UI"; pixelSize: 13 }
     implicitHeight: 30
-    background: Rectangle { color: Theme.bg; radius: 5; border.color: field.activeFocus ? Theme.accent : Theme.line }
+    background: Rectangle { color: Theme.field; radius: 5; border.color: field.activeFocus ? Theme.accent : Theme.line }
 }

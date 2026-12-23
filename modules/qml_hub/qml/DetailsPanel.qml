@@ -35,7 +35,7 @@ NavPanel {
                 model: { const out = []; for (const f of panel.p.facts || []) out.push(f.label, f.value); return out }
                 Text { required property var modelData; required property int index
                        width: index % 2 ? panel.panelWidth - 120 : implicitWidth; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                       text: modelData; color: index % 2 ? Theme.fg : "#8b949e"; font.pixelSize: 13 }
+                       text: modelData; color: index % 2 ? Theme.fg : Theme.dim; font.pixelSize: 13 }
             }
         }
         Steps { width: parent.width; project: panel.p; onTicked: (k, on) => panel.tracker.tick(k, on); onNextStep: panel.tracker.do("nextStep"); onHinted: t => panel.hub.set_hint(t) }
@@ -46,7 +46,7 @@ NavPanel {
             id: actions
             model: panel.p.actions || []
             FlatButton { required property var modelData; width: panel.panelWidth - 36; alignLeft: true
-                         base: panel.p.nextStep || panel.p.ready ? Theme.button : Qt.darker(modelData.color, 1.5)
+                         base: panel.p.nextStep || panel.p.ready ? Theme.button : Theme.soft(modelData.color)
                          text: modelData.icon + "  " + modelData.name; onClicked: panel.tracker.runAction(panel.p.pid, modelData.key) }
         }
         FlatButton { visible: !!panel.p.web; width: parent.width; alignLeft: true; text: "\ud83c\udf10  " + (panel.p.website || "Set the website address")

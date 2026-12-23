@@ -1,9 +1,14 @@
-"""Emoji as flat shapes in one colour, as Tk draws them: image://glyph/<rrggbb>/<text>. Qt itself only draws them coloured."""
+"""Emoji as flat shapes in one colour, as Tk draws them: image://glyph/<rrggbb>/<text>. Qt itself only draws them coloured.
+
+And the logo in one colour: image://logo/<rrggbb>.
+"""
 from urllib.parse import unquote
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QRawFont
 from PySide6.QtQuick import QQuickImageProvider
+
+from ui_pipeline_categories import LOGO_PATH
 
 
 class Glyphs(QQuickImageProvider):
@@ -33,5 +38,22 @@ class Glyphs(QQuickImageProvider):
             box = path.boundingRect()
             painter.translate(QPointF(side / 2, side / 2) - box.center())
             painter.fillPath(path, QColor(f"#{color}"))
+        painter.end()
+        return image
+
+
+class Logo(QQuickImageProvider):
+    """The logo file is white: in light mode it needs another colour."""
+
+    def __init__(self):
+        super().__init__(QQuickImageProvider.Image)
+
+    def requestImage(self, color, size, requested):
+        image = QImage(LOGO_PATH).convertToFormat(QImage.Format_ARGB32_Premultiplied)
+        if requested.height() > 0 and not image.isNull():
+            image = image.scaledToHeight(requested.height(), Qt.SmoothTransformation)
+        painter = QPainter(image)
+        painter.setCompositionMode(QPainter.CompositionMode_SourceIn)
+        painter.fillRect(image.rect(), QColor(f"#{color}"))
         painter.end()
         return image

@@ -21,14 +21,14 @@ Rectangle {
     property int padR: 0
     property bool wrap: false
     property bool many: false
-    color: fill
+    color: Theme.surface(fill)
     radius: hand && fill.a > 0 ? 5 : 0
-    border { width: ring; color: ringColor }
+    border { width: ring; color: Theme.surface(ringColor) }
     Text {
         anchors { fill: parent; leftMargin: item.padL + 1; rightMargin: item.padR + 1 }
         text: item.text
         textFormat: Text.PlainText
-        color: item.ink
+        color: Theme.over(item.fill, item.ink)
         elide: item.wrap || item.text.length < 4 || item.many ? Text.ElideNone : Text.ElideRight
         wrapMode: item.wrap ? Text.Wrap : Text.NoWrap
         horizontalAlignment: (item.wrap || item.many) && item.justify === "left" ? Text.AlignLeft : ({left: Text.AlignLeft, right: Text.AlignRight})[item.across] ?? Text.AlignHCenter

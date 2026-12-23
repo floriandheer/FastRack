@@ -11,7 +11,7 @@ Window {
     property Item holder: inside
     readonly property bool isTk: true
     visible: false
-    color: fill
+    color: Theme.surface(fill)
     modality: blocking ? Qt.ApplicationModal : Qt.NonModal
     flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowCloseButtonHint
            | (blocking ? 0 : Qt.WindowMinimizeButtonHint) | (fixed || blocking ? 0 : Qt.WindowMaximizeButtonHint)

@@ -20,6 +20,10 @@ Working file for the `qml-hub` branch. Reread it before continuing. Tick an item
 - The hub starts maximized with a title bar. F11 is fullscreen and is remembered (`qml_fullscreen`); "Start in fullscreen" and
   "stick to background" in Settings only apply to the Tk hub. An F11 posted by the Startup Apps watcher is ignored.
 - Only the print preview is still a Tk window, in its own process (`bridge.py`).
+- Light mode: the button in the header, remembered as `qml_light`. Every colour of the pages is in `Theme.qml`, once per mode; don't
+  write one anywhere else. Colours from Python (categories, the windows on `tkqt.py`) are always the dark ones, and QML converts
+  them where it draws them: `Theme.surface` (backgrounds), `ink` (text), `tint` (icons), `over` (text on a background from Python).
+  The Tk hub, the print preview and the tools in their own process stay dark.
 - Same files as the Tk hub (`config.json`, `tracker_settings.json`, project store). `--copy` runs on a throwaway copy.
 - The project browser has one layout for every category (not Overview and Sandbox): `cards.py` says what a project shows,
   `ProjectCard.qml` draws it in the grid and `ProjectRow.qml` in the timeline, both under a heading per year or client. A
@@ -67,6 +71,7 @@ Shell
 - [x] F1, Ctrl+L, Ctrl+, · tools (run, console run, gear) · out/in mode switch · Photo settings
 - [x] folder sync, also when it starts with background work on; backup and reopen watch are started (stubbed in the test)
 - [x] title bars, minimize/maximize/close, F11, closing with other windows open
+- [x] light and dark mode, switched while windows are open
 - [x] keyboard: WASD panels, arrows, Enter, scopes, search, Ctrl+N, Esc
 Projects
 - [x] cards, timeline and photo covers in one layout, arrow keys over lines of different length

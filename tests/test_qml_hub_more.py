@@ -333,6 +333,62 @@ def test_function_keys(env, monkeypatch):
     until(lambda: not window.winfo_exists(), 2000)
 
 
+def theme(env, expression):
+    from PySide6.QtQml import QQmlExpression, qmlContext
+    value, undefined = QQmlExpression(qmlContext(env.window), env.window, expression).evaluate()
+    assert not undefined, expression
+    return value
+
+
+def test_light_and_dark_mode(env):
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtQuick import QQuickItem
+    from ui_config_manager import ConfigManager
+    scheme = QGuiApplication.styleHints().colorScheme
+    dark, had = env.window.color().name(), scheme()
+    assert dark == "#0d1117" and not env.hub.light
+    switch = env.window.findChild(QQuickItem, "theme")
+    assert switch.property("text") == "Light mode"
+    try:
+        click(env, switch)
+        assert env.hub.light and switch.property("text") == "Dark mode"
+        assert env.window.color().lightnessF() > 0.9
+        assert ConfigManager().config["qml_light"] is True      # the next start is light too
+        if QGuiApplication.platformName() == "windows":         # the title bars
+            assert scheme() == Qt.ColorScheme.Light
+    finally:
+        env.hub.setLight(False)
+        QTest.qWait(20)
+    assert env.window.color().name() == dark and scheme() == had
+    assert ConfigManager().config["qml_light"] is False
+    assert not env.warnings, env.warnings[:5]
+
+
+def test_colours_from_python_can_be_read_in_light_mode(env):
+    from pipeline_categories import CATEGORIES
+    from ui_data_map_panel import ROLE_COLORS
+    from ui_sandbox_browser import _KIND_STYLES
+    from ui_theme import COLORS
+    colours = {c["color"] for c in CATEGORIES.values()} | set(ROLE_COLORS.values()) | {c for _g, c in _KIND_STYLES.values()}
+    for c in colours:                   # dark mode shows them as they are
+        assert theme(env, f"Theme.ink('{c}')").name() == theme(env, f"Theme.tint('{c}')").name() == c
+    env.hub.setLight(True)
+    try:
+        for c in colours - {"#6e7681"}:     # that one is meant to be faint
+            assert theme(env, f"Theme.contrast(Theme.ink('{c}'), Theme.bg)") >= 4.5, c
+            assert theme(env, f"Theme.contrast(Theme.tint('{c}'), Theme.raised)") >= 3, c
+        main, second, page, raised = (COLORS[k] for k in ("text_primary", "text_secondary", "bg_primary", "bg_secondary"))
+        strengths = [theme(env, f"Theme.contrast(Theme.ink('{c}'), Theme.bg)") for c in (main, second, "#6e7681")]
+        assert strengths == sorted(strengths, reverse=True) and strengths[0] > 12
+        assert theme(env, f"Theme.surface('{page}')").name() == theme(env, "Theme.bg").name()
+        assert theme(env, f"Theme.surface('{raised}')").name() == theme(env, "Theme.raised").name()
+        # White stays white on a blue button, and becomes dark on a grey one.
+        assert theme(env, "Theme.over('#1f6feb', '#ffffff')").name() == "#ffffff"
+        assert theme(env, "Theme.over('#161b22', '#ffffff')").lightnessF() < 0.2
+    finally:
+        env.hub.setLight(False)
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="asks Windows for the key")
 def test_only_a_pressed_f11_goes_fullscreen(env, monkeypatch):
     from PySide6.QtGui import QWindow

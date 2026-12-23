@@ -39,7 +39,7 @@ FocusScope {
         return -1
     }
 
-    Rectangle { anchors.fill: parent; color: Theme.bg; radius: 5; border.color: item.activeFocus ? Theme.accent : Theme.line }
+    Rectangle { anchors.fill: parent; color: Theme.field; radius: 5; border.color: item.activeFocus ? Theme.accent : Theme.line }
     Row {
         id: header
         x: 6; height: visible ? 28 : 0; visible: item.heads
@@ -79,7 +79,7 @@ FocusScope {
             required property bool branch
             required property bool opened
             width: ListView.view.width; height: 27
-            color: sel ? Theme.picked : area.containsMouse ? Theme.raised : "transparent"
+            color: sel ? Theme.picked : area.containsMouse ? Theme.light ? Theme.hover : Theme.raised : "transparent"
             MouseArea {
                 id: area
                 anchors.fill: parent
@@ -105,7 +105,7 @@ FocusScope {
                         Text { x: cell.indent - 12; anchors.verticalCenter: parent.verticalCenter; visible: item.tree && cell.index === 0 && row.branch
                                text: row.opened ? "\u25be" : "\u25b8"; color: Theme.muted; font.pixelSize: 13
                                MouseArea { anchors { fill: parent; margins: -6 } onClicked: item.w.rowToggle(row.index) } }
-                        Text { anchors { fill: parent; leftMargin: 6 + cell.indent; rightMargin: 6 } text: cell.modelData.replace(/\n/g, " "); textFormat: Text.PlainText; color: row.ink; elide: Text.ElideRight
+                        Text { anchors { fill: parent; leftMargin: 6 + cell.indent; rightMargin: 6 } text: cell.modelData.replace(/\n/g, " "); textFormat: Text.PlainText; color: Theme.ink(row.ink); elide: Text.ElideRight
                                verticalAlignment: Text.AlignVCenter; horizontalAlignment: item.side((item.columns[cell.index] || {}).side)
                                font { family: "Segoe UI"; pixelSize: 13; bold: row.strong; italic: row.slanted } }
                     }

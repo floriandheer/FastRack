@@ -19,7 +19,7 @@ Rectangle {
     Column {
         id: words
         x: 4; y: 4; width: parent.width - 8
-        Text { text: row.label; color: "#8b949e"; font.pixelSize: 11 }
+        Text { text: row.label; color: Theme.dim; font.pixelSize: 11 }
         Text { width: parent.width; wrapMode: Text.WrapAnywhere; textFormat: Text.PlainText; text: row.path; color: Theme.accent; font.pixelSize: 12 }
     }
     MouseArea {

@@ -20,7 +20,7 @@ Popup {
     height: Math.min(implicitContentHeight + 44, parent ? parent.height - 40 : 700)
     padding: 22
     background: Rectangle { color: Theme.card; radius: 8; border.color: Theme.line }
-    Overlay.modal: Rectangle { color: "#a0000000" }
+    Overlay.modal: Rectangle { color: Theme.shade }
 
     onSpecChanged: {
         if (spec.title === undefined) return
@@ -123,10 +123,10 @@ Popup {
                                         onActivated: i => form.put(row.f.name, row.f.choices[i].value)
                                     }
                                 }
-                                Text { visible: !!row.f.hint; text: row.f.hint || ""; color: "#8b949e"; font.pixelSize: 11 }
+                                Text { visible: !!row.f.hint; text: row.f.hint || ""; color: Theme.dim; font.pixelSize: 11 }
                                 Rectangle {
                                     visible: row.typed === "long"
-                                    width: parent.width; height: visible ? 100 : 0; radius: 5; color: Theme.bg; border.color: area.activeFocus ? Theme.accent : Theme.line
+                                    width: parent.width; height: visible ? 100 : 0; radius: 5; color: Theme.field; border.color: area.activeFocus ? Theme.accent : Theme.line
                                     ScrollView {
                                         anchors.fill: parent
                                         TextArea { id: area; wrapMode: Text.Wrap; color: Theme.fg; font { family: "Segoe UI"; pixelSize: 13 }
@@ -156,9 +156,9 @@ Popup {
             spacing: 8
             FlatButton { visible: !!form.spec.delete; text: form.spec.delete || ""; ink: Theme.error; onClicked: form.done("delete") }
             Item { Layout.fillWidth: true }
-            Text { text: "Ctrl+Enter: save  \u00b7  Esc: cancel"; color: "#8b949e"; font.pixelSize: 11 }
+            Text { text: "Ctrl+Enter: save  \u00b7  Esc: cancel"; color: Theme.dim; font.pixelSize: 11 }
             FlatButton { text: "Cancel"; onClicked: form.done("") }
-            FlatButton { text: "Save"; base: "#1f6feb"; onClicked: form.done("save") }
+            FlatButton { text: "Save"; base: Theme.primary; onClicked: form.done("save") }
         }
     }
 }

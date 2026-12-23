@@ -26,7 +26,7 @@ Rectangle {
             width: card.cover ? card.width : 44 * card.unit; height: card.cover ? Math.round(width * 0.62) : width
             radius: 8
             color: image.status === Image.Ready ? "transparent" : Qt.alpha(card.p.color, 0.15)
-            Glyph { visible: image.status !== Image.Ready; anchors.centerIn: parent; text: card.p.icon; color: card.p.color; size: (card.cover ? 34 : 19) * card.unit }
+            Glyph { visible: image.status !== Image.Ready; anchors.centerIn: parent; text: card.p.icon; color: Theme.tint(card.p.color); size: (card.cover ? 34 : 19) * card.unit }
             Image {
                 id: image
                 readonly property int wide: Math.ceil(picture.width / 40) * 40      // not made anew for every pixel of a resize

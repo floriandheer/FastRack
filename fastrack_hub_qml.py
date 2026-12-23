@@ -13,29 +13,24 @@ sys.path[:0] = [str(ROOT), str(ROOT / "modules")]
 
 def create(live=True):
     """(app, engine, window, hub). The window is created but not shown."""
-    from PySide6.QtCore import Qt
-    from PySide6.QtGui import QColor, QIcon, QPalette
+    from PySide6.QtGui import QIcon
     from PySide6.QtQml import QQmlApplicationEngine
     from PySide6.QtQuickControls2 import QQuickStyle
     from PySide6.QtWidgets import QApplication      # QFileDialog needs it
     from qml_hub import tkqt
     from qml_hub.covers import Covers
-    from qml_hub.glyphs import Glyphs
+    from qml_hub.glyphs import Glyphs, Logo
     from qml_hub.hub import Hub
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("floriandheer.fastrack.qml")
     app = QApplication.instance() or QApplication(sys.argv[:1])
-    app.styleHints().setColorScheme(Qt.ColorScheme.Dark)       # also Windows' title bars
-    palette = app.palette()     # the scroll bars' colours, too dark in that scheme
-    palette.setColor(QPalette.Mid, QColor("#6e7681"))
-    palette.setColor(QPalette.Dark, QColor("#a5b1c2"))
-    app.setPalette(palette)
     app.setWindowIcon(QIcon(str(ROOT / "assets" / "Favicon_FlorianDheer.ico")))
     QQuickStyle.setStyle("Basic")
     hub = Hub(live=live)
     engine = QQmlApplicationEngine()
     engine.addImageProvider("glyph", Glyphs())
+    engine.addImageProvider("logo", Logo())
     engine.addImageProvider("cover", Covers())
     engine.setInitialProperties({"hub": hub})
     engine.load(str(ROOT / "modules" / "qml_hub" / "qml" / "Main.qml"))

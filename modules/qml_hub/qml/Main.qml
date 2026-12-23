@@ -68,6 +68,7 @@ ApplicationWindow {
     function selectedAction(name) { if (hub.view === "overview" || hub.view === "projects") hub.tracker.do(name) }
     function back() { if (hub.backLabel) { hub.goBack(); enter("content") } }
 
+    Binding { target: Theme; property: "light"; value: root.hub.light }
     Component { id: deckType; Deck {} }
     DialogHost { dialogs: root.hub.dialogs; onAnswered: Qt.callLater(root.home) }
     // Made anew each time: Windows destroys it along with the window it was over.
@@ -149,11 +150,12 @@ ApplicationWindow {
         RowLayout {
             anchors { fill: parent; leftMargin: 20; rightMargin: 20 }
             spacing: 10
-            Image { source: root.hub.logo; sourceSize.height: 60; Layout.preferredHeight: 28; Layout.preferredWidth: 42; fillMode: Image.PreserveAspectFit; mipmap: true }
+            Image { source: "image://logo/" + Theme.strong.toString().slice(-6); sourceSize.height: 60; Layout.preferredHeight: 28; Layout.preferredWidth: 42; fillMode: Image.PreserveAspectFit; mipmap: true }
             Text { text: "FASTRACK"; color: Theme.fg; font { pixelSize: 20; bold: true } }
             Text { text: root.hub.version; color: Theme.muted; font.pixelSize: 13 }
             Item { Layout.fillWidth: true }
             FlatButton { text: "Refresh"; hint: "Refresh what's on screen (F5)"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.refresh() }
+            FlatButton { objectName: "theme"; text: Theme.light ? "Dark mode" : "Light mode"; hint: "Switch between dark and light colours"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.setLight(!root.hub.light) }
             FlatButton { text: "Settings"; hint: "Settings (Ctrl+,)"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.openSettings("") }
             FlatButton { text: "Help"; hint: "Keyboard shortcuts (F1)"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.openHelp() }
             FlatButton { objectName: "exit"; visible: root.visibility === Window.FullScreen; text: "Exit"; base: "#8e2a2a"; onClicked: root.close() }
@@ -207,7 +209,7 @@ ApplicationWindow {
                     id: message
                     x: 78; width: parent.width - 78; wrapMode: Text.Wrap; textFormat: Text.PlainText
                     text: entry.line
-                    color: ({success: "#3fb950", warning: Theme.warning, error: Theme.error})[entry.kind] || Theme.fg
+                    color: ({success: Theme.good, warning: Theme.warning, error: Theme.error})[entry.kind] || Theme.fg
                     font { family: "Consolas"; pixelSize: 12 }
                 }
             }
