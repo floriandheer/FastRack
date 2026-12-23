@@ -252,7 +252,7 @@ def test_windows_have_title_bars(env):
     env.window.metaObject().invokeMethod(env.window, "openDeck", Q_ARG("QVariant", pid))
     QTest.qWait(60)
     deck = next(w for w in QGuiApplication.topLevelWindows() if w not in before and w.isVisible())
-    assert framed(deck) and deck.title().endswith("Deck")
+    assert framed(deck) and deck.title() == env.tracker.db.get_project_by_id(pid)["project_name"]
     deck.close()
     record = env.tracker.open_project_record(pid)
     QTest.qWait(100)

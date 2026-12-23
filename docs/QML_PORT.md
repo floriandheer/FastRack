@@ -24,6 +24,30 @@ Working file for the `qml-hub` branch. Reread it before continuing. Tick an item
 - The project browser has one layout for every category (not Overview and Sandbox): `cards.py` says what a project shows,
   `ProjectCard.qml` draws it in the grid and `ProjectRow.qml` in the timeline, both under a heading per year or client. A
   category only differs in its icons, names and colour, which are in `pipeline_categories.py` (each Physical kind has its own).
+- Overview and Sandbox are side by side at the top of the sidebar, above the sections, because they are about every category
+  (`ON_TOP` in `hub.py`). Settings > Pipeline can rename, recolour or remove them; their place and button style there only
+  show in the Tk hub. The logo is only a logo. All tiles are equally low, so the tools are in view without scrolling; a banner
+  still takes a whole row.
+- A category's folder, notes and settings are buttons beside the title of its page (`Places.qml`), on every page that has them.
+- There is one Selected Project panel (`DetailsPanel.qml`), also for the Overview. The tracker has the one selected project:
+  `Tracker.show_alone` selects one that needn't be in the list, and `Tracker.listing` is False while the list isn't in front, so
+  the Overview doesn't change where you were in a category. Only the next thing to do is green.
+- Names: "Full record" (the record window), "Details document" (the project's own file), "Pop out" (`Deck.qml`), "Add to Web
+  notes". The bar in Business still says "Project record": it is shared with the Tk hub.
+- After "Show in its category" (or Business' button) there is a way back beside the title, and on Backspace (`Hub.goBack`),
+  until you go to another category yourself.
+- The bar at the bottom names the keys that do something on the page in front (`keysHere` in `Main.qml`). Logs folder is there
+  too. Exit only shows in fullscreen, where the window has no X.
+- The Overview has the same filter strip as the projects, with what is on the board behind the button next to it.
+- Overview always opens on All projects; the filter is not saved here (the Tk hub saves its own). A project there has the icon
+  and colour of its card in its own category.
+- The filters over the projects (`Segments.qml`) all work the same, by mouse and by key: one choice each, All last, blue only
+  when it narrows the list. So no Shift+click and no two statuses at once, unlike the Tk hub; two saved there open as All.
+  Their keys (1 to 7 and `) only work where the filters show.
+- The Tools list leaves out the tools that need a project (`"context": "project"`), like the Tk hub: they are in the Selected
+  Project panel. So Photo and Physical have none.
+- The timeline makes its lines smaller than the size slider says when there is no room, then shows the kind as an icon only, then
+  only the names.
 - Photo on its own shows covers: the same card with its picture on top. `covers.py` picks one by itself, exports first, and keeps
   a small copy in the profile's `covers` folder (not in the profile backup). It never opens a photo that is only in the cloud.
 - The size of the cards is `card_width`; the Tk hub's squares keep `grid_scale`.
@@ -37,6 +61,7 @@ mail, publishing, git push. Never move, rename or archive a real project folder.
 Ticked = built and covered by `tests/test_qml_*.py` or a driven run on a copy of the profile.
 
 Shell
+- [x] Overview and Sandbox on top, by mouse and keyboard; starting on the Overview
 - [x] sidebar, scopes, status filters, last category restored, Shift+click multi-select by mouse
 - [x] F1, Ctrl+L, Ctrl+, · tools (run, console run, gear) · out/in mode switch · Photo settings
 - [x] folder sync, also when it starts with background work on; backup and reopen watch are started (stubbed in the test)
@@ -47,7 +72,7 @@ Projects
 - [x] search, filters, sorting, multi-select, creation (Visual, Photo; Physical rules), rename, archive, restore, promote,
       star, step ticking, category note log, deck window, record, print preview
 Overview
-- [x] board, category filter, show in category, archive and next step from the board
+- [x] board, category filter, show in category and back, archive and next step from the board, the shared project panel
 Sandbox
 - [x] tree + grid, filter, tags, notes, versions
 Data
@@ -69,8 +94,12 @@ Not checked yet
 - [ ] timings and resizing on an unlocked screen: `prototypes/qml_hub/bench_hub.py`
 
 ## Notes
+- The tests must be started from `tests/`: its `conftest.py` puts them on a temporary profile. A test file kept anywhere else would
+  run on the real one, so the `env` fixture refuses to start without it.
 - Run the tests, one file at a time (they need the keyboard focus): `.venv-qml/Scripts/python -X utf8 -m pytest tests/test_qml_hub.py`,
-  then `test_qml_hub_more.py`, `test_qml_windows.py` and `test_qml_projects.py` (61 tests, ~35 s; skipped without PySide6).
+  then `test_qml_hub_more.py`, `test_qml_windows.py` and `test_qml_projects.py` (78 tests, ~45 s; skipped without PySide6). With
+  `QT_QPA_PLATFORM=offscreen` and `QT_QPA_FONTDIR=C:/Windows/Fonts` they need no focus and can run at the same time (~15 s); then only
+  `test_closing_the_hub_closes_what_is_open` fails, because offscreen windows can't be raised.
 - Controllers: `runtime.py` (Loop, Dialogs, Var, RowsModel), `forms.py` (Forms.ask(spec) + FormDialog.qml), `tracker.py`,
   `overview.py`, `creation.py`, `sandbox.py`, `datamap.py`, `hub.py`. QML pages expose `move/activate/search/refresh/side`.
 - The grid and the timeline are ListViews of lines, each with its own model; `tracker._draw` fills the one that shows and empties

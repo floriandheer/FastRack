@@ -15,10 +15,20 @@ Item {
     function activate() { business.focusList() }
     function refresh() { business.reload() }
     function search() { business.focusSearch() }
-    Item { id: area; anchors.fill: parent; clip: true }
-    onWidthChanged: Qt.callLater(fit)
-    onHeightChanged: Qt.callLater(fit)
-    function fit() { if (width > 50 && height > 50) business.resize(width, height) }
+    Row {
+        id: heading
+        x: 20; y: 12; height: 30; spacing: 14
+        Text { anchors.verticalCenter: parent.verticalCenter; text: "Business"; color: Theme.fg; font { family: "Segoe UI"; pixelSize: 22; bold: true } }
+        Places { hub: page.hub }
+    }
+    Item {
+        id: area
+        anchors { fill: parent; topMargin: 52 }
+        clip: true
+        onWidthChanged: Qt.callLater(page.fit)
+        onHeightChanged: Qt.callLater(page.fit)
+    }
+    function fit() { if (area.width > 50 && area.height > 50) business.resize(area.width, area.height) }
     Component.onCompleted: { business.show(area); fit() }
     Component.onDestruction: business.hide()
     TapHandler { onPressedChanged: if (pressed) page.touched() }

@@ -1,4 +1,4 @@
-"""The project list and the Selected Project panel.
+"""The project list and the Selected Project panel, which the Overview has too.
 
 What happens to projects is ProjectTrackerApp's own code (see _BORROWED); this class holds the state those methods
 expect and turns it into models for Projects.qml and Details.qml.
@@ -14,7 +14,7 @@ import fastrack_project_explorer as fpe
 import project_focus
 import project_listing
 import project_workflow
-from pipeline_categories import archive_category, category_color, category_emoji, project_type_info
+from pipeline_categories import archive_category, category_color, category_display_name, category_emoji, project_type_info
 from project_reads import SelectionReader
 from shared_logging import get_logger
 from shared_project_db import ProjectDatabase
@@ -61,6 +61,7 @@ class _Shown:
 
 
 STEP_LOOK = ProjectDetailsMixin._STEP_LOOK
+CHANGING = {"rename", "archive", "restore", "promote", "nextStep"}      # what the Overview's rows also show
 
 
 def step_row(step):
@@ -81,6 +82,7 @@ class Tracker(QObject):
     detailsChanged = Signal()
     settingsChanged = Signal()
     deckRequested = Signal(str)
+    worked = Signal(str)                            # one of CHANGING, or a ticked step, was done to this project
     reveal = Signal(bool)                           # scroll to the selected project; True: this is another list
     _found = Signal(int, object)
 
@@ -94,13 +96,15 @@ class Tracker(QObject):
         self._record_windows = {}
         self._statusbar = status
         self.selected_project, self.selected_ids, self._anchor = None, [], None
+        self.listing = True                         # the list is in front. Elsewhere it doesn't say what is selected
         self.selected_categories = set()
         remembered = self.settings.get("remembered_projects", {})
         self._remembered_projects = dict(remembered) if isinstance(remembered, dict) else {}
         self._remember_job = self._keep_visible_id = self._details_shown_for = None
         self._sync_running = False
-        saved = self.settings.get("filter_statuses") or []
-        self.filter_toggles = {k: Var(value=k in saved) for k in ("active", "sandbox", "archived")}
+        saved = self.settings.get("filter_statuses") or ["active"]
+        # One status or all of them. The Tk hub can also save two: then all, so that nothing you saw there is hidden.
+        self.filter_toggles = {k: Var(value=len(saved) > 1 or k in saved) for k in ("active", "sandbox", "archived")}
         self.filter_scopes = set(session.scopes)
         self.filter_physical_subtype = Var(value="all")
         self._search = ""
@@ -174,7 +178,9 @@ class Tracker(QObject):
         """After a rename: show the project again under its new name."""
         pid = (self.selected_project or {}).get("id")
         self._details_shown_for = None
-        if not (pid and self.select_project_by_id(pid)):
+        if not self.listing:
+            self._show(self.db.get_project_by_id(pid) if pid else None)
+        elif not (pid and self.select_project_by_id(pid)):
             self._show(None)
 
     def _display_project_details(self, project):
@@ -223,12 +229,19 @@ class Tracker(QObject):
         ids = {p["id"]: p for p in self.listed}
         kept = [i for i in self.selected_ids if i in ids]
         wanted = (self.selected_project or {}).get("id")
-        if wanted not in ids:
+        if self.listing and wanted not in ids:
             wanted = self._remembered_projects.get(self._memory_key())
-        if wanted in ids:
+        if not self.listing:            # the Overview's project, or the one Business is about, stays selected
+            project = self.db.get_project_by_id(wanted) if wanted else None
+            self.selected_ids = [wanted] if project else []
+            if project is not self._details_shown_for:
+                self._show(project)
+        elif wanted in ids:
             self.selected_ids = kept if wanted in kept else [wanted]
             if ids[wanted] is not self._details_shown_for:
                 self._show(ids[wanted])
+            elif self._remembered_projects.get(self._memory_key()) != wanted:
+                self._remember_project(ids[wanted])     # it was selected on the Overview
         else:
             self.selected_ids = []
             self._show(None)
@@ -340,6 +353,8 @@ class Tracker(QObject):
         if pid not in ids:
             return
         self._column = None
+        if pid != self._keep_visible_id:
+            self._keep_visible_id = None        # see _stay_on: until another project is selected
         if modifier == "ctrl":
             if pid in self.selected_ids and len(self.selected_ids) > 1:
                 self.selected_ids = [i for i in self.selected_ids if i != pid]
@@ -363,8 +378,11 @@ class Tracker(QObject):
         self.refresh_project_list()
 
     @Slot(str)
-    def toggleStatus(self, name):
-        self.filter_toggles[name].set(not self.filter_toggles[name].get())
+    def setStatus(self, name):
+        """List only the active, sandbox or archived projects, or "all"."""
+        for key, var in self.filter_toggles.items():
+            var.set(name in (key, "all"))
+        self._keep_visible_id = None        # only what the filter says
         self._on_filter_changed()
 
     @Slot(str)
@@ -388,15 +406,25 @@ class Tracker(QObject):
 
     # ----- the Selected Project panel
 
-    def _show(self, project):
+    def show_alone(self, project, state=None):
+        """Select a project that needn't be in the list, one of the Overview's, or none. `state`: its workflow, if known."""
+        self._keep_visible_id = None
+        self.selected_ids = [project["id"]] if project else []
+        self._show(project, state)
+        self.selectionChanged.emit()
+
+    def _show(self, project, state=None):
         self.selected_project = self._details_shown_for = project
-        self._detail_data = self._workflow = None
+        self._detail_data, self._workflow = None, state
         self._current_active_path = self._current_raw_path = None
         if project is None:
             self._reader.cancel()
         else:
             self._request_details(project)
-            self._remember_project(project)
+            if self.listing:
+                self._remember_project(project)
+            else:                       # the current project, but not the one you were on in this category
+                self.session.set_project(self._session_project(project))
             stored = self._current_raw_path = project.get("path", "")
             if project.get("status", "active") == "active":
                 self._current_active_path = stored
@@ -431,6 +459,7 @@ class Tracker(QObject):
         step = state.next_step if state else None
         return {
             "pid": p["id"], "name": p.get("project_name") or "-", "client": p.get("client_name") or "",
+            "category": category_display_name(archive_category(p.get("project_type", "")) or ""),
             "facts": [{"label": k, "value": str(v)} for k, v in facts if v], "notes": p.get("notes") or "",
             "activePath": self._current_active_path or "", "rawPath": self._current_raw_path or "",
             "web": web, "website": (data.website if data else "") or "", "starred": project_focus.is_starred(p),
@@ -438,6 +467,7 @@ class Tracker(QObject):
             "sandbox": project_focus.is_sandbox(p), "order": bool(order),
             "hasDetails": data.has_details if data else True, "canInvoice": bool(order or (data and data.can_invoice)),
             "steps": [step_row(s) for s in state.steps] if state else [], "complete": bool(state and state.complete),
+            "ready": bool(active and state and state.steps and state.complete and step is None),    # to archive
             "done": state.done_count if state else 0, "required": state.required_count if state else 0,
             "nextStep": step.name if step else "", "nextConfirm": bool(step and step.action == "confirm"),
             "nextTickable": bool(step and step.allow_tick),
@@ -468,6 +498,8 @@ class Tracker(QObject):
             "copyRaw": lambda: self._copy_path_to_clipboard("raw"),
         }
         commands[command]()
+        if command in CHANGING:
+            self.worked.emit(project["id"])
 
     @Slot()
     def star(self):
@@ -475,7 +507,8 @@ class Tracker(QObject):
 
     @Slot(str, bool)
     def tick(self, key, ticked):
-        self._set_step_ticked(key, ticked)
+        if self._set_step_ticked(key, ticked):
+            self.worked.emit(self.selected_project["id"])
 
     @Slot(str, str)
     def runAction(self, pid, key):
@@ -560,7 +593,7 @@ class Tracker(QObject):
     count = Property(int, lambda s: len(s.listed), notify=listChanged)
     selectedIds = Property("QVariantList", lambda s: s.selected_ids, notify=selectionChanged)
     selected = Property(str, lambda s: (s.selected_project or {}).get("id") or "", notify=selectionChanged)
-    statuses = Property("QVariantList", lambda s: sorted(s._get_active_statuses()), notify=listChanged)
+    status = Property(str, lambda s: "all" if len(on := s._get_active_statuses()) > 1 else next(iter(on), ""), notify=listChanged)
     search = Property(str, lambda s: s._search, notify=listChanged)
     subtype = Property(str, lambda s: s.filter_physical_subtype.get(), notify=listChanged)
     showSubtypes = Property(bool, lambda s: s.selected_categories == {"Physical"} and "client" in s.filter_scopes,

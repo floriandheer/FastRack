@@ -16,7 +16,7 @@ The FastRack keyboard navigation system is designed around these core principles
 - This mirrors gaming conventions where movement and actions are split between hands
 
 #### 2. **Direct Access Over Navigation**
-- **Number keys (1-6)** provide instant filter changes without navigating to filter controls
+- **Number keys (1-7)** provide instant filter changes without navigating to filter controls
 - **Shift+Letter** provides instant category selection without grid navigation
 - Philosophy: If you know what you want, you shouldn't have to navigate to get there
 
@@ -46,9 +46,9 @@ The FastRack keyboard navigation system is designed around these core principles
 ## Shortcut Layers
 
 ```
-Layer 1: Global Filters (always work)
+Layer 1: Global Filters (always work; in the Qt Quick hub 1-7 and ` only on the project pages, where the filters show)
 ├── 1/2/3 = Scope (Personal/Work/All)
-├── 4/5/6 = Toggle Active/Sandbox/Archive
+├── 4/5/6/7 = Status (Active/Sandbox/Archive/All)
 └── Shift+Letter = Category quick select
 
 Layer 2: Panel Navigation (WASD)
@@ -58,14 +58,15 @@ Layer 2: Panel Navigation (WASD)
 Layer 3: Item Navigation (Arrows + Enter)
 ├── Arrows = Navigate within current panel
 ├── Enter = Activate current item (on a tool: same as clicking its name)
-└── Shift+Enter = Open a tool's window (same as its gear)
+└── Shift+Enter = Open a tool's window (same as the icon beside it)
 
 Layer 4: Quick Actions (context-sensitive)
 ├── Ctrl+N = New project (requires selected category)
 ├── G or 0 = Open folder (requires selected category)
 ├── N or . = Open notes (requires selected category)
 ├── / or Ctrl+F = Focus search
-├── Ctrl+D = Open project deck (requires selected project)
+├── Ctrl+D = Pop out: the project's tools in a small window (requires selected project)
+├── Backspace = Back to the Overview or Business you came from (Qt Quick hub)
 ├── F = Star / unstar the selected project(s): keeps them on the Overview board
 ├── Q / E = Collapse/expand left sidebar / Selected Project panel
 ├── ` = Cycle scope
@@ -87,7 +88,9 @@ Layer 4: Quick Actions (context-sensitive)
 | **Ctrl+,** | Open settings |
 | **Ctrl+L** | Open logs folder |
 | **Ctrl+F** | Focus search field |
-| **Ctrl+D** | Open quick-actions deck for the selected project |
+| **Ctrl+D** | Open the selected project's folder and tools in a small window that stays on top ("Pop out", "Deck" in the Tk hub) |
+| **Ctrl+I** | Open the full record of the selected project |
+| **Backspace** | Qt Quick hub: after "Show in its category", back to the Overview (or Business) as it was |
 | **F** | Star / unstar the selected project (several when several are selected; all starred ones unstar). On the Overview board: the selected card |
 | **T** | Toggle project tracker between list and grid view |
 | **Q** | Collapse / expand the left sidebar (categories, operations, tools) |
@@ -105,13 +108,16 @@ Layer 4: Quick Actions (context-sensitive)
 
 ### Status Filters (affects project list)
 
-Each key toggles one filter button on or off; several can be on at once.
+In the Qt Quick hub a key picks one, as a click does. There 1 to 7 and ` do nothing on the Overview, Sandbox, Business and
+Data Manager, which have no such filters. In the Tk hub 4, 5 and 6 each toggle one button on or off, several
+can be on at once, and there is no 7.
 
 | Keys | Action |
 |------|--------|
-| **4** | Toggle Active |
-| **5** | Toggle Sandbox |
-| **6** | Toggle Archive |
+| **4** | Active projects only |
+| **5** | Sandbox projects only |
+| **6** | Archived projects only |
+| **7** | All of them (Qt Quick hub) |
 
 ### Panel Navigation (WASD)
 
@@ -124,7 +130,7 @@ Each key toggles one filter button on or off; several can be on at once.
 
 **Note:** Categories and Operations are one panel: the arrows move through all of their squares, so you never need W/S to get from a category to Business or Data Manager. When in the Project Tracker: W goes to Categories & Operations (top), S goes to Tools (bottom), and A returns to the last selected left panel.
 
-**Side panel:** D from the tracker (or the Data Manager's map) moves into the side panel on the right, unfolding it if it was folded. It needs a selected project (or dataset); without one, D stays on the list. There W/S and Up/Down move through its buttons and links, Left/Right move between the ones sharing a row (Open Folder | Deck, Project Details | Print), Enter clicks, Shift+Enter right-clicks (copy a path, edit the website URL), and A or Esc go back to the list. The Sandbox browser's Selected Item panel isn't reachable this way.
+**Side panel:** D from the tracker (or the Data Manager's map) moves into the side panel on the right, unfolding it if it was folded. It needs a selected project (or dataset); without one, D stays on the list. There W/S and Up/Down move through its buttons and links, Left/Right move between the ones sharing a row (Open folder | Pop out, Details document | Print), Enter clicks, Shift+Enter right-clicks (copy a path, edit the website URL), and A or Esc go back to the list. The Sandbox browser's Selected Item panel isn't reachable this way.
 
 ### In-Panel Navigation (Arrows)
 
@@ -134,7 +140,7 @@ Each key toggles one filter button on or off; several can be on at once.
 | **Tools** | Move through list | - | Run tool (as clicking its name); **Shift+Enter** opens its window |
 | **Tracker (grid)** | Move by row | Move by 1 | Open project folder |
 | **Tracker (list)** | Move 1 row | — | Open project folder |
-| **Overview** | Move through the list | Previous / next category (All categories first) | Show the project in its category, selected (**G**: its folder, **F**: star, **Ctrl+I**: its record, **D**: into its Selected Project panel) |
+| **Overview** | Move through the list | Previous / next category (All first; last in the Qt Quick hub) | Show the project in its category, selected (**G**: its folder, **F**: star, **Ctrl+I**: its full record, **Backspace**: back here, **D**: into its Selected Project panel) |
 | **Side panel** | Move through its items (W/S too) | Between items on one row | Click (**Shift+Enter**: right-click) |
 
 ### Category Quick Select (Shift+Letter)
@@ -178,7 +184,7 @@ Left Panel (W/S cycle):        Right Panel:
 └─────────────────────┘       └─────────────────────┘       └──────────────┘
 ```
 
-Note: Scope (1/2/3) and Status (4/5/6) filters are **not** in WASD navigation - they're direct access via number keys.
+Note: Scope (1/2/3) and Status (4/5/6/7) filters are **not** in WASD navigation - they're direct access via number keys.
 
 The project list also syncs itself with the folders on disk shortly after startup and whenever the FastRack window comes back to the front, so a folder made, renamed or moved in Explorer shows up without pressing F5.
 

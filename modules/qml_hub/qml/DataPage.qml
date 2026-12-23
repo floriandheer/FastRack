@@ -23,6 +23,7 @@ RowLayout {
         RowLayout {
             spacing: 6
             Text { text: "Data Manager"; color: Theme.fg; font { pixelSize: 22; bold: true } }
+            Places { hub: page.hub; compact: page.width < 1000 }
             Text { Layout.fillWidth: true; leftPadding: 8; elide: Text.ElideRight; text: "Where your data lives, and what moves it"; color: Theme.muted; font.pixelSize: 13 }
             FlatButton { text: "Rescan"; hint: page.map.scanHint; onHinted: t => page.hint(t); onClicked: page.map.rescan() }
             FlatButton { text: "Groups"; onClicked: page.map.editList("groups", "") }
@@ -147,7 +148,7 @@ RowLayout {
             Repeater { model: page.p.tools || []
                 Row { id: tool; required property var modelData; spacing: 4
                     FlatButton { width: 294 - (gear.visible ? 36 : 0); alignLeft: true; text: tool.modelData.icon + "  " + tool.modelData.name; onClicked: page.map.runTool(tool.modelData.ref, false) }
-                    FlatButton { id: gear; visible: tool.modelData.gear; width: 32; text: "\u2699"; hint: "Open this tool's window"; onHinted: t => page.hint(t); onClicked: page.map.runTool(tool.modelData.ref, true) } } }
+                    FlatButton { id: gear; visible: tool.modelData.gear; width: 32; text: "\ud83d\uddd7"; hint: "Open this tool's window"; onHinted: t => page.hint(t); onClicked: page.map.runTool(tool.modelData.ref, true) } } }
             Heading { text: "WHERE IT LIVES" }
             Text { visible: !(page.p.places || []).length; text: "Not mapped yet. Click a cell in its row."; color: Theme.muted; font.pixelSize: 12 }
             Repeater { model: page.p.places || []

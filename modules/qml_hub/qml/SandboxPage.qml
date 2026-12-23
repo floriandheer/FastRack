@@ -65,13 +65,13 @@ RowLayout {
         RowLayout {
             spacing: 8
             Text { text: "Sandbox"; color: Theme.fg; font { pixelSize: 22; bold: true } }
+            Places { hub: page.hub; compact: page.width < 1000 }
             Text { Layout.fillWidth: true; elide: Text.ElideRight; text: page.box.countText; color: Theme.muted; font.pixelSize: 13 }
-            Field { id: filter; Layout.preferredWidth: 260; placeholderText: "Filter by name, tag or note  ( / )"; onTextEdited: page.box.setFilter(text)
+            Field { id: filter; Layout.fillWidth: true; Layout.minimumWidth: 70; Layout.maximumWidth: 260; placeholderText: "Filter by name, tag or note  ( / )"; onTextEdited: page.box.setFilter(text)
                     Keys.onEscapePressed: { clear(); page.box.setFilter(""); page.touched() } Keys.onReturnPressed: page.touched(); Keys.onDownPressed: page.touched() }
             SizeSlider { from: page.box.gridView ? 100 : 80; to: page.box.gridView ? 225 : 200
                      value: page.box.gridView ? page.box.gridScale : page.box.listScale; onMoved: page.box.setView(page.box.gridView ? "grid_scale" : "list_scale", Math.round(value)) }
             FlatButton { text: page.box.gridView ? "List" : "Grid"; onClicked: page.toggleView() }
-            FlatButton { text: "Open in Explorer"; onClicked: page.box.openRoot() }
         }
         Row {
             visible: page.box.gridView && !page.box.filtering
@@ -92,11 +92,11 @@ RowLayout {
                 anchors.fill: parent
                 visible: page.box.gridView; model: visible ? page.box.rows : null
                 onModelChanged: page.sync()
-                cellWidth: card + 12; cellHeight: card + 12
+                cellWidth: card + 12; cellHeight: card * 0.9 + 12
                 clip: true; reuseItems: true; currentIndex: -1; highlightFollowsCurrentItem: false
                 boundsBehavior: Flickable.StopAtBounds
                 ScrollBar.vertical: ScrollBar {}
-                delegate: Rectangle {
+                delegate: Rectangle {       // no card around it: only the hovered and the selected one have a background
                     id: cell
                     required property int index
                     required property string path
@@ -108,14 +108,14 @@ RowLayout {
                     required property string sub
                     required property bool note
                     readonly property real unit: width / 120
-                    width: grid.card; height: grid.card
-                    color: GridView.isCurrentItem ? Theme.picked : cellArea.containsMouse ? Theme.hover : Theme.card
+                    width: grid.card; height: grid.card * 0.9
+                    radius: 8
+                    color: GridView.isCurrentItem ? Theme.picked : cellArea.containsMouse ? Theme.raised : "transparent"
                     border { width: GridView.isCurrentItem ? 2 : 0; color: Theme.accent }
-                    Rectangle { width: parent.width; height: 3; color: cell.tint }
-                    Text { anchors.horizontalCenter: parent.horizontalCenter; y: 14 * cell.unit; text: cell.icon; color: cell.tint; font.pixelSize: 26 * cell.unit }
-                    Text { anchors { right: parent.right; rightMargin: 6; top: parent.top; topMargin: 7 } text: cell.version + (cell.note ? " \u270e" : ""); color: Theme.muted; font.pixelSize: 9 * cell.unit }
-                    Text { x: 6; y: 54 * cell.unit; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WrapAtWordBoundaryOrAnywhere; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: cell.name; color: Theme.fg; font { pixelSize: 10.5 * cell.unit; bold: true } }
-                    Text { x: 6; width: parent.width - 12; anchors { bottom: parent.bottom; bottomMargin: 6 * cell.unit } horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: cell.tags || cell.sub; color: Theme.muted; font.pixelSize: 9 * cell.unit }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter; text: cell.icon; color: cell.tint; font.pixelSize: 44 * cell.unit }
+                    Text { anchors { right: parent.right; rightMargin: 3; top: parent.top; topMargin: 7 } text: cell.version + (cell.note ? " \u270e" : ""); color: Theme.muted; font.pixelSize: 9 * cell.unit }
+                    Text { id: label; x: 6; y: 61 * cell.unit; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WrapAtWordBoundaryOrAnywhere; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: cell.name; color: Theme.fg; font { pixelSize: 10.5 * cell.unit; bold: true } }
+                    Text { x: 6; width: parent.width - 12; anchors.top: label.bottom; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: cell.tags || cell.sub; color: Theme.muted; font.pixelSize: 9 * cell.unit }
                     MouseArea {
                         id: cellArea
                         anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -147,7 +147,7 @@ RowLayout {
                     required property bool folder
                     required property bool open
                     required property int depth
-                    width: ListView.view.width; height: 32 * list.unit
+                    width: ListView.view.width; height: 32 * list.unit; radius: 6
                     color: ListView.isCurrentItem ? Theme.picked : lineArea.containsMouse ? Theme.hover : "transparent"
                     MouseArea {
                         id: lineArea

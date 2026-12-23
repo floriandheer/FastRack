@@ -9,6 +9,7 @@ ColumnLayout {
     readonly property bool gridView: tracker.gridView
     readonly property var chosen: tracker.selectedIds
     signal touched()
+    signal back()
     spacing: 12
 
     function reveal(fresh) {
@@ -37,58 +38,76 @@ ColumnLayout {
 
     RowLayout {
         spacing: 8
-        Text { text: page.hub.title; color: Theme.fg; font { pixelSize: 22; bold: true } }
-        Text { Layout.fillWidth: true; elide: Text.ElideRight; color: Theme.muted; font.pixelSize: 13
+        FlatButton { id: backButton; objectName: "back"; visible: page.hub.backLabel !== ""; text: "\u2039  " + page.hub.backLabel; hint: "Back to " + page.hub.backLabel + " (Backspace)"
+                     onHinted: t => page.hub.set_hint(t); onClicked: { page.hub.set_hint(""); page.back() } }
+        Text { id: title; Layout.fillWidth: true; Layout.maximumWidth: implicitWidth; Layout.minimumWidth: Math.min(implicitWidth, 90)
+               text: page.hub.title; elide: Text.ElideRight; color: Theme.fg; font { pixelSize: 22; bold: true } }
+        Places { id: places; hub: page.hub; compact: page.width < 820 }
+        Item { visible: page.width < 400; Layout.fillWidth: true }
+        Text { visible: page.width >= 400; Layout.fillWidth: true; elide: Text.ElideRight; color: Theme.muted; font.pixelSize: 13
                text: page.tracker.count + (page.tracker.count === 1 ? " project" : " projects")
                      + (page.tracker.selectedIds.length > 1 ? "  \u00b7  " + page.tracker.selectedIds.length + " selected" : "") }
-        SizeSlider {
-            from: page.gridView ? 260 : 100; to: page.gridView ? 560 : 200
-            value: page.gridView ? page.tracker.cardWidth : page.tracker.listScale
-            onMoved: page.tracker.setSetting(page.gridView ? "card_width" : "list_scale", Math.round(value))
-        }
-        FlatButton { text: page.gridView ? "List" : "Grid"; onClicked: page.tracker.setSetting("view_mode", page.gridView ? "list" : "grid") }
-    }
-    Flow {
-        Layout.fillWidth: true
-        spacing: 6
         Field {
             id: searchField
-            width: 240
-            placeholderText: "Search projects  ( / )"
+            objectName: "search"
+            Layout.preferredWidth: Math.max(70, Math.min(260, page.width - title.implicitWidth - places.width - (backButton.visible ? backButton.width + 8 : 0) - 270))
+            placeholderText: "Search  ( / )"
             onTextEdited: page.tracker.setSearch(text)
             Keys.onEscapePressed: { clear(); page.tracker.setSearch(""); page.touched() }
             Keys.onReturnPressed: page.touched()
             Keys.onDownPressed: page.touched()
         }
-        Item { width: 8; height: 1 }
-        Repeater {
-            model: [["personal", "Personal"], ["client", "Work"]]
-            FlatButton { required property var modelData; text: modelData[1]; on: page.hub.scopes.includes(modelData[0]); onClicked: page.hub.toggleScope(modelData[0]) }
+        SizeSlider {
+            visible: page.width >= 400
+            from: page.gridView ? 260 : 100; to: page.gridView ? 560 : Math.max(105, Math.min(200, Math.round(list.fits * 100)))
+            value: page.gridView ? page.tracker.cardWidth : page.tracker.listScale
+            onMoved: page.tracker.setSetting(page.gridView ? "card_width" : "list_scale", Math.round(value))
         }
-        Item { width: 8; height: 1 }
-        Repeater {
-            model: [["active", "Active"], ["sandbox", "Sandbox"], ["archived", "Archive"]]
-            FlatButton { required property var modelData; text: modelData[1]; on: page.tracker.statuses.includes(modelData[0]); onClicked: page.tracker.toggleStatus(modelData[0]) }
+        FlatButton { text: page.gridView ? "List" : "Grid"; onClicked: page.tracker.setSetting("view_mode", page.gridView ? "list" : "grid") }
+    }
+    Flow {                          // the filters: one choice each. The keys 1 to 7 are in this order
+        Layout.fillWidth: true
+        spacing: 10
+        Segments {
+            objectName: "scopeFilter"
+            options: [["personal", "Personal", "Only personal projects (1)"], ["client", "Work", "Only work projects (2)"], ["all", "All", "Personal and work projects (3)"]]
+            value: page.hub.scopes.length === 1 ? page.hub.scopes[0] : "all"
+            onPicked: key => page.hub.setScopes(key === "all" ? ["personal", "client"] : [key])
+            onHinted: t => page.hub.set_hint(t)
         }
-        Item { width: 8; height: 1; visible: page.tracker.showSubtypes }
-        Repeater {
-            model: page.tracker.showSubtypes ? [["all", "All"], ["Order", "Order"], ["Product", "Product"], ["Project", "Project"]] : []
-            FlatButton { required property var modelData; text: modelData[1]; on: page.tracker.subtype === modelData[0]; onClicked: page.tracker.setSubtype(modelData[0]) }
+        Segments {
+            objectName: "statusFilter"
+            options: [["active", "Active", "Only active projects (4)"], ["sandbox", "Sandbox", "Only sandbox projects (5)"], ["archived", "Archive", "Only archived projects (6)"], ["all", "All", "Active, sandbox and archived projects (7)"]]
+            value: page.tracker.status
+            onPicked: key => page.tracker.setStatus(key)
+            onHinted: t => page.hub.set_hint(t)
+        }
+        Segments {
+            objectName: "subtypeFilter"
+            visible: page.tracker.showSubtypes
+            options: [["Order", "Order"], ["Product", "Product"], ["Project", "Project"], ["all", "All"]]
+            value: page.tracker.subtype
+            onPicked: key => page.tracker.setSubtype(key)
         }
     }
     Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        Rectangle {
+        Rectangle {                 // over the list, so small: it says what it is for under the mouse
             id: plus
             objectName: "newProject"
             z: 2
-            anchors { right: parent.right; bottom: parent.bottom; rightMargin: 20; bottomMargin: 20 }
-            width: 44; height: 44
+            anchors { right: parent.right; bottom: parent.bottom; rightMargin: 26; bottomMargin: 20 }
+            width: plusArea.containsMouse ? 60 + plusLabel.implicitWidth : 44; height: 44; radius: 10
             visible: page.tracker.canCreate
-            color: plusArea.containsMouse ? Qt.lighter("#3fb950", 1.15) : "#3fb950"
-            Rectangle { anchors.centerIn: parent; width: 20; height: 5; color: "white" }
-            Rectangle { anchors.centerIn: parent; width: 5; height: 20; color: "white" }
+            color: plusArea.containsMouse ? Qt.lighter(Theme.green, 1.25) : Theme.green
+            Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+            Behavior on color { ColorAnimation { duration: 90 } }
+            Rectangle { z: -1; anchors { fill: parent; margins: -3 } radius: 13; color: Theme.bg }      // clear of the card under it
+            Rectangle { x: 14; y: 21; width: 16; height: 2; radius: 1; color: Theme.fg }
+            Rectangle { x: 21; y: 14; width: 2; height: 16; radius: 1; color: Theme.fg }
+            Text { id: plusLabel; x: 44; width: Math.max(0, parent.width - x); height: parent.height; verticalAlignment: Text.AlignVCenter; clip: true
+                   text: "New project"; color: Theme.fg; font { family: "Segoe UI"; pixelSize: 13 } }
             MouseArea { id: plusArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         onEntered: page.hub.set_hint("New project (Ctrl+N)"); onExited: page.hub.set_hint(""); onClicked: page.hub.newProject() }
         }
@@ -144,11 +163,14 @@ ColumnLayout {
             id: list
             anchors.fill: parent
             visible: !page.gridView
-            readonly property real unit: page.tracker.listScale / 100
+            // Little room: smaller lines than asked for, then the kind as an icon only, then just the names.
+            readonly property real fits: Math.max(0.8, (width - 14) / 670)
+            readonly property real unit: Math.min(page.tracker.listScale / 100, fits)
+            readonly property int detail: width < 480 * unit ? 0 : width < 700 * unit ? 1 : 2
             readonly property bool byDate: page.tracker.sortColumn === "date"
             readonly property real nameX: 180 * unit
-            readonly property real room: Math.min(width - 14 - nameX - 110 * unit, 860 * unit)      // for name, client and kind
-            readonly property var at: [byDate ? 0 : 14 * unit, nameX, nameX + room * 0.42, nameX + room * 0.72, nameX + room]
+            readonly property real room: Math.min(width - 14 - nameX - (detail ? 110 : 30) * unit, 860 * unit)      // for name, client and kind
+            readonly property var at: [byDate ? 0 : 14 * unit, nameX, nameX + room * [1, 0.55, 0.42][detail], nameX + room * [1, 0.92, 0.72][detail], nameX + room]
             readonly property int count: rows.count
             function forceLayout() { rows.forceLayout() }
             function positionViewAtEnd() { rows.positionViewAtEnd() }
@@ -159,6 +181,7 @@ ColumnLayout {
                 Text {
                     required property var modelData
                     required property int index
+                    visible: index < list.detail + 2
                     x: list.at[index]; height: 24; verticalAlignment: Text.AlignVCenter
                     text: modelData[1] + (page.tracker.sortColumn === modelData[0] ? page.tracker.sortReverse ? "  \u25be" : "  \u25b4" : "")
                     color: Theme.muted; font { pixelSize: 12; bold: true }
@@ -180,7 +203,7 @@ ColumnLayout {
                     width: ListView.view.width - 14
                     project: cells[0]; apart: heading !== "" && index > 0
                     chosen: page.chosen.includes(p.pid)
-                    byDate: list.byDate; at: list.at; unit: list.unit
+                    byDate: list.byDate; at: list.at; unit: list.unit; detail: list.detail
                     onClicked: m => { page.touched(); page.tracker.choose(p.pid, page.modifier(m)) }
                     onOpened: page.tracker.openFolderOf(p.pid)
                 }

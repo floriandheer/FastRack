@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("PySide6")
-from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtCore import Q_ARG, QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 
-from test_qml_hub import clean, env, key, make, until  # noqa: F401 (fixtures)
+from test_qml_hub import ROOT, activate, clean, env, key, make, until  # noqa: F401 (fixtures)
 
 
 def items(root, test):
@@ -67,13 +67,15 @@ def test_archive_and_next_step_from_the_overview(env):
     before = len(env.opened)
     env.hub.dialogs.auto = lambda *a: 0
     try:
-        board.do("nextStep")
-        board.do("archive")
+        env.tracker.do("nextStep")
+        env.tracker.do("archive")
     finally:
         env.hub.dialogs.auto = env.answers
     project = env.tracker.db.get_project_by_id(pid)
     assert project["status"] == "archived" and env.archive in Path(project["path"]).parents
     assert board.selected == "" and len(env.opened) >= before
+    assert env.tracker.selected_project is None and not env.tracker.details       # off the board, so out of the panel
+    assert all(r["pid"] != pid for r in board.rows.rows)
 
 
 def test_note_goes_to_the_category_log(env, tmp_path, monkeypatch):
@@ -93,8 +95,59 @@ def test_deck_window(env):
     env.tracker.do("deck")
     QTest.qWait(80)
     deck = [w for w in QGuiApplication.topLevelWindows() if w not in before and w.isVisible()]
-    assert len(deck) == 1
+    assert len(deck) == 1 and deck[0].title() == "Decked"
+    for _ in range(3):              # nothing else refers to it: QML would clean it up
+        env.engine.collectGarbage()
+        QTest.qWait(20)
+    assert deck[0] in QGuiApplication.topLevelWindows() and deck[0].isVisible()
     deck[0].close()
+    QTest.qWait(40)
+    assert env.window.property("decks").toVariant() == []
+
+
+def test_tools_that_need_a_project_are_not_in_the_tools_list(env):
+    from ui_pipeline_categories import PIPELINE_CATEGORIES
+    for category in env.hub._keys:
+        env.hub.select(category, False)
+        data = PIPELINE_CATEGORIES[category]
+        for tool in env.hub.tools:
+            scripts = data["subcategories"][tool["sub"]]["scripts"] if tool["sub"] else data["scripts"]
+            assert scripts[tool["key"]].get("context") != "project", (category, tool["name"])
+    env.hub.select("AUDIO", False)
+    names = [t["name"] for t in env.hub.tools]
+    assert "Traktor Stems" in names and names.count("Import Recording") == 1
+    # The keyboard isn't left in a list that is now empty.
+    env.window.enter("tools")
+    env.window.enter("content")
+    assert env.window.property("lastLeft") == "tools"
+    env.hub.select("PHOTO", False)
+    assert env.hub.tools == [] and env.window.property("panel") == "content"
+    key(env, Qt.Key_A)
+    assert env.window.property("panel") == "categories"
+    assert env.warnings == []
+
+
+def test_filter_keys_only_work_where_the_filters_show(env):
+    t, scopes = env.tracker, lambda: sorted(env.hub.session.scopes)
+    env.hub.select("VISUAL", False)
+    env.hub.setScopes(["personal", "client"])
+    t.setStatus("active")
+    for category in ("OVERVIEW", "SANDBOX", "BUSINESS", "DATA"):
+        env.hub.select(category, False)
+        QTest.qWait(60)
+        env.window.home()
+        for k in (Qt.Key_1, Qt.Key_2, Qt.Key_QuoteLeft, Qt.Key_5, Qt.Key_6, Qt.Key_7):
+            key(env, k)
+            assert (scopes(), t.status) == (["client", "personal"], "active"), (category, k)
+    env.hub.select("VISUAL", False)
+    key(env, Qt.Key_1)
+    key(env, Qt.Key_6)
+    assert (scopes(), t.status) == (["personal"], "archived")
+    key(env, Qt.Key_3)
+    key(env, Qt.Key_4)
+    assert (scopes(), t.status) == (["client", "personal"], "active")
+    QTest.qWait(500)        # Data's rows are made in the background; leaving before that makes Qt warn
+    assert env.warnings == []
 
 
 def test_mode_switch(env, monkeypatch):
@@ -104,6 +157,54 @@ def test_mode_switch(env, monkeypatch):
     monkeypatch.setattr(module.ConfigManager, "update_settings", lambda _s, **o: saved.append(o))
     monkeypatch.setattr(type(env.hub), "_is_mode_locked", lambda _s, _m: False)
     assert env.hub.setMode(index, "in") and saved == [{"last_mode": "in"}]
+
+
+def test_each_filter_is_one_choice(env):
+    t, scopes = env.tracker, lambda: sorted(env.hub.session.scopes)
+    make(env, "PHYSICAL", name="Filtered")
+    env.hub.setScopes(["personal", "client"])
+    t.setStatus("active")
+
+    def pick(strip, choice):
+        env.window.grabWindow()         # lays everything out, also on a locked screen
+        bar = items(env.window.contentItem(), lambda i: i.objectName() == strip)[0]
+        click(env, items(bar, lambda i: i.objectName() == "segment-" + choice)[0])
+        return bar.property("value")
+
+    for strip, choices, now in (
+            ("statusFilter", ("sandbox", "archived", "all", "active"), lambda: t.status),
+            ("subtypeFilter", ("Order", "Product", "Project", "all"), lambda: t.subtype),
+            ("scopeFilter", ("client", "personal", "all"), lambda: scopes()[0] if len(scopes()) == 1 else "all")):
+        for choice in choices:
+            assert pick(strip, choice) == now() == choice
+            assert pick(strip, choice) == now() == choice       # again: it can't be switched off
+    assert any(p["project_name"] == "Filtered" for p in t.listed)
+    assert t.settings.get("filter_statuses") == ["active"]
+
+
+def test_an_archived_project_leaves_the_active_ones(env):
+    other, pid = make(env, name="Stays")["id"], make(env, name="Leaves")["id"]
+    env.tracker.setStatus("active")
+    env.tracker.choose(pid, "")
+    env.answers.next = [0, 0]
+    env.tracker.do("archive")
+    listed = lambda: {p["id"] for p in env.tracker.listed}      # noqa: E731
+    assert {other, pid} <= listed()             # until another is picked
+    env.tracker.choose(other, "")
+    env.tracker.refresh_project_list()
+    assert other in listed() and pid not in listed()
+
+
+def test_two_statuses_saved_by_the_tk_hub_open_as_all(env):
+    from qml_hub.tracker import Tracker
+    settings, saved = env.tracker.settings, env.tracker.settings.get("filter_statuses")
+    try:
+        for stored, status in ((["active", "sandbox"], "all"), (["archived"], "archived"), ([], "active")):
+            settings.set("filter_statuses", stored)
+            fresh = Tracker(env.hub.root, type(env.hub.session)(), lambda *a: None, lambda *a: None)
+            assert fresh.status == status
+    finally:
+        settings.set("filter_statuses", saved)
 
 
 def test_sidebar_shift_click_and_header(env):
@@ -118,6 +219,103 @@ def test_sidebar_shift_click_and_header(env):
     assert list(env.hub.session.categories) == ["AUDIO"]
 
 
+def named(env, name):
+    env.window.grabWindow()         # lays everything out, also on a locked screen
+    return next(iter(items(env.window.contentItem(), lambda i: i.objectName() == name)), None)
+
+
+def test_overview_and_sandbox_on_top(env):
+    """They are about every category, so they are side by side above the tiles of the categories."""
+    hub, w = env.hub, env.window
+    assert [[i["key"] for i in s["items"]] for s in hub.sidebar][0] == ["OVERVIEW", "SANDBOX"] == hub._keys[:2]
+    hub.select("VISUAL", False)
+    QTest.qWait(40)
+    top = [named(env, "tile_" + k) for k in ("OVERVIEW", "SANDBOX", "VISUAL")]
+    at = [t.mapToScene(QPointF(0, 0)) for t in top]
+    assert at[0].y() == at[1].y() < at[2].y() and at[0].x() == at[2].x() < at[1].x()
+    click(env, top[0])
+    assert hub.view == "overview" and top[0].property("on") and w.property("panel") == "categories"
+    under = hub._keys[2:4]
+    for k, now in ((Qt.Key_Right, "SANDBOX"), (Qt.Key_Down, under[1]), (Qt.Key_Left, under[0]), (Qt.Key_Up, "OVERVIEW"),
+                   (Qt.Key_Up, "OVERVIEW"), (Qt.Key_Left, "OVERVIEW"), (Qt.Key_Down, under[0])):
+        key(env, k)
+        assert hub.session.categories == [now]
+    hub.select("OVERVIEW", True)            # never together with a category
+    assert hub.session.categories == ["OVERVIEW"]
+    hub.select("WEB", True)
+    assert hub.session.categories == ["WEB"]
+    key(env, Qt.Key_O, Qt.ShiftModifier)
+    assert hub.view == "overview" and w.property("panel") == "categories"
+    assert env.warnings == []
+
+
+def test_overview_removed_in_settings(env, monkeypatch):
+    import pipeline_layout
+    layout = pipeline_layout.remove_item(pipeline_layout.current_layout(), "Overview")
+    try:
+        with monkeypatch.context() as m:
+            m.setattr(pipeline_layout, "current_layout", lambda: layout)
+            env.hub._load_sidebar()
+        env.hub.select("SANDBOX", False)
+        QTest.qWait(40)
+        assert "OVERVIEW" not in env.hub._keys and named(env, "tile_OVERVIEW") is None
+        assert named(env, "tile_SANDBOX").width() > 2 * named(env, "tile_VISUAL").width()     # the row to itself
+    finally:
+        env.hub._load_sidebar()
+        env.hub.select("VISUAL", False)
+
+
+def test_overview_always_opens_on_all_projects(env):
+    hub, board = env.hub, env.hub.overview
+    make(env, name="OnTheBoard")
+    env.tracker.settings.set("overview_category", "Audio")          # the Tk hub's own filter
+    tile = named(env, "tile_OVERVIEW")
+    ways = {"tile": lambda: click(env, tile), "tile again": lambda: click(env, tile),
+            "keys": lambda: key(env, Qt.Key_O, Qt.ShiftModifier),
+            "up": lambda: (hub.select(hub._keys[2], False), hub.moveCategory(0, -1))}
+    for way, go in ways.items():
+        go()
+        assert hub.view == "overview" and board.filter == "*" and len(board.rows.rows) == board.board.count > 0, way
+        board.setCategory("Audio")
+        assert board.filter == "Audio" and len(board.rows.rows) < board.board.count
+        hub.refresh()
+        hub.activated()
+        assert board.filter == "Audio", way         # it stays while you are here
+        if way != "tile":
+            hub.select("VISUAL", False)
+    assert env.tracker.settings.get("overview_category") == "Audio"
+    assert env.warnings == []
+
+
+def test_overview_rows_have_the_colour_of_their_category(env):
+    from pipeline_categories import category_color
+    wanted = {make(env, c, name="Tinted", **f)["id"]: category_color(c.capitalize())
+              for c, f in (("VISUAL", {}), ("AUDIO", {}), ("PHOTO", dict(location="Gent", activity="Tinted", importCard=False)))}
+    env.hub.select("OVERVIEW", False)
+    rows = {r["pid"]: r for r in env.hub.overview.rows.rows}
+    assert {pid: rows[pid]["tint"] for pid in wanted} == wanted and len(set(wanted.values())) == 3
+    assert all(rows[pid]["icon"] for pid in wanted)
+
+
+@pytest.mark.parametrize("saved, starts", [(["OVERVIEW"], ["OVERVIEW"]), (["OVERVIEW", "WEB"], ["WEB"]), (["GONE"], ["VISUAL"])])
+def test_it_starts_where_it_was(env, saved, starts):
+    from qml_hub.hub import Hub
+    config = env.hub.config_manager.config
+    kept = config.get("last_selected_categories")
+    config["last_selected_categories"] = saved
+    env.hub.config_manager._save_config()
+    try:
+        code = ("import sys; sys.path[:0] = [r'%s', r'%s']\n"
+                "import fastrack_hub_qml, os\n"
+                "hub = fastrack_hub_qml.create(live=False)[-1]\n"
+                "print('starts', hub.session.categories, flush=True); os._exit(0)" % (ROOT, ROOT / "modules"))
+        out = subprocess.run([sys.executable, "-X", "utf8", "-c", code], capture_output=True, text=True, timeout=30)
+        assert f"starts {starts}" in out.stdout, out.stderr[-600:]
+    finally:
+        config["last_selected_categories"] = kept
+        env.hub.config_manager._save_config()
+
+
 def test_function_keys(env, monkeypatch):
     done = []
     hub = type(env.hub)
@@ -130,9 +328,9 @@ def test_function_keys(env, monkeypatch):
     QTest.qWait(80)
     window = env.hub._settings_window
     assert window.winfo_exists()
+    activate(window._popup)
     QTest.keyClick(window._popup, Qt.Key_Escape)
-    QTest.qWait(40)
-    assert not window.winfo_exists()
+    until(lambda: not window.winfo_exists(), 2000)
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="asks Windows for the key")
@@ -192,29 +390,161 @@ def test_print_preview_opens_in_its_own_process(env):
             process.kill()
 
 
-def test_sidebar_tiles_and_strips(env, monkeypatch):
+def test_sidebar_tiles_and_the_places_beside_the_title(env, monkeypatch):
+    from ui_pipeline_categories import PIPELINE_CATEGORIES
     env.hub.select("PHOTO", False)
     QTest.qWait(60)
-    env.window.grabWindow()
-    by_name = lambda name: next((i for i in items(env.window.contentItem(), lambda i: i.objectName() == name)), None)
-    square, banner = by_name("tile_VISUAL"), by_name("tile_OVERVIEW")
-    assert square.height() > 100 and square.width() > 100 and banner.width() > 2 * square.width()
-    assert by_name("folderStrip").property("text").startswith("Photo") and by_name("settingsStrip")
-    bottom = lambda i: i.mapToScene(QPointF(0, i.height())).y()
-    assert bottom(by_name("notesStrip")) > bottom(by_name("tile_DATA"))
+    tiles = [named(env, "tile_" + k) for k in ("VISUAL", "SANDBOX", "DATA")]
+    assert {(t.width(), t.height()) for t in tiles} == {(130, 58)}
+    assert named(env, "tools") is None              # Photo has none, so no empty box
+    shown = lambda name: named(env, name)
+    folder, notes = shown("folderButton"), shown("notesButton")
+    assert folder.property("text") == "Folder" and notes.property("text") == "Notes" and shown("settingsButton")
     done = []
     monkeypatch.setattr(type(env.hub), "open_note", lambda _s, key: done.append(key))
-    bar = by_name("notesStrip")
-    while bar.metaObject().indexOfProperty("boxHeight") < 0:
-        bar = bar.parentItem()
-    env.window.grabWindow()
-    bar.setProperty("contentY", max(0, bar.property("contentHeight") - bar.height()))
-    env.window.grabWindow()
-    click(env, by_name("notesStrip"))
-    assert done == ["PHOTO"]
+    monkeypatch.setattr(type(env.hub), "open_folder", lambda _s, path: done.append(path))
+    click(env, notes)
+    click(env, folder)
+    assert done == ["PHOTO", PIPELINE_CATEGORIES["PHOTO"]["folder_path"]]
     env.hub.select("VISUAL", False)
     QTest.qWait(40)
-    assert by_name("settingsStrip") is None and by_name("notesStrip").property("text") == "Visual Notes"
+    assert shown("settingsButton") is None and named(env, "tools")
+    env.hub.select("WEB", True)                             # which one is it about?
+    assert shown("notesButton").property("text") == "Web notes" and shown("folderButton").property("text") == "Web folder"
+    for page, places in (("BUSINESS", 2), ("SANDBOX", 2), ("OVERVIEW", 1), ("DATA", 1)):
+        env.hub.select(page, False)
+        QTest.qWait(80)
+        env.window.grabWindow()
+        assert bool(shown("notesButton")) and bool(shown("folderButton")) == (places == 2), page
+    assert env.warnings == []
+
+
+def test_one_panel_for_the_overview_and_the_categories(env):
+    """A project selected on the Overview is the selected project: also in its own category, but not in another."""
+    starred = make(env, "AUDIO", name="Boarded1")["id"]
+    env.tracker.star()
+    other = make(env, name="LeftHere")["id"]
+    assert env.tracker.selected == other
+    env.hub.select("OVERVIEW", False)
+    board = env.hub.overview
+    until(lambda: not board.busy)
+    board.select(starred)
+    assert env.tracker.details["pid"] == starred and env.tracker.selected == board.selected == starred
+    assert env.hub.session.project["id"] == starred and named(env, "showInCategory")
+    env.hub.refresh()
+    until(lambda: not board.busy)
+    env.hub.activated()
+    until(lambda: not board.busy)
+    assert env.tracker.details["pid"] == board.selected == starred      # not back to the one of the list
+    env.hub.dialogs.auto = lambda kind, *a: "Renamed here" if kind == "text" else 0
+    try:
+        env.tracker.do("rename")
+    finally:
+        env.hub.dialogs.auto = env.answers
+    until(lambda: not board.busy)
+    assert env.tracker.details["name"] == board.rows.get(board.rows.find(starred))["name"] == "Renamed here"
+    env.hub.select("VISUAL", False)
+    assert env.tracker.selected == other and named(env, "showInCategory") is None       # where you left Visual
+    make(env, "AUDIO", name="Later")
+    env.hub.select("OVERVIEW", False)
+    board.select(starred)
+    env.hub.select("AUDIO", False)
+    assert env.tracker.selected == starred
+    env.hub.select("OVERVIEW", False)
+    board.select(starred)
+    env.tracker.star()                      # F: the one on the board, not the one left in the list
+    import project_focus
+    assert not any(project_focus.is_starred(env.tracker.db.get_project_by_id(i)) for i in (starred, other))
+    assert env.warnings == []
+
+
+def test_back_to_where_you_came_from(env):
+    pid = make(env, "AUDIO", name="Jumped")["id"]
+    env.tracker.star()
+    hub, board = env.hub, env.hub.overview
+    hub.select("OVERVIEW", False)
+    until(lambda: not board.busy)
+    board.setCategory("Audio")
+    board.select(pid)
+    env.window.metaObject().invokeMethod(env.window, "enter", Q_ARG("QVariant", "content"))
+    key(env, Qt.Key_Return)
+    assert hub.view == "projects" and env.tracker.selected == pid and hub.backLabel == "Overview"
+    assert "back to Overview" in env.window.property("keysHere") and named(env, "back")
+    key(env, Qt.Key_Backspace)
+    assert hub.view == "overview" and board.filter == "Audio" and board.selected == pid and hub.backLabel == ""
+    hub.showProject(pid)
+    click(env, named(env, "back"))
+    assert hub.view == "overview"
+    hub.showProject(pid)
+    hub.select("WEB", False)                # you went somewhere yourself
+    assert hub.backLabel == "" and named(env, "back") is None
+    key(env, Qt.Key_Backspace)
+    assert hub.session.categories == ["WEB"]
+    env.tracker.toggle_star([pid])
+    assert env.warnings == []
+
+
+def test_overview_filter_strip_and_board_button(env):
+    hub, board = env.hub, env.hub.overview
+    hub.select("OVERVIEW", False)
+    until(lambda: not board.busy)
+    strip = named(env, "categoryFilter")
+    keys = [f["key"] for f in board.filters]
+    assert keys[-1] == "*" and keys[0] == "Visual" and strip.property("value") == "all"
+    env.window.metaObject().invokeMethod(env.window, "enter", Q_ARG("QVariant", "content"))
+    key(env, Qt.Key_Right)
+    assert board.filter == keys[0] and strip.property("value") == keys[0]
+    key(env, Qt.Key_Left)
+    assert board.filter == "*"
+    was = board.rules["auto"]
+    try:
+        for auto, text in ((True, "Starred + automatic"), (False, "Starred only")):
+            board.setRule("auto", auto)
+            assert text in named(env, "boardRule").property("text")
+        click(env, named(env, "boardRule"))
+        QTest.qWait(250)
+        key(env, Qt.Key_Escape)
+        QTest.qWait(250)
+        key(env, Qt.Key_Right)              # the board has the keys again
+        assert board.filter == keys[0]
+    finally:
+        board.setRule("auto", was)
+        board.setCategory("*")
+    assert env.warnings == []
+
+
+def test_header_and_the_keys_at_the_bottom(env):
+    hub, w = env.hub, env.window
+    said = {}
+    for category in ("VISUAL", "OVERVIEW", "SANDBOX", "BUSINESS", "DATA"):
+        hub.select(category, False)
+        said[category] = w.property("keysHere")
+    assert len(set(said.values())) == 5
+    assert {c for c, t in said.items() if "F: star" in t} == {"VISUAL", "OVERVIEW"}
+    assert {c for c, t in said.items() if "list or grid" in t} == {"VISUAL", "SANDBOX"}
+    assert named(env, "exit") is None and named(env, "logs")     # a window has its own X
+
+
+def test_list_in_a_small_window(env):
+    """The names keep their room, whatever size the lines are set to."""
+    make(env, name="A rather long project name")
+    t, w, before = env.tracker, env.window, (env.window.width(), env.window.height())
+    kept = {k: t.settings.get(k) for k in ("view_mode", "list_scale")}
+    t.setSetting("view_mode", "list")
+    try:
+        for size, scale, room in (((1400, 900), 200, 190), ((1400, 900), 100, 160), ((900, 600), 200, 60), ((2560, 1300), 200, 500)):
+            t.setSetting("list_scale", scale)
+            w.resize(*size)
+            QTest.qWait(80)
+            w.grabWindow()
+            row = next(i for i in items(w.contentItem(), lambda i: i.metaObject().className().startswith("ProjectRow")) if i.isVisible())
+            name = next(i for i in items(row, lambda i: i.property("text") == row.property("p")["name"]))
+            assert name.width() >= room, (size, scale, name.width())
+    finally:
+        w.resize(*before)
+        for k, v in kept.items():
+            t.setSetting(k, v if v is not None else {"view_mode": "grid", "list_scale": 100}[k])
+        QTest.qWait(60)
     assert env.warnings == []
 
 

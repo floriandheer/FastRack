@@ -8,12 +8,12 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 import project_focus
 import project_workflow
 import ui_project_overview as tk_overview
-from pipeline_categories import CATEGORIES, category_display_name
+from pipeline_categories import category_display_name
 from project_paths import existing_folder
 from shared_logging import get_logger
 
+from . import cards
 from .runtime import RowsModel
-from .tracker import step_row
 
 logger = get_logger("pipeline")
 ALL = tk_overview.ALL
@@ -23,7 +23,7 @@ MAX_AGE = tk_overview.ProjectOverviewPanel.SCAN_MAX_AGE_S
 
 class Overview(QObject):
     boardChanged = Signal()
-    detailsChanged = Signal()
+    selectionChanged = Signal()
     _read = Signal(object)
 
     def __init__(self, tracker, categories):
@@ -33,11 +33,13 @@ class Overview(QObject):
         self.auto = bool(s.get(tk_overview.SETTING_AUTO, True))
         self.recent_days = int(s.get(tk_overview.SETTING_RECENT, project_focus.DEFAULT_RECENT_DAYS))
         self.few = int(s.get(tk_overview.SETTING_FEW, project_focus.DEFAULT_FEW))
-        self.category = s.get(tk_overview.SETTING_FILTER, ALL) or ALL
+        self.category = ALL                 # each time you come home; the Tk hub remembers its own filter
         self.board, self.selected_id = None, ""
-        self._states, self._folders, self._fresh = {}, {}, set()
+        self.shown = False                  # the board is in front (set by the hub)
+        tracker.worked.connect(self._worked)
+        self._states, self._fresh = {}, set()
         self._running, self._again = False, None
-        self._rows = RowsModel(("pid", "name", "sub", "step", "stepColor", "starred"), self)
+        self._rows = RowsModel(("pid", "name", "sub", "icon", "tint", "step", "stepColor", "starred"), self)
         self._read.connect(self._accept)
 
     def refresh(self, rescan=False, force_rows=False):
@@ -64,13 +66,17 @@ class Overview(QObject):
                 parts.append("Sandbox")
             parts.append(tk_overview.ProjectOverviewPanel._when_text(pick))
             step, color = tk_overview.next_step_line(self._states.get(p["id"]), p)
+            look = cards.card(p)            # the icon and colour it has in its own category
             rows.append({"pid": p["id"], "name": p.get("project_name") or "-", "step": step, "stepColor": color,
+                         "icon": look["icon"], "tint": look["color"],
                          "sub": " \u00b7 ".join(x for x in parts if x), "starred": pick.starred})
         self._rows.set_rows(rows, force_rows)
         if self.selected_id not in [r["pid"] for r in rows]:
             self.selected_id = ""
+            if self.shown:
+                self.tracker.show_alone(None)
         self.boardChanged.emit()
-        self.detailsChanged.emit()
+        self.selectionChanged.emit()
 
     def _column(self, category):
         return next((c for c in self.board.columns if c.category == category), None) if self.board else None
@@ -123,7 +129,8 @@ class Overview(QObject):
                 project_focus.activity_log().record_scans(result["scans"], when=result["when"])
             # Something done meanwhile is newer than this read.
             self._states.update({k: v for k, v in result["states"].items() if k not in self._fresh})
-            self._folders.update(result["folders"])
+            if self.shown and self.selected_id in result["states"]:
+                self.tracker.refresh_progress()
         self._draw()
         again, self._again = self._again, None
         if again is not None:
@@ -132,24 +139,35 @@ class Overview(QObject):
     def _project(self):
         return self.tracker.db.get_project_by_id(self.selected_id) if self.selected_id else None
 
-    def _after_work(self, project):
-        self._fresh.add(project["id"])
-        self._states[project["id"]] = self.tracker._assess_workflow(project)
+    @Slot(str)
+    def _worked(self, pid):
+        """Something was done in the panel: its row may say another step now, or it may be off the board."""
+        project = self.tracker.db.get_project_by_id(pid)
+        if self.shown and project:
+            self._fresh.add(pid)
+            self._states[pid] = self.tracker._assess_workflow(project)
+            self.refresh()
+
+    def open(self):
+        """The board comes to the front, on the project you were on if that is on it."""
+        self.selected_id = (self.tracker.session.project or {}).get("id") or ""
         self.refresh()
+        if self.selected_id:
+            self.select(self.selected_id)
 
     @Slot(str)
     def select(self, pid):
+        """The one selected project, for the panel and its keys (see Tracker.show_alone)."""
         self.selected_id = pid
         project = self._project()
         if project:
             self._states[pid] = self.tracker._assess_workflow(project)
-            self.tracker.session.set_project(self.tracker._session_project(project))
-        self.detailsChanged.emit()
+        self.tracker.show_alone(project, self._states.get(pid))
+        self.selectionChanged.emit()
 
     @Slot(str)
     def setCategory(self, category):
         self.category = category or ALL
-        self.tracker.settings.set(tk_overview.SETTING_FILTER, self.category)
         self._draw()
 
     @Slot(int)
@@ -166,66 +184,17 @@ class Overview(QObject):
         self.tracker.settings.set(key, value)
         self.refresh()
 
-    @Slot(str)
-    def do(self, command):
-        project = self._project()
-        if project is None:
-            self.tracker._update_status("Select a project first")
-            return
-        if command == "star":
-            self.tracker.toggle_star([project["id"]])
-        elif command == "open":
-            self.tracker._open_project_folder(project)
-        elif command == "deck":
-            self.tracker.deckRequested.emit(project["id"])
-        elif command == "record":
-            self.tracker.open_project_record(project["id"])
-        elif command == "archive":
-            if self.tracker.archive_project(project):
-                self.selected_id = ""
-                self.tracker.refresh_project_list()
-                self.refresh()
-        elif command == "nextStep":
-            state = self.tracker._assess_workflow(project)
-            step = state.next_step if state else None
-            if step is not None:
-                self.tracker._run_workflow_step(project, step)
-            self._after_work(project)
-
-    @Slot(str, bool)
-    def tick(self, key, ticked):
-        project = self._project()
-        if project and self.tracker._set_step_ticked(key, ticked, project=project):
-            self._after_work(project)
-
     @Property("QVariantList", notify=boardChanged)
     def filters(self):
-        if self.board is None:
-            return [{"key": ALL, "name": "All projects", "count": 0, "color": "#58a6ff"}]
-        return [{"key": ALL, "name": "All projects", "count": self.board.count, "color": "#58a6ff"}] + [
-            {"key": c.category, "name": category_display_name(c.category), "count": len(c.picks),
-             "color": CATEGORIES[c.category]["color"]} for c in self.board.columns]
-
-    @Property("QVariantMap", notify=detailsChanged)
-    def details(self):
-        p = self._project()
-        if p is None:
-            return {}
-        state = self._states.get(p["id"])
-        step = state.next_step if state else None
-        ready = bool(state and state.steps and state.complete and p.get("status") == "active" and step is None)
-        return {"pid": p["id"], "name": p.get("project_name") or "-", "client": p.get("client_name") or "",
-                "category": category_display_name(project_focus.category_of(p) or ""),
-                "date": p.get("date_created") or "", "starred": project_focus.is_starred(p), "notes": p.get("notes") or "",
-                "steps": [step_row(s) for s in state.steps] if state else [], "done": state.done_count if state else 0,
-                "required": state.required_count if state else 0, "nextStep": step.name if step else "",
-                "nextConfirm": bool(step and step.action == "confirm"), "nextTickable": bool(step and step.allow_tick),
-                "ready": ready, "folder": self._folders.get(p["id"]) or p.get("path") or ""}
+        """The categories, and All last, as in the filters over the projects."""
+        columns = self.board.columns if self.board else []
+        return [{"key": c.category, "name": category_display_name(c.category), "count": len(c.picks)} for c in columns] + [
+            {"key": ALL, "name": "All", "count": self.board.count if self.board else 0}]
 
     rows = Property(QObject, lambda s: s._rows, constant=True)
     filter = Property(str, lambda s: s.category, notify=boardChanged)
     busy = Property(bool, lambda s: s._running, notify=boardChanged)
-    selected = Property(str, lambda s: s.selected_id, notify=detailsChanged)
+    selected = Property(str, lambda s: s.selected_id, notify=selectionChanged)
     rules = Property("QVariantMap", lambda s: {"auto": s.auto, "recent_days": s.recent_days, "few": s.few},
                      notify=boardChanged)
     recentChoices = Property("QVariantList", lambda s: list(tk_overview.RECENT_CHOICES), constant=True)

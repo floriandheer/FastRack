@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Window
 
-// A small always-on-top window with one project's folder, record and tools.
+// "Pop out": a small always-on-top window with one project's folder, record and tools.
 Window {
     id: deck
     required property var hub
@@ -10,7 +10,7 @@ Window {
     // Named one by one: with "on top" added, Qt leaves out the title bar unless it is asked for.
     flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint | Qt.WindowStaysOnTopHint
     minimumWidth: 260; maximumWidth: 260; minimumHeight: column.height + 28; maximumHeight: column.height + 28
-    title: (project.name || "Project") + " \u2014 Deck"
+    title: project.name || "Project"
     color: Theme.bg
     visible: true
     onClosing: deck.destroy()
@@ -22,7 +22,7 @@ Window {
         Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: (deck.project.icon || "") + "  " + deck.project.name; color: Theme.fg; font { pixelSize: 15; bold: true } }
         Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: [deck.project.client, deck.project.date].filter(x => x).join(" \u00b7 "); color: Theme.muted; font.pixelSize: 12 }
         FlatButton { width: parent.width; height: 34; base: Theme.green; text: "Open folder"; onClicked: deck.hub.tracker.openFolderOf(deck.project.pid) }
-        FlatButton { width: parent.width; text: "Project record"; onClicked: deck.hub.tracker.openRecord(deck.project.pid) }
+        FlatButton { width: parent.width; text: "Full record"; onClicked: deck.hub.tracker.openRecord(deck.project.pid) }
         Text { visible: (deck.project.actions || []).length === 0; text: "No actions available"; color: Theme.muted; font.pixelSize: 12 }
         Repeater {
             model: deck.project.actions || []

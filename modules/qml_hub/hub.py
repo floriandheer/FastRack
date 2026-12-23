@@ -28,13 +28,15 @@ from .business import Business
 from .creation import Creation
 from .datamap import DataMap
 from .forms import Forms
-from .overview import Overview
+from .overview import ALL, Overview
 from .runtime import Dialogs, Loop, RowsModel
 from .sandbox import Sandbox
 from .tracker import Tracker
 
 logger = get_logger("pipeline")
 BOTH = {"personal", "client"}
+HOME = "OVERVIEW"
+ON_TOP = ("Overview", "Sandbox")        # side by side above the sections, because they are about every category
 PERSONAL_FOLDERS = {"VISUAL", "REALTIME", "WEB", "PHOTO"}      # categories with a _Personal folder
 
 _BORROWED = ("run_script", "open_note", "open_folder", "open_logs_folder", "open_help", "_check_configured_paths",
@@ -87,12 +89,14 @@ class Hub(QObject):
                                  workstation_app_folders, self.settings.get_mapped_hardware_path, scan=live)
         self._business = Business(self.session, self._tracker, self.showProject, self.update_status, live)
         self._last_sync, self._settings_window = 0.0, None
+        self._back = None                   # where showProject came from: (category, the board's filter)
         self._load_sidebar()
         self.session.add_listener(self._session_changed)
         photo_extension.import_with_progress_window = self._import_photos
 
-        keys = [k for k in self.session.categories if k in self._keys] or [self._fallback()]
-        self.session._categories = keys
+        saved = self.session.categories
+        self.session._categories = [k for k in saved if k in self._keys and k != HOME] or [
+            HOME if HOME in saved and HOME in self._keys else self._fallback()]
         self._apply()
 
     def start(self):
@@ -176,14 +180,18 @@ class Hub(QObject):
 
     def _load_sidebar(self):
         layout = pipeline_layout.current_layout()
-        self._sidebar = []
-        for key in ("categories", "operations"):
-            items = [{"key": n.upper(), "name": PIPELINE_CATEGORIES[n.upper()]["name"],
-                      "icon": PIPELINE_CATEGORIES[n.upper()]["icon"], "color": CATEGORIES[n]["color"],
-                      "shortcut": tk_hub.ProfessionalPipelineGUI.CATEGORY_SHORTCUTS.get(n.upper(), ""),
-                      "banner": pipeline_layout.item_style(layout, n) == pipeline_layout.STYLE_BANNER}
-                     for n in pipeline_layout.section_items(layout, key) if n.upper() in PIPELINE_CATEGORIES]
-            self._sidebar.append({"title": pipeline_layout.section_title(layout, key), "items": items})
+        names = {key: pipeline_layout.section_items(layout, key) for key in ("categories", "operations")}
+        top = [n for n in ON_TOP if any(n in section for section in names.values())]       # not when removed in Settings
+
+        def tile(n, slim=False):
+            return {"key": n.upper(), "name": PIPELINE_CATEGORIES[n.upper()]["name"],
+                    "icon": PIPELINE_CATEGORIES[n.upper()]["icon"], "color": CATEGORIES[n]["color"],
+                    "shortcut": tk_hub.ProfessionalPipelineGUI.CATEGORY_SHORTCUTS.get(n.upper(), ""), "slim": slim,
+                    "banner": not slim and pipeline_layout.item_style(layout, n) == pipeline_layout.STYLE_BANNER}
+        self._sidebar = [{"title": "", "items": [tile(n, slim=True) for n in top]}]
+        for key, section in names.items():
+            self._sidebar.append({"title": pipeline_layout.section_title(layout, key), "items": [
+                tile(n) for n in section if n not in ON_TOP and n.upper() in PIPELINE_CATEGORIES]})
         self._keys = [i["key"] for s in self._sidebar for i in s["items"]]
         # One grid for the arrow keys, as pipeline_layout lays the tiles out.
         self._grid, offset = [], 0
@@ -202,8 +210,10 @@ class Hub(QObject):
 
     @Slot(str, bool)
     def select(self, key, additive):
+        if key == HOME:
+            self._overview.category = ALL       # home shows every project
         if key in self._keys:
-            self.session.toggle_category(key, additive)
+            self.session.toggle_category(key, additive and HOME not in (key, self.primary))
 
     @Slot(int, int)
     def moveCategory(self, dx, dy):
@@ -221,6 +231,7 @@ class Hub(QObject):
 
     def _session_changed(self, change):
         if change == CHANGE_CATEGORIES:
+            self._back = None
             self._apply()
             config = self.config_manager.config
             config["last_selected_category"], config["last_selected_categories"] = self.primary, self.session.categories
@@ -236,21 +247,18 @@ class Hub(QObject):
         self._creation.cancel()
         self._tools = self._build_tools()
         self.toolsChanged.emit()
+        self._tracker.listing, self._overview.shown = self.view == "projects", self.view == "overview"
         creative = [CREATIVE_CATEGORIES[k]["category_key"] for k in self.session.categories if k in CREATIVE_CATEGORIES]
         if creative:
             self._tracker.set_categories(creative)
         elif self.view == "overview":
-            self._overview.refresh()
+            self._overview.open()
         elif self.view == "sandbox":
             self._sandbox.refresh()
         elif self.view == "data":
             self._data_map.shown()
         self.selectionChanged.emit()
-        self.scopesChanged.emit()       # the folder button's label
-
-    @Slot(str)
-    def toggleScope(self, name):
-        self.session.toggle_scope(name, additive=True)
+        self.scopesChanged.emit()       # the folder button's text
 
     @Slot("QVariantList")
     def setScopes(self, names):
@@ -264,7 +272,9 @@ class Hub(QObject):
     # ----- tools
 
     def _build_tools(self):
-        """The rows of the Tools list, in the Tk hub's order: by category, headed groups last, then priority."""
+        """The rows of the Tools list, in the Tk hub's order: by category, headed groups last, then priority.
+
+        Not the tools that work on one project: those need its folder, and are in the Selected Project panel."""
         out = []
         for category in self.session.categories:
             data, plain, headed = PIPELINE_CATEGORIES[category], [], {}
@@ -274,7 +284,7 @@ class Hub(QObject):
                 target = headed.setdefault(sub["name"], []) if sub.get("tools_header") else plain
                 target += [(key, sub_key, script) for key, script in sub["scripts"].items()]
             for title, entries in [("", plain), *headed.items()]:
-                entries = [e for e in entries if e[2].get("show_in_tools") is not False]
+                entries = [e for e in entries if e[2].get("show_in_tools") is not False and e[2].get("context") != "project"]
                 entries.sort(key=lambda e: self._get_script_priority(e[0], e[2]["name"]))
                 for i, (key, sub_key, script) in enumerate(entries):
                     module = script.get("module", "") if script.get("mode_switch") else ""
@@ -416,15 +426,25 @@ class Hub(QObject):
 
     @Slot(str)
     def showProject(self, pid):
-        """From the Overview (or Business) to the project in its category, selected."""
+        """From the Overview (or Business) to the project in its category, selected. goBack() returns."""
         project = self._tracker.db.get_project_by_id(pid)
         if project is None:
             return
+        origin = (self.primary, self._overview.category) if self.view in ("overview", "business") else None
         self._tracker.focus_project(pid)
         category = (tk_hub.ProfessionalPipelineGUI._project_category_key(self, project))
         if category:
             self.session.set_categories([category])
             self._tracker.select_project_by_id(pid)
+            self._back = origin
+            self.selectionChanged.emit()
+
+    @Slot()
+    def goBack(self):
+        """To where showProject came from, as it was. Forgotten once you go somewhere else yourself."""
+        if self._back is not None and self._back[0] in self._keys:
+            category, self._overview.category = self._back
+            self.session.set_categories([category])
 
     def _import_photos(self, _parent, plan, delete_from_card=False):
         """The card import of a new Photo project: on a thread, with its progress on the status line."""
@@ -467,9 +487,15 @@ class Hub(QObject):
         if not PIPELINE_CATEGORIES[self.primary].get("folder_path"):
             return ""
         personal = self.session.scopes == {"personal"} and self.primary in PERSONAL_FOLDERS
-        return f"{self.primary.title()} {'Personal' if personal else 'Directory'}"
+        return self._place("personal folder" if personal else "folder")
 
-    notesLabel = Property(str, lambda s: f"{s.primary.title()} Notes", notify=selectionChanged)
+    def _place(self, what):
+        """"Folder" beside the page's title; "Web folder" when several categories are selected."""
+        return f"{PIPELINE_CATEGORIES[self.primary]['name']} {what}" if len(self.session.categories) > 1 else what.capitalize()
+
+    notesLabel = Property(str, lambda s: s._place("notes"), notify=selectionChanged)
+    settingsLabel = Property(str, lambda s: s._place("settings"), notify=selectionChanged)
+    backLabel = Property(str, lambda s: PIPELINE_CATEGORIES[s._back[0]]["name"] if s._back else "", notify=selectionChanged)
     selected = Property("QVariantList", lambda s: s.session.categories, notify=selectionChanged)
     primaryKey = Property(str, lambda s: s.primary, notify=selectionChanged)
     title = Property(str, lambda s: ", ".join(PIPELINE_CATEGORIES[k]["name"] for k in s.session.categories),

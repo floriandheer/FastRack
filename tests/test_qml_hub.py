@@ -40,6 +40,7 @@ class Answers:
 
 @pytest.fixture(scope="module")
 def env(tmp_path_factory):
+    assert os.environ.get("FASTRACK_APPDATA"), "run this from tests/: conftest.py keeps the tests off the real profile"
     import rack_settings
     base = tmp_path_factory.mktemp("qml_hub")
     work, archive = base / "Active", base / "Archive"
@@ -186,8 +187,7 @@ def test_rename_archive_restore(env):
 
 
 def test_promote_a_sandbox_project(env):
-    if "sandbox" not in env.tracker.statuses:
-        env.tracker.toggleStatus("sandbox")
+    env.tracker.setStatus("all")
     project = make(env, name="Try", sandbox=True)
     assert "_Sandbox" in project["path"]
     env.answers.next = [0, 0]       # Yes, then OK on "promoted"
@@ -205,9 +205,10 @@ def test_search_scopes_and_statuses_filter_the_list(env):
     env.hub.setScopes(["personal"])
     assert not any(p["project_name"] == "Needle" for p in env.tracker.listed)
     env.hub.setScopes(["personal", "client"])
-    env.tracker.toggleStatus("active")
-    assert not any(p["status"] == "active" and not p["metadata"].get("is_sandbox") for p in env.tracker.listed)
-    env.tracker.toggleStatus("active")
+    env.tracker.setStatus("sandbox")
+    assert all(p["metadata"].get("is_sandbox") for p in env.tracker.listed)
+    env.tracker.setStatus("active")
+    assert any(p["project_name"] == "Needle" for p in env.tracker.listed)
 
 
 def test_star_shows_on_the_overview(env):
@@ -273,6 +274,9 @@ def test_keyboard(env):
     assert env.hub.scopes == ["personal"]
     key(env, Qt.Key_3)
     assert env.hub.scopes == ["client", "personal"]
+    for k, status in ((Qt.Key_5, "sandbox"), (Qt.Key_6, "archived"), (Qt.Key_6, "archived"), (Qt.Key_7, "all"), (Qt.Key_4, "active")):
+        key(env, k)
+        assert env.tracker.status == status
     key(env, Qt.Key_Slash)
     for letter in "keya":
         QTest.keyClick(w, letter)
