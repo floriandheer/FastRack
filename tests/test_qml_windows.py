@@ -9,11 +9,11 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("PySide6")
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Q_ARG, Qt
 from PySide6.QtTest import QTest
 
 from qml_business_demo import seed
-from test_qml_hub import env  # noqa: F401 (the fixture)
+from test_qml_hub import activate, env  # noqa: F401 (the fixture)
 
 
 @pytest.fixture(scope="module")
@@ -24,6 +24,11 @@ def business(env, tmp_path_factory):
     env.manager = env.hub.business.invoice_manager
     assert env.manager is not None
     return env
+
+
+def front():
+    from qml_hub import tkqt
+    return tkqt.front()
 
 
 def during(env, open_dialog, *steps):
@@ -44,11 +49,12 @@ def during(env, open_dialog, *steps):
 
 def typed(env, text):
     for ch in text:
-        QTest.keyClick(env.window, ch)
+        QTest.keyClick(front(), ch)
 
 
 def key(env, k, modifiers=Qt.NoModifier):
-    QTest.keyClick(env.window, k, modifiers)
+    activate(front())
+    QTest.keyClick(front(), k, modifiers)
     QTest.qWait(40)
 
 
@@ -153,7 +159,7 @@ def test_void_and_delete_keep_the_rules(business):
 def test_compose_line_item_and_customer(business):
     env, section = business, business.manager.sections["compose"]
     env.manager.navigate("compose")
-    press = lambda k, m=Qt.NoModifier: lambda: QTest.keyClick(env.window, k, m)
+    press = lambda k, m=Qt.NoModifier: lambda: QTest.keyClick(front(), k, m)
     during(env, section._add_line_item, lambda: typed(env, "Poster"), press(Qt.Key_Tab), press(Qt.Key_Tab),
            press(Qt.Key_A, Qt.ControlModifier), lambda: typed(env, "100,00"), press(Qt.Key_Return))
     item = section._line_items[0]
@@ -230,3 +236,67 @@ def test_escape_leaves_business(business):
     env.hub.select("BUSINESS", False)
     QTest.qWait(30)
     assert env.hub.business.invoice_manager is env.manager and env.manager._active == "outgoing"
+
+
+def framed(window):
+    flags = window.flags()
+    return bool(flags & Qt.WindowTitleHint and flags & Qt.WindowCloseButtonHint and not flags & Qt.FramelessWindowHint)
+
+
+def test_windows_have_title_bars(env):
+    from PySide6.QtGui import QGuiApplication
+    from qml_hub import tkqt
+    assert framed(env.window) and env.window.flags() & Qt.WindowMinMaxButtonsHint
+    pid = env.tracker.db.get_all_projects()[0]["id"]
+    before = set(QGuiApplication.topLevelWindows())
+    env.window.metaObject().invokeMethod(env.window, "openDeck", Q_ARG("QVariant", pid))
+    QTest.qWait(60)
+    deck = next(w for w in QGuiApplication.topLevelWindows() if w not in before and w.isVisible())
+    assert framed(deck) and deck.title().endswith("Deck")
+    deck.close()
+    record = env.tracker.open_project_record(pid)
+    QTest.qWait(100)
+    window = record._popup
+    assert window is not env.window and framed(window) and window.flags() & Qt.WindowMinMaxButtonsHint
+    assert window.title() == record.title() != ""
+    window.resize(700, 640)
+    QTest.qWait(60)
+    assert record.winfo_width() == 700 and record.geometry().startswith("700x640+")
+    window.close()                  # the X of the title bar
+    QTest.qWait(40)
+    assert not record.winfo_exists() and tkqt.front() is env.window
+
+
+def test_a_question_shows_over_the_window_that_asks(env, monkeypatch):
+    from PySide6.QtGui import QGuiApplication
+    env.hub.openSettings("PHOTO")
+    QTest.qWait(80)
+    settings = env.hub._settings_window
+    monkeypatch.setattr(env.hub.dialogs, "auto", None)
+    monkeypatch.setattr(env.hub.dialogs, "window", lambda: settings._popup)
+    seen = []
+
+    def look():
+        window = next(w for w in QGuiApplication.topLevelWindows() if w.objectName() == "questionWindow")
+        seen.append((window.isVisible(), window.transientParent() is settings._popup, window.title(), framed(window)))
+        QTest.keyClick(window, Qt.Key_Return)
+    env.hub.root.after(150, look)
+    assert env.hub.dialogs.ask("message", "Really?", "Sure?", buttons=("Yes", "No")) == 0
+    assert seen == [(True, True, "Really?", True)]
+    settings._close_asked()
+    QTest.qWait(40)
+
+
+def test_closing_the_hub_closes_what_is_open(env, monkeypatch):
+    """A window or question somebody waits for must not keep the program alive."""
+    from PySide6.QtCore import QCoreApplication
+    from qml_hub import tkqt
+    monkeypatch.setattr(QCoreApplication, "quit", lambda *_a: None)
+    monkeypatch.setattr(env.hub.dialogs, "auto", None)
+    top = tkqt.Toplevel()
+    env.hub.root.after(100, env.hub.closing)
+    top.wait_window()
+    assert not top.winfo_exists()
+    env.hub.root.after(100, env.hub.closing)
+    assert env.hub.dialogs.ask("message", "Left open", "") == -1
+    assert not env.warnings, env.warnings[:5]

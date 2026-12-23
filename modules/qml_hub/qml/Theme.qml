@@ -10,6 +10,7 @@ QtObject {
     readonly property color line: "#30363d"
     readonly property color fg: "#f0f6fc"
     readonly property color muted: "#a5b1c2"
+    readonly property color faint: "#7d8896"
     readonly property color accent: "#58a6ff"
     readonly property color picked: "#1c314b"
     readonly property color green: "#20743b"

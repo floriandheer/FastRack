@@ -83,6 +83,7 @@ class Dialogs(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._stack = []        # a question can come up while another one waits
+        self.window = lambda: None      # the window a question belongs to, if not the hub's own
         self.auto = None        # tests: fn(kind, title, message, initial) -> answer
 
     def ask(self, kind, title, message, *, buttons=("OK",), initial=None, level="info"):
@@ -92,7 +93,8 @@ class Dialogs(QObject):
         if self.auto is not None:
             return self.auto(kind, title or "", str(message or ""), initial)
         entry = {"kind": kind, "title": title or "", "message": str(message or ""), "buttons": list(buttons),
-                 "initial": initial or "", "level": level, "result": None if kind == "text" else -1, "done": False}
+                 "initial": initial or "", "level": level, "result": None if kind == "text" else -1, "done": False,
+                 "over": self.window()}
         self._stack.append(entry)
         self.changed.emit()
         loop = QEventLoop()
@@ -104,7 +106,18 @@ class Dialogs(QObject):
 
     @Property("QVariantMap", notify=changed)
     def current(self):
-        return {k: v for k, v in self._stack[-1].items() if k not in ("result", "done")} if self._stack else {}
+        return {k: v for k, v in self._stack[-1].items() if k not in ("result", "done", "over")} if self._stack else {}
+
+    @Property(QObject, notify=changed)
+    def over(self):
+        return self._stack[-1]["over"] if self._stack else None
+
+    def cancel_all(self):
+        """The hub closes: nobody will answer these any more."""
+        for entry in self._stack:
+            entry["done"] = True
+        self._stack = []
+        self._answered.emit()
 
     @Slot(int, str)
     def answer(self, button, text):
@@ -199,6 +212,7 @@ class RowsModel(QAbstractListModel):
     countChanged = Signal()
 
     def __init__(self, keys, parent=None, id_key="pid"):
+        """Without an id_key every change is made in place: the view then fills the items it has instead of making new ones."""
         super().__init__(parent)
         self._keys = {Qt.UserRole + 1 + i: k for i, k in enumerate(keys)}
         self._id = id_key
@@ -216,7 +230,9 @@ class RowsModel(QAbstractListModel):
 
     def set_rows(self, rows, force=False):
         """Update in place while the ids and their order stay the same, so the view keeps its items."""
-        if not force and [r[self._id] for r in rows] == [r[self._id] for r in self.rows]:
+        if self._id is None:
+            self._resize(rows)
+        if not force and (self._id is None or [r[self._id] for r in rows] == [r[self._id] for r in self.rows]):
             for i, (old, new) in enumerate(zip(self.rows, rows)):
                 if old != new:
                     self.rows[i] = new
@@ -226,6 +242,19 @@ class RowsModel(QAbstractListModel):
         self.rows = rows
         self.endResetModel()
         self.countChanged.emit()
+
+    def _resize(self, rows):
+        have, want = len(self.rows), len(rows)
+        if want < have:
+            self.beginRemoveRows(QModelIndex(), want, have - 1)
+            del self.rows[want:]
+            self.endRemoveRows()
+        elif want > have:
+            self.beginInsertRows(QModelIndex(), have, want - 1)
+            self.rows += rows[have:]
+            self.endInsertRows()
+        if want != have:
+            self.countChanged.emit()
 
     @Slot(int, result="QVariantMap")
     def get(self, row):

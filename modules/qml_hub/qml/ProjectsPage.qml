@@ -7,50 +7,46 @@ ColumnLayout {
     required property var hub
     readonly property var tracker: hub.tracker
     readonly property bool gridView: tracker.gridView
-    readonly property real cardSize: 120 * tracker.gridScale / 100
-    readonly property real rowUnit: tracker.listScale / 100
+    readonly property var chosen: tracker.selectedIds
     signal touched()
     spacing: 12
 
-    function sync() { grid.currentIndex = list.currentIndex = tracker.projects.find(tracker.selected) }
-    function move(dx, dy, shift) {
-        const view = gridView ? grid : list
-        if (!view.count) return
-        const target = view.currentIndex < 0 ? 0 : view.currentIndex + (gridView ? dx + dy * grid.columns : dy)
-        if (target < 0 || target >= view.count) return
-        tracker.choose(tracker.projects.get(target).pid, shift ? "shift" : "")
-        view.positionViewAtIndex(target, gridView ? GridView.Contain : ListView.Contain)
+    function reveal(fresh) {
+        const view = gridView ? grid : list, line = tracker.selectedLine()
+        view.forceLayout()
+        if (fresh) view.positionViewAtBeginning()
+        if (line >= 0) view.positionViewAtIndex(line, ListView.Contain)
+        if (line >= 0 && line === view.count - 1) {        // with the room under it, clear of the + button
+            view.positionViewAtEnd()
+            view.forceLayout()              // before the last lines are made, Qt only guesses where they end
+            view.positionViewAtEnd()
+        }
     }
-    function edge(last) {
-        const view = gridView ? grid : list
-        if (!view.count) return
-        const target = last ? view.count - 1 : 0
-        tracker.choose(tracker.projects.get(target).pid, "")
-        view.positionViewAtIndex(target, gridView ? GridView.Contain : ListView.Contain)
-    }
+    function move(dx, dy, shift) { tracker.step(dx, dy, shift) }
+    function edge(last) { tracker.edge(last) }
     function activate() { tracker.do("open") }
     function search() { searchField.forceActiveFocus(); searchField.selectAll() }
     function modifier(mouse) { return mouse.modifiers & Qt.ControlModifier ? "ctrl" : mouse.modifiers & Qt.ShiftModifier ? "shift" : "" }
     Connections {
         target: page.tracker
-        function onSelectionChanged() { page.sync() }
+        function onReveal(fresh) { page.reveal(fresh) }
         function onListChanged() { if (!searchField.activeFocus) searchField.text = page.tracker.search }
     }
-    Component.onCompleted: sync()
+    onGridViewChanged: Qt.callLater(reveal, true)
+    Component.onCompleted: reveal(true)
 
     RowLayout {
         spacing: 8
         Text { text: page.hub.title; color: Theme.fg; font { pixelSize: 22; bold: true } }
         Text { Layout.fillWidth: true; elide: Text.ElideRight; color: Theme.muted; font.pixelSize: 13
-               text: page.tracker.projects.count + (page.tracker.projects.count === 1 ? " project" : " projects")
+               text: page.tracker.count + (page.tracker.count === 1 ? " project" : " projects")
                      + (page.tracker.selectedIds.length > 1 ? "  \u00b7  " + page.tracker.selectedIds.length + " selected" : "") }
-        Slider {
-            from: 100; to: page.gridView ? 225 : 200; stepSize: 5; Layout.preferredWidth: 110; focusPolicy: Qt.NoFocus
-            value: page.gridView ? page.tracker.gridScale : page.tracker.listScale
-            onMoved: page.tracker.setSetting(page.gridView ? "grid_scale" : "list_scale", Math.round(value))
+        SizeSlider {
+            from: page.gridView ? 260 : 100; to: page.gridView ? 560 : 200
+            value: page.gridView ? page.tracker.cardWidth : page.tracker.listScale
+            onMoved: page.tracker.setSetting(page.gridView ? "card_width" : "list_scale", Math.round(value))
         }
         FlatButton { text: page.gridView ? "List" : "Grid"; onClicked: page.tracker.setSetting("view_mode", page.gridView ? "list" : "grid") }
-        FlatButton { text: "+ New project"; base: Theme.green; visible: page.tracker.canCreate; onClicked: page.hub.newProject() }
     }
     Flow {
         Layout.fillWidth: true
@@ -83,123 +79,110 @@ ColumnLayout {
     Item {
         Layout.fillWidth: true
         Layout.fillHeight: true
-        Text { visible: page.tracker.projects.count === 0; anchors.horizontalCenter: parent.horizontalCenter; y: 40; text: "No projects found"; color: Theme.muted; font.pixelSize: 14 }
+        Rectangle {
+            id: plus
+            objectName: "newProject"
+            z: 2
+            anchors { right: parent.right; bottom: parent.bottom; rightMargin: 20; bottomMargin: 20 }
+            width: 44; height: 44
+            visible: page.tracker.canCreate
+            color: plusArea.containsMouse ? Qt.lighter("#3fb950", 1.15) : "#3fb950"
+            Rectangle { anchors.centerIn: parent; width: 20; height: 5; color: "white" }
+            Rectangle { anchors.centerIn: parent; width: 5; height: 20; color: "white" }
+            MouseArea { id: plusArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onEntered: page.hub.set_hint("New project (Ctrl+N)"); onExited: page.hub.set_hint(""); onClicked: page.hub.newProject() }
+        }
+        Text { visible: page.tracker.count === 0; anchors.horizontalCenter: parent.horizontalCenter; y: 40; text: "No projects found"; color: Theme.muted; font.pixelSize: 14 }
 
-        GridView {
+        ListView {                  // a line of cards each, under the heading of its year (or client)
             id: grid
-            readonly property int columns: Math.max(1, Math.floor(width / cellWidth))
+            objectName: "grid"
+            readonly property bool covers: page.tracker.showCovers
+            readonly property int gap: 12
+            readonly property real unit: Math.max(1, Math.min(1.6, page.tracker.cardWidth / 340))
+            readonly property real room: width - 14         // the scroll bar's
+            readonly property int columns: Math.max(1, Math.floor((room + gap) / (page.tracker.cardWidth + gap)))
+            onColumnsChanged: page.tracker.setColumns(columns)
+            Component.onCompleted: page.tracker.setColumns(columns)
+            readonly property real cardWidth: Math.floor((room + gap) / columns) - gap
+            readonly property real cardHeight: Math.round(covers ? cardWidth * 0.62 + 50 * unit : 66 * unit)
             anchors.fill: parent
             visible: page.gridView
-            model: page.gridView ? page.tracker.projects : null
-            onModelChanged: page.sync()
-            cellWidth: page.cardSize + 12; cellHeight: page.cardSize + 12
-            clip: true; reuseItems: true; currentIndex: -1; highlightFollowsCurrentItem: false
+            model: page.tracker.gridLines
+            clip: true; currentIndex: -1
+            reuseItems: true            // don't give such a view another model: Qt brings the kept lines back with their old contents
+            cacheBuffer: 0              // no lines ahead: Qt warns when they go
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
+            footer: Item { width: 1; height: plus.visible ? 76 : 0 }        // the last row can scroll clear of the + button
             delegate: Item {
-                id: cell
+                id: line
                 required property int index
-                required property string pid
-                required property string name
-                required property string sub
-                required property string date
-                required property color tint
-                required property string badge
-                required property string variant
-                required property bool archived
-                required property bool sandbox
-                required property bool starred
-                width: page.cardSize; height: page.cardSize
-                readonly property real unit: width / 120
-                readonly property bool chosen: page.tracker.selectedIds.includes(pid)
-                readonly property color bar: archived ? Qt.darker(tint, 2.6) : tint
-                Rectangle {
-                    anchors.fill: parent
-                    color: cell.chosen ? Theme.picked : cardArea.containsMouse ? Theme.hover : Theme.card
-                    border { width: cell.chosen ? 2 : 0; color: Theme.accent }
-                }
-                Rectangle { width: parent.width; height: 4 * cell.unit; color: cell.bar }
-                Rectangle {
-                    visible: cell.badge !== ""
-                    width: tag.implicitWidth + 10; height: tag.implicitHeight + 2; color: cell.bar
-                    Text { id: tag; anchors.centerIn: parent; text: cell.badge; color: "white"; font { pixelSize: 8 * cell.unit; bold: true } }
-                }
-                Text {
-                    anchors { right: parent.right; rightMargin: 5; top: parent.top; topMargin: 5 * cell.unit }
-                    text: (cell.archived ? "archived " : "") + (cell.sandbox ? "sandbox " : "") + (cell.starred ? "\u2605" : "")
-                    color: cell.archived ? "#ff9a94" : Theme.star; font.pixelSize: 9 * cell.unit
-                }
-                Text {
-                    y: 24 * cell.unit; x: 6; width: parent.width - 12
-                    horizontalAlignment: Text.AlignHCenter
-                    wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight; textFormat: Text.PlainText
-                    text: cell.name; color: "white"; font { pixelSize: 11 * cell.unit; bold: true }
-                }
-                Column {
-                    anchors { bottom: parent.bottom; bottomMargin: 7 * cell.unit; left: parent.left; right: parent.right; margins: 6 }
-                    Text { visible: text !== ""; width: parent.width; horizontalAlignment: Text.AlignHCenter; text: cell.variant; color: Theme.accent; font.pixelSize: 9 * cell.unit }
-                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: cell.sub; color: Theme.muted; font.pixelSize: 9.5 * cell.unit }
-                    Text { width: parent.width; horizontalAlignment: Text.AlignHCenter; text: cell.date; color: Theme.muted; font.pixelSize: 9.5 * cell.unit }
-                }
-                MouseArea {
-                    id: cardArea
-                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                    onClicked: m => { page.touched(); page.tracker.choose(cell.pid, page.modifier(m)) }
-                    onDoubleClicked: page.tracker.openFolderOf(cell.pid)
-                }
-            }
-        }
-        ListView {
-            id: list
-            readonly property real dateWidth: 110 * page.rowUnit
-            anchors.fill: parent
-            visible: !page.gridView
-            model: page.gridView ? null : page.tracker.projects
-            onModelChanged: page.sync()
-            clip: true; reuseItems: true; currentIndex: -1
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar {}
-            headerPositioning: ListView.OverlayHeader
-            header: Rectangle {
-                z: 2; width: list.width; height: 30; color: Theme.bg
+                required property string heading
+                required property int count
+                required property var cells
+                readonly property real above: heading ? (index ? 42 : 28) : 0
+                width: grid.room; height: above + grid.cardHeight + grid.gap
+                Text { id: title; visible: !!line.heading; y: line.above - 28; text: line.heading; textFormat: Text.PlainText; color: Theme.fg; font { pixelSize: 15; weight: Font.DemiBold } }
+                Text { visible: title.visible; anchors { left: title.right; leftMargin: 10; baseline: title.baseline } text: line.count; color: Theme.faint; font.pixelSize: 13 }
                 Repeater {
-                    model: [["date", "Date"], ["client", "Client"], ["project", "Project"]]
-                    Text {
-                        required property var modelData
+                    model: grid.columns
+                    ProjectCard {
                         required property int index
-                        x: [14, list.dateWidth, list.dateWidth + list.width * 0.3][index]
-                        anchors.verticalCenter: parent.verticalCenter
-                        text: modelData[1] + (page.tracker.sortColumn === modelData[0] ? page.tracker.sortReverse ? "  \u25be" : "  \u25b4" : "")
-                        color: Theme.muted; font { pixelSize: 12; bold: true }
-                        MouseArea { anchors { fill: parent; margins: -6 } cursorShape: Qt.PointingHandCursor; onClicked: page.tracker.sortBy(parent.modelData[0]) }
+                        x: index * (grid.cardWidth + grid.gap); y: line.above
+                        width: grid.cardWidth; height: grid.cardHeight
+                        project: line.cells[index]
+                        chosen: visible && page.chosen.includes(p.pid)
+                        cover: grid.covers; unit: grid.unit
+                        onClicked: m => { page.touched(); page.tracker.choose(p.pid, page.modifier(m)) }
+                        onOpened: page.tracker.openFolderOf(p.pid)
                     }
                 }
             }
-            delegate: Rectangle {
-                id: entry
-                required property int index
-                required property string pid
-                required property string name
-                required property string client
-                required property string date
-                required property string variant
-                required property color tint
-                required property bool archived
-                required property bool starred
-                readonly property bool chosen: page.tracker.selectedIds.includes(pid)
-                readonly property real px: 13 * page.rowUnit
-                width: ListView.view.width; height: 32 * page.rowUnit
-                color: chosen ? Theme.picked : entryArea.containsMouse ? Theme.hover : index % 2 ? Theme.raised : Theme.bg
-                Rectangle { width: 3; height: parent.height; color: entry.tint }
-                Text { x: 14; anchors.verticalCenter: parent.verticalCenter; text: entry.date; color: Theme.muted; font.pixelSize: entry.px }
-                Text { x: list.dateWidth; width: parent.width * 0.3 - 10; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: entry.client; color: Theme.muted; font.pixelSize: entry.px }
-                Text { x: list.dateWidth + parent.width * 0.3; width: parent.width - x - 100; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: (entry.starred ? "\u2605 " : "") + entry.name; color: entry.archived ? Theme.muted : Theme.fg; font.pixelSize: entry.px }
-                Text { anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter } text: entry.variant; color: Theme.accent; font.pixelSize: 11 * page.rowUnit }
-                MouseArea {
-                    id: entryArea
-                    anchors.fill: parent; hoverEnabled: true
-                    onClicked: m => { page.touched(); page.tracker.choose(entry.pid, page.modifier(m)) }
-                    onDoubleClicked: page.tracker.openFolderOf(entry.pid)
+        }
+        Item {                      // the timeline: a project a line, its year in the margin
+            id: list
+            anchors.fill: parent
+            visible: !page.gridView
+            readonly property real unit: page.tracker.listScale / 100
+            readonly property bool byDate: page.tracker.sortColumn === "date"
+            readonly property real nameX: 180 * unit
+            readonly property real room: Math.min(width - 14 - nameX - 110 * unit, 860 * unit)      // for name, client and kind
+            readonly property var at: [byDate ? 0 : 14 * unit, nameX, nameX + room * 0.42, nameX + room * 0.72, nameX + room]
+            readonly property int count: rows.count
+            function forceLayout() { rows.forceLayout() }
+            function positionViewAtEnd() { rows.positionViewAtEnd() }
+            function positionViewAtBeginning() { rows.positionViewAtBeginning() }
+            function positionViewAtIndex(index, mode) { rows.positionViewAtIndex(index, mode) }
+            Repeater {
+                model: [["date", "Date"], ["project", "Project"], ["client", "Client"], ["", page.tracker.showCovers ? "Place" : "Kind"]]
+                Text {
+                    required property var modelData
+                    required property int index
+                    x: list.at[index]; height: 24; verticalAlignment: Text.AlignVCenter
+                    text: modelData[1] + (page.tracker.sortColumn === modelData[0] ? page.tracker.sortReverse ? "  \u25be" : "  \u25b4" : "")
+                    color: Theme.muted; font { pixelSize: 12; bold: true }
+                    MouseArea { enabled: !!parent.modelData[0]; anchors { fill: parent; margins: -6 } cursorShape: Qt.PointingHandCursor; onClicked: page.tracker.sortBy(parent.modelData[0]) }
+                }
+            }
+            ListView {
+                id: rows
+                objectName: "rows"
+                anchors { fill: parent; topMargin: 32 }
+                model: page.tracker.listLines
+                clip: true; reuseItems: true; cacheBuffer: 0; currentIndex: -1
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar {}
+                footer: Item { width: 1; height: plus.visible ? 76 : 0 }
+                delegate: ProjectRow {
+                    required property int index
+                    required property var cells
+                    width: ListView.view.width - 14
+                    project: cells[0]; apart: heading !== "" && index > 0
+                    chosen: page.chosen.includes(p.pid)
+                    byDate: list.byDate; at: list.at; unit: list.unit
+                    onClicked: m => { page.touched(); page.tracker.choose(p.pid, page.modifier(m)) }
+                    onOpened: page.tracker.openFolderOf(p.pid)
                 }
             }
         }

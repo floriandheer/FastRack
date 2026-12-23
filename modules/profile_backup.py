@@ -51,7 +51,7 @@ FORMAT_VERSION = 1
 _SNAPSHOT_NAME = re.compile(r"^FastRack-profile-(\d{8}T\d{6}Z)\.zip$")
 
 INTERVAL = timedelta(hours=24)
-SKIP_DIRS = ("logs",)                 # top-level profile folders left out
+SKIP_DIRS = ("logs", "covers")        # top-level profile folders left out
 SQLITE_HEADER = b"SQLite format 3\x00"
 SQLITE_SIDECARS = ("-wal", "-shm", "-journal")
 

@@ -10,7 +10,6 @@ ApplicationWindow {
     property string lastLeft: "categories"
     property int tool: 0
     property bool sidebarOpen: true
-    property bool keepOnBottom: false
     readonly property bool sideOpen: !hub.tracker.detailsCollapsed
     readonly property bool creating: hub.creation.active
     readonly property Item page: hub.view === "projects" ? projects : hub.view === "overview" ? overview : extra.item
@@ -20,9 +19,11 @@ ApplicationWindow {
     width: 1400; height: 900
     minimumWidth: 900; minimumHeight: 600
     title: "FastRack"
+    flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint
     color: Theme.bg
     font.family: "Segoe UI"
-    onKeepOnBottomChanged: flags = keepOnBottom ? flags | Qt.WindowStaysOnBottomHint : flags & ~Qt.WindowStaysOnBottomHint
+    onClosing: hub.closing()
+    onVisibilityChanged: if (root.visibility === Window.FullScreen || root.visibility === Window.Maximized) hub.rememberFullscreen(root.visibility === Window.FullScreen)
     onActiveChanged: if (active && !hub.dialogs.current.kind) hub.activated()
 
     function home() { keys.forceActiveFocus() }
@@ -54,6 +55,8 @@ ApplicationWindow {
 
     Component { id: deckType; Deck {} }
     DialogHost { dialogs: root.hub.dialogs; onAnswered: Qt.callLater(root.home) }
+    // Made anew each time: Windows destroys it along with the window it was over.
+    Loader { active: root.hub.dialogs.over !== null; sourceComponent: QuestionWindow { dialogs: root.hub.dialogs } }
     FormDialog { forms: root.hub.forms; onClosedAgain: Qt.callLater(root.home) }
     Connections { target: root.hub.tracker; function onDeckRequested(pid) { root.openDeck(pid) } }
     Connections {
@@ -110,7 +113,7 @@ ApplicationWindow {
     component Hot: Shortcut { enabled: !root.hub.dialogs.current.kind && !root.hub.forms.spec.title }
     Hot { sequence: "F1"; onActivated: root.hub.openHelp() }
     Hot { sequence: "F5"; onActivated: root.hub.refresh() }
-    Hot { sequence: "F11"; onActivated: root.visibility = root.visibility === Window.FullScreen ? Window.Maximized : Window.FullScreen }
+    Hot { sequence: "F11"; onActivated: if (root.hub.f11Pressed()) root.visibility = root.visibility === Window.FullScreen ? Window.Maximized : Window.FullScreen }
     Hot { sequence: "Ctrl+N"; onActivated: root.hub.newProject() }
     Hot { sequence: "Ctrl+,"; onActivated: root.hub.openSettings("") }
     Hot { sequence: "Ctrl+L"; onActivated: root.hub.openLogs() }
@@ -137,36 +140,45 @@ ApplicationWindow {
     }
 
     footer: Rectangle {
-        height: root.hub.logOpen ? 220 : 28
+        height: root.hub.logOpen ? 196 : 36
         color: Theme.raised
         Rectangle { width: parent.width; height: 1; color: Theme.line }
         Text {
-            x: 20; height: 28; width: parent.width - 180
-            verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText
-            text: root.hub.hint || root.hub.lastLine || "WASD: panels  \u00b7  Arrows + Enter: move and open  \u00b7  F: star  \u00b7  T: list or grid  \u00b7  Q / E: fold panels  \u00b7  F1: help"
-            color: Theme.muted; font.pixelSize: 12
+            id: logToggle
+            x: 20; height: 36; verticalAlignment: Text.AlignVCenter
+            text: (root.hub.logOpen ? "\u25bc" : "\u25b6") + "  Status Log"; color: Theme.fg; font.pixelSize: 13
+            MouseArea { anchors { fill: parent; margins: -4 } cursorShape: Qt.PointingHandCursor; onClicked: root.hub.setLogOpen(!root.hub.logOpen) }
         }
         Text {
-            anchors { right: parent.right; rightMargin: 20 } height: 28; verticalAlignment: Text.AlignVCenter
-            text: (root.hub.logOpen ? "\u25bc" : "\u25b2") + "  Status log"; color: Theme.muted; font.pixelSize: 12
-            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.hub.setLogOpen(!root.hub.logOpen) }
+            anchors { left: logToggle.right; leftMargin: 40; right: parent.right; rightMargin: 20 }
+            height: 36; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight
+            elide: Text.ElideRight; textFormat: Text.PlainText
+            text: root.hub.hint || !root.hub.logOpen && root.hub.lastLine || "WASD: panels  \u00b7  Arrows + Enter: move and open  \u00b7  F: star  \u00b7  T: list or grid  \u00b7  Q / E: fold panels  \u00b7  F1: help"
+            color: Theme.muted; font.pixelSize: 12
         }
+        Rectangle { anchors { fill: logView; leftMargin: -10; topMargin: -8; bottomMargin: -8 } color: Theme.bg; visible: logView.visible }
         ListView {
             id: logView
-            anchors { fill: parent; topMargin: 30; leftMargin: 20; bottomMargin: 6 }
+            anchors { fill: parent; topMargin: 44; leftMargin: 30; rightMargin: 20; bottomMargin: 18 }
             visible: root.hub.logOpen
             model: visible ? root.hub.log : null
             clip: true
             ScrollBar.vertical: ScrollBar {}
             onCountChanged: Qt.callLater(positionViewAtEnd)
-            delegate: Text {
+            delegate: Item {
+                id: entry
                 required property string time
                 required property string line
                 required property string kind
-                width: ListView.view.width - 20; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                text: "[" + time + "] " + line
-                color: ({success: "#3fb950", warning: Theme.warning, error: Theme.error})[kind] || Theme.muted
-                font { family: "Consolas"; pixelSize: 12 }
+                width: ListView.view.width - 20; height: message.height
+                Text { text: "[" + entry.time + "]"; color: Theme.muted; font: message.font }
+                Text {
+                    id: message
+                    x: 78; width: parent.width - 78; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                    text: entry.line
+                    color: ({success: "#3fb950", warning: Theme.warning, error: Theme.error})[entry.kind] || Theme.fg
+                    font { family: "Consolas"; pixelSize: 12 }
+                }
             }
         }
     }

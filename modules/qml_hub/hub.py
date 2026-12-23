@@ -2,10 +2,12 @@
 import datetime
 import inspect
 import os
+import sys
 import threading
 import time
 
-from PySide6.QtCore import Property, QObject, Signal, Slot
+from PySide6.QtCore import Property, QCoreApplication, QObject, Signal, Slot
+from PySide6.QtGui import QGuiApplication
 
 import fastrack_hub as tk_hub
 import folder_structure_extensions.photo as photo_extension
@@ -64,6 +66,7 @@ class Hub(QObject):
         self.root, self.live = Loop(self), live
         self._dialogs = Dialogs(self)
         self._dialogs.install()
+        self._dialogs.window = self._asking_window
         self._log = RowsModel(("id", "time", "line", "kind"), self, id_key="id")
         self._line.connect(self._append)
         self._log_id, self._hint = 0, ""
@@ -94,6 +97,7 @@ class Hub(QObject):
 
     def start(self):
         """Background work that belongs to a running hub, not to a test."""
+        self.update_status("FastRack ready")
         self.root.after(200, self._check_configured_paths)
         self.root.after(400, self._check_optional_dependencies)
         if self.live:
@@ -133,6 +137,33 @@ class Hub(QObject):
         self.config_manager._save_config()
         self.statusChanged.emit()
 
+    @Slot(result=bool)
+    def f11Pressed(self):
+        """False for an F11 no one pressed: the Startup Apps watcher posts one to a window titled FastRack, which would
+        take away the title bar. It then leaves the window maximized on its monitor."""
+        if sys.platform != "win32":
+            return True
+        import ctypes
+        return bool(ctypes.windll.user32.GetAsyncKeyState(0x7A) & 0x8001)      # down, or pressed since last asked
+
+    @Slot(bool)
+    def rememberFullscreen(self, on):
+        if self.config_manager.config.get("qml_fullscreen", False) != on:
+            self.config_manager.config["qml_fullscreen"] = on
+            self.config_manager._save_config()
+
+    @Slot()
+    def closing(self):
+        """The main window closes: close the others too, and quit."""
+        self._dialogs.cancel_all()
+        tkqt.close_all()
+        self.root.after(0, QCoreApplication.quit)
+
+    def _asking_window(self):
+        """The window a question belongs to: the one in use, None for the hub's own."""
+        window = QGuiApplication.focusWindow() or tkqt.front()
+        return None if window is tkqt.main_window() or not window.isVisible() else window
+
     @staticmethod
     def _app_names():
         try:
@@ -149,6 +180,7 @@ class Hub(QObject):
         for key in ("categories", "operations"):
             items = [{"key": n.upper(), "name": PIPELINE_CATEGORIES[n.upper()]["name"],
                       "icon": PIPELINE_CATEGORIES[n.upper()]["icon"], "color": CATEGORIES[n]["color"],
+                      "shortcut": tk_hub.ProfessionalPipelineGUI.CATEGORY_SHORTCUTS.get(n.upper(), ""),
                       "banner": pipeline_layout.item_style(layout, n) == pipeline_layout.STYLE_BANNER}
                      for n in pipeline_layout.section_items(layout, key) if n.upper() in PIPELINE_CATEGORIES]
             self._sidebar.append({"title": pipeline_layout.section_title(layout, key), "items": items})
@@ -310,6 +342,7 @@ class Hub(QObject):
     @Slot(str)
     def openSettings(self, category):
         if self._settings_window is not None and self._settings_window.winfo_exists():
+            self._settings_window.lift()
             return
         if category:
             dialog = tkqt.load("ui_category_settings").CategorySettingsDialog(
@@ -319,10 +352,12 @@ class Hub(QObject):
             with tkqt.standing_in():
                 dialog = tkqt.load("ui_settings_dialog").SettingsDialog(tkqt.desk(), self.settings)
         self._settings_window = dialog.dialog
-        dialog.dialog.bind("<Destroy>", lambda _e: self.root.after(0, self._settings_closed))
+        dialog.dialog.bind("<Destroy>", lambda _e: self.root.after(0, self._settings_closed, dialog, category))
 
-    def _settings_closed(self):
+    def _settings_closed(self, dialog=None, category=""):
         """Something may have been saved: read the files again, in place (others hold the same object)."""
+        if dialog is not None and dialog.result:
+            self.update_status(f"{PIPELINE_CATEGORIES[category]['name']} settings saved" if category else "Settings saved", "success")
         self.settings.config = self.settings._load_or_create()
         apply_label_overrides(pipeline_layout.label_overrides(pipeline_layout.reload_current()))
         refresh_category_labels()
@@ -351,6 +386,9 @@ class Hub(QObject):
                 self._tracker.reload()
         else:
             self.refreshAsked.emit(view)
+            done = {"sandbox": "Sandbox refreshed", "business": "Business refreshed", "data": "Data map reloaded"}
+            if view in done:
+                self.update_status(done[view], "success")
 
     @Slot()
     def activated(self):
@@ -431,6 +469,7 @@ class Hub(QObject):
         personal = self.session.scopes == {"personal"} and self.primary in PERSONAL_FOLDERS
         return f"{self.primary.title()} {'Personal' if personal else 'Directory'}"
 
+    notesLabel = Property(str, lambda s: f"{s.primary.title()} Notes", notify=selectionChanged)
     selected = Property("QVariantList", lambda s: s.session.categories, notify=selectionChanged)
     primaryKey = Property(str, lambda s: s.primary, notify=selectionChanged)
     title = Property(str, lambda s: ", ".join(PIPELINE_CATEGORIES[k]["name"] for k in s.session.categories),
@@ -443,7 +482,7 @@ class Hub(QObject):
     hint = Property(str, lambda s: s._hint, notify=hintChanged)
     log = Property(QObject, lambda s: s._log, constant=True)
     lastLine = Property(str, lambda s: s._log.rows[-1]["line"] if s._log.rows else "", notify=statusChanged)
-    logOpen = Property(bool, lambda s: bool(s.config_manager.config.get("status_log_expanded", False)),
+    logOpen = Property(bool, lambda s: bool(s.config_manager.config.get("status_log_expanded", True)),
                        notify=statusChanged)
     version = Property(str, lambda s: APP_VERSION, constant=True)
     logo = Property(str, lambda s: "file:///" + LOGO_PATH.replace("\\", "/").lstrip("/"), constant=True)

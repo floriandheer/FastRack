@@ -254,7 +254,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
             },
             "TD": {
                 "display_name": "TouchDesigner",
-                "emoji": "🟠",
+                "emoji": "🔗",
                 "title": "TouchDesigner Folder Structure",
                 "tree_template": "realtime_touchdesigner_structure.txt",
                 "folder_prefix": "TD",
@@ -288,7 +288,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
             },
             "Resolume": {
                 "display_name": "Resolume",
-                "emoji": "🟣",
+                "emoji": "🎞️",
                 "title": "Resolume Folder Structure",
                 "tree_template": "realtime_resolume_structure.txt",
                 "folder_prefix": "RS",
@@ -455,9 +455,14 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
         "work_path_key": "Physical",
         "category_scripts": [],
         # Kinds of physical project, named by the tag in the folder name
-        # (YYYY-MM-DD_<tag>_...) -> short label shown on cards. They all share
-        # the "Physical" project_type; only the label/shade differs.
-        "kinds": {"3DPrint": "3D", "CNC": "CNC", "Technical": "TECH", "Arch": "ARCH"},
+        # (YYYY-MM-DD_<tag>_...) -> how they show on cards. They all share the
+        # "Physical" project_type; only the label, icon and shade differ.
+        "kinds": {
+            "3DPrint": {"badge": "3D", "name": "3D Print", "icon": "🖨️"},
+            "CNC": {"badge": "CNC", "name": "CNC", "icon": "⚙️"},
+            "Technical": {"badge": "TECH", "name": "Technical", "icon": "🔩"},
+            "Arch": {"badge": "ARCH", "name": "Architecture", "icon": "🏛️"},
+        },
         "subtypes": {
             "Physical": {
                 "display_name": "3D Print / Physical",
@@ -1164,14 +1169,14 @@ _PROJECT_TYPE_INDEX = _build_project_type_index()
 
 
 def kind_style(category: str, kind: str) -> Optional[Dict[str, str]]:
-    """{badge, color} for a project kind within a category (e.g. Physical/CNC),
-    or None when the category defines no such kind."""
+    """{badge, name, icon, color} for a project kind within a category (e.g.
+    Physical/CNC), or None when the category defines no such kind."""
     cat = CATEGORIES.get(category) or {}
     kinds = list(cat.get("kinds", {}))
     if kind not in kinds:
         return None
     return {
-        "badge": cat["kinds"][kind],
+        **cat["kinds"][kind],
         "color": _shade_for_subtype(cat["color"], kinds.index(kind), len(kinds)),
     }
 

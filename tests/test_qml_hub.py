@@ -58,6 +58,7 @@ def env(tmp_path_factory):
     previous = qInstallMessageHandler(lambda _kind, _context, text: warnings.append(text))
     import fastrack_hub_qml
     app, engine, window, hub = fastrack_hub_qml.create(live=False)
+    window.setTitle("Hub under test")       # the Startup Apps watcher places a window titled FastRack, and sends it F11
     window.resize(1500, 900)
     window.show()
     hub.answers = hub.dialogs.auto = Answers()
@@ -83,7 +84,19 @@ def clean(env):
     assert not env.answers.next, "a question that was expected never came"
 
 
+def activate(window):
+    """Shortcuts only work in the active window, and whoever uses the computer may have clicked elsewhere."""
+    if not window.isActive():
+        window.requestActivate()
+        end = time.monotonic() + 1
+        while not window.isActive() and time.monotonic() < end:
+            QTest.qWait(20)
+        if not window.isActive():
+            print("NOT ACTIVE: keys may not arrive")        # shown with a failure
+
+
 def key(env, k, modifier=Qt.NoModifier):
+    activate(env.window)
     QTest.keyClick(env.window, k, modifier)
     QTest.qWait(20)
 

@@ -6,14 +6,15 @@ expect and turns it into models for Projects.qml and Details.qml.
 import inspect
 import os
 import threading
+import time
 
-from PySide6.QtCore import Property, QObject, Signal, Slot
+from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
 import fastrack_project_explorer as fpe
 import project_focus
 import project_listing
 import project_workflow
-from pipeline_categories import archive_category, category_color, category_emoji, kind_style, project_type_info
+from pipeline_categories import archive_category, category_color, category_emoji, project_type_info
 from project_reads import SelectionReader
 from shared_logging import get_logger
 from shared_project_db import ProjectDatabase
@@ -21,7 +22,7 @@ from ui_pipeline_categories import PIPELINE_CATEGORIES
 from ui_project_details import ProjectDetailsMixin, ensure_project_details, project_details_exists
 from ui_session_state import CHANGE_SCOPES
 
-from . import bridge, tkqt
+from . import bridge, cards, covers, tkqt
 from .runtime import RowsModel, Var
 
 logger = get_logger("project_tracker")
@@ -62,23 +63,6 @@ class _Shown:
 STEP_LOOK = ProjectDetailsMixin._STEP_LOOK
 
 
-def card(project):
-    """What a project's card and list row show (the rules of ui_project_grid)."""
-    info = project_type_info(project.get("project_type", ""))
-    style = info
-    if info.get("category") == "Physical":
-        style = kind_style("Physical", project_listing.physical_kind(project)) or info
-    location = (project.get("metadata") or {}).get("location", "")
-    client = project.get("client_name") or ""
-    photo = project.get("project_type") == "Photo"
-    return {"pid": project["id"], "name": project.get("project_name") or "-", "client": client,
-            "sub": (f"\U0001F4CD {location}" if location else "") if photo else client,
-            "date": project.get("date_created") or "", "tint": style.get("color", "#8b949e"),
-            "badge": (style.get("badge") or "").upper(), "archived": project.get("status") == "archived",
-            "sandbox": project_focus.is_sandbox(project), "starred": project_focus.is_starred(project),
-            "variant": ""}
-
-
 def step_row(step):
     glyph, color, name_color = STEP_LOOK[step.state]
     note = step.reason or step.note or ""
@@ -97,9 +81,8 @@ class Tracker(QObject):
     detailsChanged = Signal()
     settingsChanged = Signal()
     deckRequested = Signal(str)
-    _variantsRead = Signal(int, object)
-
-    PROJECT_ROLES = ("pid", "name", "sub", "client", "date", "tint", "badge", "archived", "sandbox", "starred", "variant")
+    reveal = Signal(bool)                           # scroll to the selected project; True: this is another list
+    _found = Signal(int, object)
 
     def __init__(self, root, session, status, hint):
         super().__init__()
@@ -123,13 +106,16 @@ class Tracker(QObject):
         self._search = ""
         self.sort_column, self.sort_reverse = "date", True
         self.listed = []
-        self._variants, self._variant_token = {}, 0
+        self.rows, self._columns, self._column = [], 1, None
+        self._extras, self._look = {}, 0            # what looking in the projects' folders found, by project
         self._workflow = self._detail_data = None
         self._current_active_path = self._current_raw_path = None
         self.details_sections = _Shown()
         self._reader = SelectionReader(root, fpe._read_project_details, self._accept_details)
-        self._projects = RowsModel(self.PROJECT_ROLES, self)
-        self._variantsRead.connect(self._accept_variants)
+        self._views = {name: RowsModel(("heading", "count", "cells"), self, id_key=None) for name in ("grid", "list")}
+        self._found.connect(self._accept_found)
+        self._look_soon = QTimer(self, singleShot=True, interval=150)       # not while the list is being drawn
+        self._look_soon.timeout.connect(self._start_looking)
         session.add_listener(self._session_changed)
 
     # ----- what the borrowed methods call back
@@ -175,6 +161,7 @@ class Tracker(QObject):
         if not any(p["id"] == pid for p in self.listed):
             return False
         self.choose(pid, "")
+        self.reveal.emit(False)
         return True
 
     def _select_project_by_path(self, path):
@@ -223,7 +210,7 @@ class Tracker(QObject):
         self.refresh_project_list()
 
     def refresh_project_list(self):
-        enabled = self._get_active_statuses()
+        enabled, before = self._get_active_statuses(), (self.selected_ids, [p["id"] for p in self.listed])
         if self._search:
             source = self.db.search_projects(self._search, include_archived=bool(enabled & {"archived", "sandbox"}))
         else:
@@ -247,41 +234,104 @@ class Tracker(QObject):
             self._show(None)
         self.selectionChanged.emit()
         self.listChanged.emit()
+        if before != (self.selected_ids, list(ids)):
+            self.reveal.emit(True)
 
     def _fill(self):
-        rows = [card(p) for p in self.listed]
-        web = {}
-        for row, project in zip(rows, self.listed):
-            if archive_category(project.get("project_type", "")) == "Web":
-                paths = self._folder_candidates(project)
-                row["variant"] = self._variants.get(paths, "")
-                web[row["pid"]] = paths
-        self._projects.set_rows(rows)
-        self._variant_token += 1
-        if web:
-            token = self._variant_token
+        self._draw()
+        self._look += 1
+        self._look_soon.start()
 
-            def work():
-                found = {}
-                for paths in web.values():
-                    if token != self._variant_token:
-                        return
-                    try:
-                        found[paths] = "WordPress" if fpe.ProjectTrackerApp._check_wordpress(paths) else "Static"
-                    except Exception as exc:
-                        logger.debug(f"No website type for {paths}: {exc}")
-                self._variantsRead.emit(token, found)
+    def _start_looking(self):
+        kinds = {p["id"]: archive_category(p.get("project_type", "")) for p in self.listed}
+        wanted = [(dict(p), self._folder_candidates(p)) for p in self.listed if kinds[p["id"]] in ("Web", "Photo")]
+        if wanted:
+            threading.Thread(target=self._look_in_folders, args=(self._look, wanted), daemon=True).start()
 
-            threading.Thread(target=work, daemon=True).start()
+    def _draw(self):
+        self.rows = [cards.card(p, self.sort_column, self._extras.get(p["id"])) for p in self.listed]
+        self._views["list" if self.gridView else "grid"].set_rows([])
+        self._lines.set_rows(cards.lines(self.rows, self._columns if self.gridView else 1))
+
+    @property
+    def _lines(self):
+        """The lines of the view that shows. Each view has its own, so that switching doesn't make either one anew."""
+        return self._views["grid" if self.gridView else "list"]
+
+    def _look_in_folders(self, look, wanted):
+        """On a thread: the kind of each website, and a cover for each photo project."""
+        found, told = {}, time.monotonic()
+        for project, paths in wanted:
+            if look != self._look:
+                return
+            try:
+                if archive_category(project["project_type"]) == "Web":
+                    found[project["id"]] = {"about": "WordPress" if fpe.ProjectTrackerApp._check_wordpress(paths) else "Static"}
+                else:
+                    found[project["id"]] = {"picture": covers.find(project, fpe._existing_folder(paths))}
+            except Exception as exc:
+                logger.debug(f"Could not look in {paths}: {exc}")
+            if time.monotonic() - told > 0.2:       # a first cover takes a while: show them as they come
+                self._found.emit(look, found)
+                found, told = {}, time.monotonic()
+        self._found.emit(look, found)
 
     @Slot(int, object)
-    def _accept_variants(self, token, found):
-        self._variants.update(found)
-        if token == self._variant_token:
-            rows = [dict(r) for r in self._projects.rows]
-            for row, project in zip(rows, self.listed):
-                row["variant"] = found.get(self._folder_candidates(project), row["variant"])
-            self._projects.set_rows(rows)
+    def _accept_found(self, look, found):
+        new = {pid: extra for pid, extra in found.items() if self._extras.get(pid) != extra}
+        self._extras.update(new)
+        if new and look == self._look:
+            self._draw()
+
+    @Slot(int)
+    def setColumns(self, columns):
+        """How many projects fit on a line of the grid."""
+        if columns != self._columns:
+            self._columns = columns
+            if self.gridView:
+                self._draw()
+                self.reveal.emit(False)
+
+    @Slot(result=int)
+    def selectedLine(self):
+        """The line the selected project is on, -1 when it isn't listed."""
+        return self._place(self.selected)[0]
+
+    def _place(self, pid):
+        for i, line in enumerate(self._lines.rows):
+            for j, row in enumerate(line["cells"]):
+                if row["pid"] == pid:
+                    return i, j
+        return -1, -1
+
+    @Slot(int, int, bool)
+    def step(self, dx, dy, extend):
+        """An arrow key. Up and down keep to their column, also past a shorter line."""
+        if not self.rows:
+            return
+        order, (line, column) = [r["pid"] for r in self.rows], self._place(self.selected)
+        if line < 0:
+            pid, keep = order[0], None
+        elif dy:
+            keep = column if self._column is None else self._column
+            if not 0 <= line + dy < len(self._lines.rows):
+                return
+            cells = self._lines.rows[line + dy]["cells"]
+            pid = cells[min(keep, len(cells) - 1)]["pid"]
+        else:
+            at, keep = order.index(self.selected) + dx, None
+            if not self.gridView or not 0 <= at < len(order):
+                return
+            pid = order[at]
+        self.choose(pid, "shift" if extend else "")
+        self._column = keep
+        self.reveal.emit(False)
+
+    @Slot(bool)
+    def edge(self, last):
+        if self.rows:
+            self.choose(self.rows[-1 if last else 0]["pid"], "")
+            self.reveal.emit(False)
 
     @Slot(str, str)
     def choose(self, pid, modifier):
@@ -289,6 +339,7 @@ class Tracker(QObject):
         ids = [p["id"] for p in self.listed]
         if pid not in ids:
             return
+        self._column = None
         if modifier == "ctrl":
             if pid in self.selected_ids and len(self.selected_ids) > 1:
                 self.selected_ids = [i for i in self.selected_ids if i != pid]
@@ -329,8 +380,10 @@ class Tracker(QObject):
 
     @Slot(str, "QVariant")
     def setSetting(self, key, value):
-        if key in ("view_mode", "grid_scale", "list_scale", "details_collapsed") and self.settings.get(key) != value:
+        if key in ("view_mode", "card_width", "list_scale", "details_collapsed") and self.settings.get(key) != value:
             self.settings.set(key, value)
+            if key == "view_mode":
+                self._draw()
             self.settingsChanged.emit()
 
     # ----- the Selected Project panel
@@ -472,6 +525,7 @@ class Tracker(QObject):
         self.db.reload()
         self.settings.settings = self.settings._load()
         self.refresh_project_list()
+        self.settingsChanged.emit()         # it may have switched to the other view
         if callable(self.on_star_changed):
             self.on_star_changed()
 
@@ -501,7 +555,9 @@ class Tracker(QObject):
 
     # ----- properties
 
-    projects = Property(QObject, lambda s: s._projects, constant=True)
+    gridLines = Property(QObject, lambda s: s._views["grid"], constant=True)
+    listLines = Property(QObject, lambda s: s._views["list"], constant=True)
+    count = Property(int, lambda s: len(s.listed), notify=listChanged)
     selectedIds = Property("QVariantList", lambda s: s.selected_ids, notify=selectionChanged)
     selected = Property(str, lambda s: (s.selected_project or {}).get("id") or "", notify=selectionChanged)
     statuses = Property("QVariantList", lambda s: sorted(s._get_active_statuses()), notify=listChanged)
@@ -513,6 +569,7 @@ class Tracker(QObject):
     sortReverse = Property(bool, lambda s: s.sort_reverse, notify=listChanged)
     canCreate = Property(bool, lambda s: len(s.selected_categories) == 1, notify=listChanged)
     gridView = Property(bool, lambda s: s.settings.get("view_mode", "list") == "grid", notify=settingsChanged)
-    gridScale = Property(int, lambda s: int(s.settings.get("grid_scale", 100)), notify=settingsChanged)
+    showCovers = Property(bool, lambda s: s.selected_categories == {"Photo"}, notify=listChanged)
+    cardWidth = Property(int, lambda s: int(s.settings.get("card_width", 340)), notify=settingsChanged)     # at least
     listScale = Property(int, lambda s: int(s.settings.get("list_scale", 100)), notify=settingsChanged)
     detailsCollapsed = Property(bool, lambda s: bool(s.settings.get("details_collapsed", False)), notify=settingsChanged)

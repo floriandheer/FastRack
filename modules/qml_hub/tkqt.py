@@ -15,8 +15,8 @@ import types
 from pathlib import Path
 from tkinter import colorchooser, filedialog, messagebox, simpledialog
 
-from PySide6.QtCore import Property, QEventLoop, QObject, QPointF, QRectF, Qt, QUrl, Signal, Slot
-from PySide6.QtGui import QFont, QFontMetricsF
+from PySide6.QtCore import Property, QEventLoop, QObject, QPoint, QPointF, QRectF, QSize, Qt, QUrl, Signal, Slot
+from PySide6.QtGui import QFont, QFontMetricsF, QGuiApplication
 from PySide6.QtQml import QQmlComponent
 
 import ui_theme
@@ -36,6 +36,7 @@ WINDOWS = ("invoice_manager.app", "invoice_manager.sections", "invoice_manager.s
            "ui_settings_dialog", "ui_settings_general", "ui_settings_environment", "ui_settings_paths", "ui_settings_drives",
            "ui_settings_startup", "ui_settings_pipeline", "ui_settings_workstation")
 
+_shown = []         # the open Toplevels, oldest first
 _engine = _loop = _window = _desk = None
 _components = {}
 
@@ -54,6 +55,26 @@ def desk():
         _desk = Tk()
     _desk._rect = (0, 0, _window.width(), _window.height())
     return _desk
+
+
+def _screen():
+    """The part of the hub's screen that windows can use."""
+    return _window.screen().availableGeometry()
+
+
+def main_window():
+    return _window
+
+
+def front():
+    """The window in use: the last one opened of these, else the hub's."""
+    return next((t._popup for t in reversed(_shown) if t._popup is not None and t._popup.isVisible()), _window)
+
+
+def close_all():
+    """The hub closes: so do these, and whoever waits for one goes on."""
+    for top in list(_shown):
+        top.destroy()
 
 
 def _create(kind, **properties):
@@ -270,6 +291,10 @@ class Port(QObject):
     @Slot(int)
     def tab(self, index):
         self.widget.select(index)
+
+    @Slot(int, int)
+    def resized(self, w, h):
+        self.widget._resized(w, h)
 
     @Slot()
     def opened(self):
@@ -542,12 +567,12 @@ class Misc:
 
     def winfo_rootx(self):
         if self._item is not None:
-            return int(self._item.mapToScene(QPointF(0, 0)).x())
+            return int(self._item.mapToGlobal(QPointF(0, 0)).x())
         return self._rect[0] + (self.master.winfo_rootx() if self.master is not None else 0)
 
     def winfo_rooty(self):
         if self._item is not None:
-            return int(self._item.mapToScene(QPointF(0, 0)).y())
+            return int(self._item.mapToGlobal(QPointF(0, 0)).y())
         return self._rect[1] + (self.master.winfo_rooty() if self.master is not None else 0)
 
     def winfo_reqwidth(self):
@@ -557,10 +582,10 @@ class Misc:
         return self._req()[1]
 
     def winfo_screenwidth(self):
-        return _window.width() if _window is not None else 1920
+        return _screen().width()
 
     def winfo_screenheight(self):
-        return _window.height() if _window is not None else 1080
+        return _screen().height()
 
     def winfo_class(self):
         return type(self).__name__
@@ -879,7 +904,7 @@ def _pack_place(slaves, left, top, w, h):
 # ----- windows
 
 class Window(Misc):
-    """A root (drawn in a page of the hub) or a Toplevel (a popup over it)."""
+    """A root (drawn in a page of the hub) or a Toplevel (a window of its own)."""
 
     def _setup(self):
         self._pending, self._sizes, self._title, self._size, self._min = False, None, "", None, (0, 0)
@@ -930,10 +955,19 @@ class Window(Misc):
 
     winfo_viewable = winfo_ismapped
 
-    def winfo_rootx(self):
-        return 0
+    def _corner(self):
+        if self._item is not None and self._item.window() is not None:
+            at = self._item.mapToGlobal(QPointF(0, 0))
+            return int(at.x()), int(at.y())
+        return _window.x(), _window.y()
 
-    winfo_rooty = winfo_rootx
+    def winfo_rootx(self):
+        return self._corner()[0]
+
+    def winfo_rooty(self):
+        return self._corner()[1]
+
+    winfo_x, winfo_y = winfo_rootx, winfo_rooty
 
     def _close_asked(self):
         (self._protocols.get("WM_DELETE_WINDOW") or self.destroy)()
@@ -960,51 +994,133 @@ class Toplevel(Window):
 
     def __init__(self, master=None, **o):
         self._popup, self._tip, self._at = None, False, None
+        self._user_size = self._given_size = None        # what the user dragged it to; what we made it
         super().__init__(master if isinstance(master, Misc) else desk(), **o)
+        _shown.append(self)
         self._schedule()
 
     def overrideredirect(self, flag=True):
-        """Tooltips: no title, not modal, at the place asked for."""
-        self._tip = bool(flag)
-        self._popup.setProperty("tip", self._tip)
+        """Tooltips: no frame, at the place asked for, in the window of the widget they are about."""
+        if not flag or self._tip:
+            return
+        self._tip = True
+        _shown.remove(self)
+        old, self._popup = self._popup, None
+        top = self.master.winfo_toplevel()._item
+        host = top.window() if top is not None and top.window() is not None else _window
+        self._popup = _create("Tip", w=self.port, parent=host.contentItem())
+        self._item = self._popup.property("holder")
+        for kid in self._kids:
+            if kid._item is not None and not isinstance(kid, Window):
+                kid._item.setParentItem(self._item)
+        old.deleteLater()
+        self._look()
 
     wm_overrideredirect = overrideredirect
 
     def geometry(self, spec=None):
-        at = re.search(r"\+(-?\d+)\+(-?\d+)$", spec or "")
-        if at and self._tip:
+        if spec is None:
+            at = self._popup.framePosition() if not self._tip else None
+            w, h = self._user_size or self._given_size or self._size or self._req()
+            return f"{w}x{h}+{at.x() if at else 0}+{at.y() if at else 0}"
+        at = re.search(r"\+(-?\d+)\+(-?\d+)$", spec)
+        if at:
             self._at = int(at[1]), int(at[2])
+            self._placed = False
             self._schedule()
+        if re.match(r"=?\d+x\d+", spec):
+            self._user_size = None
         return super().geometry(spec)
 
     wm_geometry = geometry
 
+    def transient(self, master=None):
+        """Stays above its master, and closes to it."""
+        if isinstance(master, Misc) and not self._tip:
+            top = master.winfo_toplevel()
+            self._popup.setTransientParent(top._popup if isinstance(top, Toplevel) and top._popup is not None else _window)
+
+    wm_transient = transient
+
+    def resizable(self, width=True, height=True):
+        self._popup.setProperty("fixed", not (width or height))
+
+    def grab_set(self):
+        """Only this window works until it closes."""
+        if self._tip or self._popup.property("blocking"):
+            return
+        shown = self._popup.isVisible()
+        if shown:                       # Qt takes a new modality only when a window is shown
+            self._popup.setVisible(False)
+        if self._popup.transientParent() is None:
+            self._popup.setTransientParent(front() if front() is not self._popup else _window)
+        self._popup.setProperty("blocking", True)
+        if shown:
+            self._popup.setVisible(True)
+
+    def lift(self, *_a):
+        if not self._tip and self._popup.isVisible():
+            if self._popup.windowStates() & Qt.WindowMinimized:
+                self._popup.showNormal()
+            self._popup.raise_()
+            self._popup.requestActivate()
+
+    tkraise = lift
+
     def _make_item(self):
-        self._popup = _create("Window", w=self.port, parent=_window.contentItem())
+        self._popup = _create("Window", w=self.port)
         return self._popup.property("holder")
 
     def _look(self):
         if self._popup is not None:
-            self._popup.setProperty("title", self._title)
+            if not self._tip:
+                self._popup.setTitle(self._title)
             self._popup.setProperty("fill", self._o.get("bg") or "#161b22")
         return {}
+
+    def _resized(self, w, h):
+        """By the user, or by Windows (maximised, snapped)."""
+        if self._alive and (w, h) != self._given_size and (w, h) != self._user_size:
+            self._user_size = w, h
+            self._layout()
+
+    _placed = False
 
     def _arrange_window(self):
         if self._hidden:
             return
         rw, rh = self._req()
         w, h = self._size or (rw, rh)
-        room_w, room_h = _window.width() - 60, _window.height() - 100
-        w, h = min(max(w, rw, self._min[0]), room_w), min(max(h, self._min[1], rh if self._size is None else 0), room_h)
-        if self._tip and self._at:
-            self._popup.setProperty("tipX", self._at[0])
-            self._popup.setProperty("tipY", self._at[1])
-        self._popup.setProperty("innerWidth", w)
-        self._popup.setProperty("innerHeight", h)
-        self._rect = (0, 0, w, h)        # the popup places the holder
-        self._arrange_slaves()
-        if not self._popup.property("visible"):
+        if self._tip:
+            at = self._popup.property("parent").mapFromGlobal(QPointF(*(self._at or (0, 0))))
+            for name, value in (("x", at.x()), ("y", at.y()), ("innerWidth", w), ("innerHeight", h)):
+                self._popup.setProperty(name, value)
+            self._rect = (0, 0, w, h)
+            self._arrange_slaves()
             self._popup.setProperty("visible", True)
+            return
+        room = _screen().adjusted(8, 40, -8, -8)
+        w, h = max(w, rw, self._min[0]), max(h, self._min[1], rh if self._size is None else 0)
+        w, h = self._user_size or (min(w, room.width()), min(h, room.height()))
+        window = self._popup
+        self._rect = (0, 0, w, h)
+        self._arrange_slaves()
+        if self._user_size:
+            return
+        self._given_size = w, h
+        fixed = window.property("fixed")
+        window.setMinimumSize(QSize(w, h) if fixed else QSize(min(self._min[0] or 200, w), min(self._min[1] or 100, h)))
+        window.setMaximumSize(QSize(w, h) if fixed else QSize(16777215, 16777215))
+        window.resize(w, h)
+        if not self._placed:
+            self._placed = True
+            over = window.transientParent() or _window
+            x, y = self._at or (over.x() + (over.width() - w) // 2, over.y() + (over.height() - h) // 2)
+            room = next((s.availableGeometry() for s in QGuiApplication.screens() if s.geometry().contains(x, y)), room)
+            window.setFramePosition(QPoint(max(room.x(), min(x, room.right() - w)), max(room.y(), min(y, room.bottom() - h - 40))))
+        if not window.isVisible():
+            window.setVisible(True)
+            window.requestActivate()
 
     def _focus_first(self):
         """The first field, when the window didn't choose one itself."""
@@ -1027,11 +1143,14 @@ class Toplevel(Window):
     def deiconify(self):
         self._hidden = False
         self._schedule()
+        self.lift()
 
     def destroy(self):
         if not self._alive:
             return
         popup, self._popup = self._popup, None
+        if self in _shown:
+            _shown.remove(self)
         self._fire_closed = getattr(self, "_fire_closed", [])
         super().destroy()
         popup.setProperty("visible", False)
@@ -1044,6 +1163,8 @@ def _wait_window(self, window=None):
     window = window or self
     if not window._alive:
         return
+    if isinstance(window, Toplevel):
+        window.grab_set()
     loop = QEventLoop()
     window._fire_closed = getattr(window, "_fire_closed", []) + [loop.quit]
     while window._alive:

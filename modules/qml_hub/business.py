@@ -5,6 +5,7 @@ Its sections run as they are (numbering, filing, WooCommerce, debug mode), so th
 import inspect
 
 from PySide6.QtCore import QObject, Slot
+from shiboken6 import isValid
 from PySide6.QtQuick import QQuickItem
 
 from shared_logging import get_logger
@@ -64,7 +65,8 @@ class Business(QObject):
     @Slot()
     def hide(self):
         if self.window is not None and self.window._item is not None:
-            self.window._item.setParentItem(None)
+            if isValid(self.window._item):      # not when the whole window is closing
+                self.window._item.setParentItem(None)
         self._area = None
 
     @Slot(float, float)

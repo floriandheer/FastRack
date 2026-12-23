@@ -1,4 +1,5 @@
 """More of the Qt Quick hub: mouse, selection, windows and what runs in the background. See test_qml_hub.py."""
+import ctypes
 import importlib
 import subprocess
 import sys
@@ -7,7 +8,7 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("PySide6")
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 
 from test_qml_hub import clean, env, key, make, until  # noqa: F401 (fixtures)
@@ -52,7 +53,7 @@ def test_select_several_and_sort(env):
     t.choose(listed[1], "ctrl")
     assert set(t.selected_ids) == {listed[0], listed[2]}
     env.tracker.star()
-    starred = {p["pid"] for p in t._projects.rows if p["starred"]}
+    starred = {p["pid"] for p in t.rows if p["starred"]}
     assert {listed[0], listed[2]} <= starred and listed[1] not in starred
 
 
@@ -129,8 +130,26 @@ def test_function_keys(env, monkeypatch):
     QTest.qWait(80)
     window = env.hub._settings_window
     assert window.winfo_exists()
-    key(env, Qt.Key_Escape)
+    QTest.keyClick(window._popup, Qt.Key_Escape)
+    QTest.qWait(40)
     assert not window.winfo_exists()
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="asks Windows for the key")
+def test_only_a_pressed_f11_goes_fullscreen(env, monkeypatch):
+    from PySide6.QtGui import QWindow
+    env.window.showNormal()
+    monkeypatch.setattr(ctypes.windll.user32, "GetAsyncKeyState", lambda _k: 0, raising=False)
+    key(env, Qt.Key_F11)            # posted by the Startup Apps watcher
+    assert env.window.visibility() != QWindow.FullScreen
+    monkeypatch.setattr(ctypes.windll.user32, "GetAsyncKeyState", lambda _k: -32768)
+    key(env, Qt.Key_F11)
+    assert env.window.visibility() == QWindow.FullScreen and env.hub.config_manager.config["qml_fullscreen"]
+    key(env, Qt.Key_F11)
+    assert env.window.visibility() == QWindow.Maximized and not env.hub.config_manager.config["qml_fullscreen"]
+    env.window.showNormal()
+    env.window.resize(1500, 900)
+    QTest.qWait(60)
 
 
 def test_background_work_starts_and_folders_sync_on_activation(env, monkeypatch):
@@ -146,15 +165,6 @@ def test_background_work_starts_and_folders_sync_on_activation(env, monkeypatch)
     env.hub.start()
     until(lambda: any(p["project_name"] == "Synced" for p in env.tracker.db.get_all_projects()), 5000)
     until(lambda: {"backup", "watch"} <= set(started), 6000)
-
-
-def test_keep_on_bottom(env):
-    env.window.setProperty("keepOnBottom", True)
-    assert env.window.flags() & Qt.WindowStaysOnBottomHint
-    env.window.setProperty("keepOnBottom", False)
-    assert not env.window.flags() & Qt.WindowStaysOnBottomHint
-    env.window.show()
-    assert env.warnings == []
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="looks for the window through the Windows API")
@@ -180,3 +190,62 @@ def test_print_preview_opens_in_its_own_process(env):
     finally:
         if process.poll() is None:
             process.kill()
+
+
+def test_sidebar_tiles_and_strips(env, monkeypatch):
+    env.hub.select("PHOTO", False)
+    QTest.qWait(60)
+    env.window.grabWindow()
+    by_name = lambda name: next((i for i in items(env.window.contentItem(), lambda i: i.objectName() == name)), None)
+    square, banner = by_name("tile_VISUAL"), by_name("tile_OVERVIEW")
+    assert square.height() > 100 and square.width() > 100 and banner.width() > 2 * square.width()
+    assert by_name("folderStrip").property("text").startswith("Photo") and by_name("settingsStrip")
+    bottom = lambda i: i.mapToScene(QPointF(0, i.height())).y()
+    assert bottom(by_name("notesStrip")) > bottom(by_name("tile_DATA"))
+    done = []
+    monkeypatch.setattr(type(env.hub), "open_note", lambda _s, key: done.append(key))
+    bar = by_name("notesStrip")
+    while bar.metaObject().indexOfProperty("boxHeight") < 0:
+        bar = bar.parentItem()
+    env.window.grabWindow()
+    bar.setProperty("contentY", max(0, bar.property("contentHeight") - bar.height()))
+    env.window.grabWindow()
+    click(env, by_name("notesStrip"))
+    assert done == ["PHOTO"]
+    env.hub.select("VISUAL", False)
+    QTest.qWait(40)
+    assert by_name("settingsStrip") is None and by_name("notesStrip").property("text") == "Visual Notes"
+    assert env.warnings == []
+
+
+def test_log_fills_and_unfolds(env):
+    lines = lambda: [r["line"] for r in env.hub._log.rows]
+    env.hub.start()
+    assert "FastRack ready" in lines()
+    env.hub.select("DATA", False)
+    env.hub.refresh()
+    assert lines()[-1] == "Data map reloaded"
+    env.hub.setLogOpen(True)
+    QTest.qWait(80)
+    env.window.grabWindow()
+    root = env.window.property("footer")
+    assert items(root, lambda i: i.property("text") == "Data map reloaded")
+    env.hub.setLogOpen(False)
+    QTest.qWait(500)        # Data's rows are made in the background; leaving before that makes Qt warn
+    assert env.warnings == []
+
+
+def test_plus_button_starts_a_project(env):
+    env.hub.select("VISUAL", False)
+    QTest.qWait(60)
+    env.window.grabWindow()
+    plus = items(env.window.contentItem(), lambda i: i.objectName() == "newProject")[0]
+    click(env, plus)
+    assert env.hub.creation.active
+    env.hub.creation.cancel()
+    env.hub.select("VISUAL", False)
+    env.hub.select("WEB", True)         # which category would it be for?
+    QTest.qWait(40)
+    assert not items(env.window.contentItem(), lambda i: i.objectName() == "newProject")
+    env.hub.select("VISUAL", False)
+    assert env.warnings == []

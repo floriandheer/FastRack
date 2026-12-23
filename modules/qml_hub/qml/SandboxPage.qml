@@ -68,7 +68,7 @@ RowLayout {
             Text { Layout.fillWidth: true; elide: Text.ElideRight; text: page.box.countText; color: Theme.muted; font.pixelSize: 13 }
             Field { id: filter; Layout.preferredWidth: 260; placeholderText: "Filter by name, tag or note  ( / )"; onTextEdited: page.box.setFilter(text)
                     Keys.onEscapePressed: { clear(); page.box.setFilter(""); page.touched() } Keys.onReturnPressed: page.touched(); Keys.onDownPressed: page.touched() }
-            Slider { from: page.box.gridView ? 100 : 80; to: page.box.gridView ? 225 : 200; stepSize: 5; Layout.preferredWidth: 110; focusPolicy: Qt.NoFocus
+            SizeSlider { from: page.box.gridView ? 100 : 80; to: page.box.gridView ? 225 : 200
                      value: page.box.gridView ? page.box.gridScale : page.box.listScale; onMoved: page.box.setView(page.box.gridView ? "grid_scale" : "list_scale", Math.round(value)) }
             FlatButton { text: page.box.gridView ? "List" : "Grid"; onClicked: page.toggleView() }
             FlatButton { text: "Open in Explorer"; onClicked: page.box.openRoot() }

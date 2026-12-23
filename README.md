@@ -137,7 +137,8 @@ A `Fastrack.lnk` shortcut launches the hub through `pythonw.exe` (no console win
 #### The Qt Quick hub (to try)
 
 `FastRack QML.bat` opens the hub drawn by Qt Quick, on the same settings and projects. The first start installs PySide6 into
-`.venv-qml`. Add `--copy` to work on a throwaway copy. Details and open points: [docs/QML_PORT.md](docs/QML_PORT.md).
+`.venv-qml`. Add `--copy` to work on a throwaway copy.
+`python make_shortcut.py --qml` makes `Fastrack QML.lnk`, to double-click or pin. Details and open points: [docs/QML_PORT.md](docs/QML_PORT.md).
 
 ### Creating the Windows Shortcut
 

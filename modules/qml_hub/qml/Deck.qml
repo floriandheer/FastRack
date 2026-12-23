@@ -7,11 +7,13 @@ Window {
     required property var hub
     required property var project
     width: 260; height: column.height + 28
-    flags: Qt.Tool | Qt.WindowStaysOnTopHint
-    title: project.name || ""
+    // Named one by one: with "on top" added, Qt leaves out the title bar unless it is asked for.
+    flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint | Qt.WindowStaysOnTopHint
+    minimumWidth: 260; maximumWidth: 260; minimumHeight: column.height + 28; maximumHeight: column.height + 28
+    title: (project.name || "Project") + " \u2014 Deck"
     color: Theme.bg
     visible: true
-    onClosing: destroy()
+    onClosing: deck.destroy()
     Item { focus: true; Keys.onEscapePressed: deck.close() }
     Column {
         id: column
