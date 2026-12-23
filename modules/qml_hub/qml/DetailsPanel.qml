@@ -66,10 +66,6 @@ NavPanel {
             FlatButton { visible: !!panel.p.canInvoice; width: panel.half; text: "Invoice"; onClicked: panel.tracker.do("invoice") }
         }
 
-        Heading { text: "FOLDER" }
-        PathRow { visible: !!panel.p.active && panel.p.activePath !== panel.p.rawPath; label: "Active"; path: panel.p.activePath || ""; onClicked: panel.tracker.do("openActive"); onRightClicked: panel.tracker.do("copyActive"); onHinted: t => panel.hub.set_hint(t) }
-        PathRow { label: panel.p.archived ? "Archive" : "On disk"; path: panel.p.rawPath || ""; onClicked: panel.tracker.do("openRaw"); onRightClicked: panel.tracker.do("copyRaw"); onHinted: t => panel.hub.set_hint(t) }
-
         Heading { text: "MANAGE" }
         Row {
             spacing: 6

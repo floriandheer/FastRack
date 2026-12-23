@@ -31,7 +31,8 @@ Working file for the `qml-hub` branch. Reread it before continuing. Tick an item
 - A category's folder, notes and settings are buttons beside the title of its page (`Places.qml`), on every page that has them.
 - There is one Selected Project panel (`DetailsPanel.qml`), also for the Overview. The tracker has the one selected project:
   `Tracker.show_alone` selects one that needn't be in the list, and `Tracker.listing` is False while the list isn't in front, so
-  the Overview doesn't change where you were in a category. Only the next thing to do is green.
+  the Overview doesn't change where you were in a category. Only the next thing to do is green. The project's paths (Active, On
+  disk) are in its full record: the panel only has Open folder.
 - Names: "Full record" (the record window), "Details document" (the project's own file), "Pop out" (`Deck.qml`), "Add to Web
   notes". The bar in Business still says "Project record": it is shared with the Tk hub.
 - After "Show in its category" (or Business' button) there is a way back beside the title, and on Backspace (`Hub.goBack`),
@@ -97,9 +98,10 @@ Not checked yet
 - The tests must be started from `tests/`: its `conftest.py` puts them on a temporary profile. A test file kept anywhere else would
   run on the real one, so the `env` fixture refuses to start without it.
 - Run the tests, one file at a time (they need the keyboard focus): `.venv-qml/Scripts/python -X utf8 -m pytest tests/test_qml_hub.py`,
-  then `test_qml_hub_more.py`, `test_qml_windows.py` and `test_qml_projects.py` (78 tests, ~45 s; skipped without PySide6). With
-  `QT_QPA_PLATFORM=offscreen` and `QT_QPA_FONTDIR=C:/Windows/Fonts` they need no focus and can run at the same time (~15 s); then only
-  `test_closing_the_hub_closes_what_is_open` fails, because offscreen windows can't be raised.
+  then `test_qml_hub_more.py`, `test_qml_windows.py` and `test_qml_projects.py` (80 tests, ~45 s; skipped without PySide6). With
+  `QT_QPA_PLATFORM=offscreen` and `QT_QPA_FONTDIR=C:/Windows/Fonts` they need no focus and can run at the same time (~15 s); then
+  `test_closing_the_hub_closes_what_is_open` fails, because offscreen windows can't be raised, and so do `test_list_in_a_small_window`,
+  `test_log_fills_and_unfolds` and `test_plus_button_starts_a_project`, on font warnings: run those four on the screen.
 - Controllers: `runtime.py` (Loop, Dialogs, Var, RowsModel), `forms.py` (Forms.ask(spec) + FormDialog.qml), `tracker.py`,
   `overview.py`, `creation.py`, `sandbox.py`, `datamap.py`, `hub.py`. QML pages expose `move/activate/search/refresh/side`.
 - The grid and the timeline are ListViews of lines, each with its own model; `tracker._draw` fills the one that shows and empties

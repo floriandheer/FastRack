@@ -629,16 +629,7 @@ class ProjectDetailsMixin:
             # Show Active Path row (above RAW)
             self.active_path_frame.pack(before=self.raw_path_frame, **self._DETAILS_ROW_PACK)
 
-            # Get the active path (work drive version)
-            active_path = raw_path = stored_path
-            try:
-                settings = self._rack_settings()
-                active_path = settings.convert_to_work_drive_path(stored_path)
-                work_drive = settings.get_work_drive().upper()
-                if stored_path.upper().startswith(work_drive):
-                    raw_path = settings.get_active_base() + stored_path[len(work_drive):]
-            except Exception:
-                logger.debug("Could not translate project paths", exc_info=True)
+            active_path, raw_path = self._project_paths(project)
             self._current_active_path = active_path
             self.active_path_label.config(text=active_path)
             self._current_raw_path = raw_path
@@ -755,6 +746,22 @@ class ProjectDetailsMixin:
         return {"bg": color}
 
     # --- Paths, website and documents: what the panel's rows and buttons open ---
+
+    def _project_paths(self, project: Dict):
+        """(its folder on the work drive, where that really is on disk). An archived project has no first one."""
+        stored = project.get("path", "")
+        if project.get("status", "active") != "active":
+            return None, stored
+        active = raw = stored
+        try:
+            settings = self._rack_settings()
+            active = settings.convert_to_work_drive_path(stored)
+            work_drive = settings.get_work_drive()
+            if stored.upper().startswith(work_drive.upper()):
+                raw = settings.get_active_base() + stored[len(work_drive):]
+        except Exception:
+            logger.debug("Could not translate project paths", exc_info=True)
+        return active, raw
 
     def _copy_path_to_clipboard(self, path_type: str):
         """Copy the specified path to clipboard."""

@@ -5,6 +5,7 @@ Needs PySide6, like test_qml_hub.py.
 import tkinter
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -210,7 +211,7 @@ def test_photo_settings_escape(env):
     assert not window.winfo_exists()
 
 
-def test_project_record(env):
+def test_project_record(env, monkeypatch, tmp_path):
     (env.work / "Visual" / "2026-01-05_CG_Studio_Lamp").mkdir(parents=True, exist_ok=True)
     pid = env.tracker.db.register_project({"client_name": "Studio", "project_name": "Lamp", "project_type": "CG",
                                            "date_created": "2026-01-05", "status": "active",
@@ -220,6 +221,25 @@ def test_project_record(env):
     QTest.qWait(100)
     assert "Lamp" in window.title() and window.winfo_exists()
     assert env.tracker.open_project_record(pid) is window
+
+    # its folder, which the panel of the selected project doesn't show
+    def every(widget):
+        return [widget] + [w for child in widget.winfo_children() for w in every(child)]
+
+    def named(text):
+        return [w for w in every(window.body) if "text" in w.keys() and w.cget("text") == text]
+    path, disk, copied = str(env.work / "Visual" / "2026-01-05_CG_Studio_Lamp"), str(tmp_path), []
+    monkeypatch.setattr(window, "clipboard_clear", lambda: None)        # not the one of whoever uses the computer
+    monkeypatch.setattr(window, "clipboard_append", copied.append)
+    assert named("FOLDER") and named("On disk") and not named("Active")
+    env.opened.clear()
+    named(path)[0].event_generate("<Button-1>")
+    named("Copy")[0].invoke()
+    assert env.opened == [path] and copied == [path]
+    monkeypatch.setattr(env.tracker, "_rack_settings", lambda: SimpleNamespace(     # a work drive that is a folder elsewhere
+        convert_to_work_drive_path=lambda p: p, get_work_drive=lambda: str(env.work), get_active_base=lambda: disk))
+    window.refresh()
+    assert named("Active") and named(path) and named("On disk") and named(disk + path[len(str(env.work)):])
     key(env, Qt.Key_Escape)
     assert not window.winfo_exists()
 

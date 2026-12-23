@@ -13,6 +13,7 @@ ColumnLayout {
     spacing: 12
 
     function reveal(fresh) {
+        if (!views.roomy) return
         const view = gridView ? grid : list, line = tracker.selectedLine()
         view.forceLayout()
         if (fresh) view.positionViewAtBeginning()
@@ -34,7 +35,6 @@ ColumnLayout {
         function onListChanged() { if (!searchField.activeFocus) searchField.text = page.tracker.search }
     }
     onGridViewChanged: Qt.callLater(reveal, true)
-    Component.onCompleted: reveal(true)
 
     RowLayout {
         spacing: 8
@@ -91,6 +91,10 @@ ColumnLayout {
         }
     }
     Item {
+        id: views
+        // While the window opens there is no room yet. A view that is scrolled then can stay empty: Qt keeps its lines but shows none.
+        readonly property bool roomy: width > 0 && height > 0
+        onRoomyChanged: Qt.callLater(page.reveal, true)
         Layout.fillWidth: true
         Layout.fillHeight: true
         Rectangle {                 // over the list, so small: it says what it is for under the mouse

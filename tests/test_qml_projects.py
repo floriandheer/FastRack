@@ -2,6 +2,9 @@
 import json
 import os
 import random
+import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -13,7 +16,7 @@ from PySide6.QtQml import QQmlExpression, qmlContext
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
 
-from test_qml_hub import clean, env, key, make  # noqa: F401 (fixtures)
+from test_qml_hub import ROOT, clean, env, key, make  # noqa: F401 (fixtures)
 from test_qml_hub_more import click, items
 from qml_hub import covers
 
@@ -272,6 +275,46 @@ def test_the_view_always_shows_the_lines_there_are(env, grid):
         assert bool(lines) == bool(grid.rows), (i, name)
         seen += bool(lines)
     assert seen > 50
+
+
+START = """
+import sys; sys.path[:0] = [r'%s', r'%s']
+import fastrack_hub_qml, os
+from PySide6.QtQml import QQmlExpression, qmlContext
+from PySide6.QtQuick import QQuickItem
+from PySide6.QtTest import QTest
+app, engine, window, hub = fastrack_hub_qml.create(live=False)
+window.setTitle("Hub under test")
+window.resize(1200, 900)
+window.show()
+QTest.qWait(400)
+window.grabWindow()         # lays everything out, also on a locked screen
+view = window.findChild(QQuickItem, sys.argv[1])
+shown = [i for i in range(view.property("count")) if QQmlExpression(qmlContext(view), view, f"itemAtIndex({i})").evaluate()[0]]
+print("shows", hub.tracker._columns, hub.tracker.selectedLine(), shown, flush=True)
+os._exit(0)
+""" % (ROOT, ROOT / "modules")
+
+
+@pytest.mark.parametrize("view", ["grid", "rows"])
+def test_it_starts_with_the_projects_in_view(env, grid, view):
+    """With one column nothing is regrouped once the window has its size, so the first lines must be right by themselves."""
+    config = env.hub.config_manager.config
+    kept = config.get("last_selected_categories")
+    grid.setSetting("view_mode", "grid" if view == "grid" else "list")
+    grid.setSetting("card_width", 560)
+    grid.select_project_by_id(next(r["pid"] for r in grid.rows if r["name"] == "Y2024n3"))     # not on the first line
+    grid._save_remembered()
+    config["last_selected_categories"] = ["VISUAL"]
+    env.hub.config_manager._save_config()
+    try:
+        out = subprocess.run([sys.executable, "-X", "utf8", "-c", START, view], capture_output=True, text=True, timeout=30)
+    finally:
+        config["last_selected_categories"] = kept
+        env.hub.config_manager._save_config()
+    columns, selected, shown = re.search(r"shows (\d+) (\d+) \[(.*)\]", out.stdout + out.stderr[-600:]).groups()
+    assert int(columns) == 1 and int(selected) > 0
+    assert {"0", selected} <= set(shown.split(", ")), out.stdout
 
 
 # ----- covers

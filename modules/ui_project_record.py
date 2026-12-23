@@ -5,11 +5,12 @@ Opened with Ctrl+I or the Project record button, from the tracker, the deck
 and Business. It reads everything fresh each time it is shown, so it stays
 right while you work elsewhere: progress (the workflow), invoicing (who it
 bills, the saved draft, the invoices linked to the project), the WooCommerce
-order, where it is published, and the notes.
+order, where it is published, its folder, and the notes.
 """
 
 import os
 import tkinter as tk
+from pathlib import Path
 from typing import Dict, Optional
 
 from shared_logging import get_logger
@@ -111,7 +112,7 @@ class ProjectRecordWindow(tk.Toplevel):
             return
         self.title(f"{project.get('project_name', 'Project')} \u2014 Record")
         for section in (self._header, self._progress, self._invoicing,
-                        self._order, self._publishing, self._notes):
+                        self._order, self._publishing, self._folder, self._notes):
             try:
                 section(project)
             except Exception as exc:  # one broken section never hides the rest
@@ -359,6 +360,30 @@ class ProjectRecordWindow(tk.Toplevel):
             row = self._row(frame)
             self._label(row, f"{spec.get('icon', '')} {spec['name']}", FG).pack(side=tk.LEFT)
             self._label(row, text, colour, ("Arial", 8)).pack(side=tk.RIGHT)
+
+    def _folder(self, project):
+        active, raw = self.tracker._project_paths(project)
+        rows = [("Archive" if project.get("status") == "archived" else "On disk", raw)]
+        if active and active != raw:
+            rows.insert(0, ("Active", active))
+        frame = self._section("Folder")
+        for name, path in rows:
+            row = self._row(frame)
+            self._label(row, name, MUTED, width=8).pack(side=tk.LEFT, anchor="n")
+            self._button(row, "Copy", lambda p=path: self._copy(p)).pack(side=tk.RIGHT, anchor="n", padx=(6, 0))
+            label = self._label(row, path, ACCENT, wraplength=330, cursor="hand2")
+            label.pack(side=tk.LEFT, anchor="n")
+            label.bind("<Button-1>", lambda _e, p=path: self._run(lambda: self._open_folder(p)))
+
+    def _open_folder(self, path):
+        if not os.path.isdir(path):
+            raise FileNotFoundError(f"Not found: {path}")
+        self.tracker._open_in_file_manager(Path(path))
+
+    def _copy(self, path):
+        self.clipboard_clear()
+        self.clipboard_append(path)
+        self.tracker._update_status(f"Copied: {path}")
 
     def _notes(self, project):
         notes = (project.get("notes") or "").strip()

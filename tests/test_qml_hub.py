@@ -23,7 +23,8 @@ def until(check, ms=6000):
     end = time.monotonic() + ms / 1000
     while not check():
         assert time.monotonic() < end, "timed out"
-        QTest.qWait(10)
+        QTest.qWait(1)
+        time.sleep(0.01)        # lets the threads run: qWait keeps Python to itself, and each of their file reads would wait for it
 
 
 class Answers:

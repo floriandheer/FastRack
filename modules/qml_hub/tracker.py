@@ -36,7 +36,7 @@ _BORROWED = (
     # folders and tools
     "_rack_settings", "_folder_candidates", "_resolve_project_folder", "_matching_actions", "_run_project_action_for",
     "_run_project_action", "_open_folder", "_open_project_folder", "_open_in_file_manager", "_find_project_script",
-    "_open_path_in_explorer", "_get_path_for_type", "_copy_path_to_clipboard", "_can_invoice_project",
+    "_project_paths", "_can_invoice_project",
     # changes to a project
     "toggle_star", "_rename_project", "archive_project", "_archive_project", "_unarchive_project", "_promote_project",
     "_log_to_category_notes", "_open_website", "_edit_website_url", "_open_document", "_open_project_details",
@@ -113,7 +113,6 @@ class Tracker(QObject):
         self.rows, self._columns, self._column = [], 1, None
         self._extras, self._look = {}, 0            # what looking in the projects' folders found, by project
         self._workflow = self._detail_data = None
-        self._current_active_path = self._current_raw_path = None
         self.details_sections = _Shown()
         self._reader = SelectionReader(root, fpe._read_project_details, self._accept_details)
         self._views = {name: RowsModel(("heading", "count", "cells"), self, id_key=None) for name in ("grid", "list")}
@@ -416,7 +415,6 @@ class Tracker(QObject):
     def _show(self, project, state=None):
         self.selected_project = self._details_shown_for = project
         self._detail_data, self._workflow = None, state
-        self._current_active_path = self._current_raw_path = None
         if project is None:
             self._reader.cancel()
         else:
@@ -425,17 +423,6 @@ class Tracker(QObject):
                 self._remember_project(project)
             else:                       # the current project, but not the one you were on in this category
                 self.session.set_project(self._session_project(project))
-            stored = self._current_raw_path = project.get("path", "")
-            if project.get("status", "active") == "active":
-                self._current_active_path = stored
-                try:
-                    settings = self._rack_settings()
-                    self._current_active_path = settings.convert_to_work_drive_path(stored)
-                    drive = settings.get_work_drive()
-                    if stored.upper().startswith(drive.upper()):
-                        self._current_raw_path = settings.get_active_base() + stored[len(drive):]
-                except Exception:
-                    logger.debug("Could not translate project paths", exc_info=True)
         self.detailsChanged.emit()
 
     def _accept_details(self, snapshot, details):
@@ -461,7 +448,6 @@ class Tracker(QObject):
             "pid": p["id"], "name": p.get("project_name") or "-", "client": p.get("client_name") or "",
             "category": category_display_name(archive_category(p.get("project_type", "")) or ""),
             "facts": [{"label": k, "value": str(v)} for k, v in facts if v], "notes": p.get("notes") or "",
-            "activePath": self._current_active_path or "", "rawPath": self._current_raw_path or "",
             "web": web, "website": (data.website if data else "") or "", "starred": project_focus.is_starred(p),
             "active": active, "archived": p.get("status") == "archived",
             "sandbox": project_focus.is_sandbox(p), "order": bool(order),
@@ -492,10 +478,6 @@ class Tracker(QObject):
             "order": self._open_order_details, "invoice": self._invoice_clicked, "nextStep": self._run_next_step,
             "record": self.open_project_record, "print": lambda: self._window("print", project["id"]),
             "deck": lambda: self.deckRequested.emit(project["id"]), "star": self.toggle_star,
-            "openActive": lambda: self._open_path_in_explorer("active"),
-            "openRaw": lambda: self._open_path_in_explorer("raw"),
-            "copyActive": lambda: self._copy_path_to_clipboard("active"),
-            "copyRaw": lambda: self._copy_path_to_clipboard("raw"),
         }
         commands[command]()
         if command in CHANGING:
