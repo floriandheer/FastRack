@@ -19,33 +19,39 @@ logger = get_logger("pipeline")
 class Loop(QObject):
     """The parts of a Tk root that non-UI code uses. after() may be called from any thread."""
 
-    _posted = Signal(int, int, object)
+    _posted = Signal(int, int, object, bool)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._timers, self._next, self._lock = {}, 0, threading.Lock()
+        self.only_idle = False      # Tk's update_idletasks(): what after_idle() planned goes on, the rest waits
         self._posted.connect(self._start)
 
     def after(self, ms, fn=None, *args):
+        return self._plan(int(ms), lambda: fn(*args), False)
+
+    def _plan(self, ms, fn, idle):
         with self._lock:
             self._next += 1
             job = self._next
             self._timers[job] = None
-        self._posted.emit(job, int(ms), lambda: fn(*args))
+        self._posted.emit(job, ms, fn, idle)
         return job
 
     def after_idle(self, fn, *args):
-        return self.after(0, fn, *args)
+        return self._plan(0, lambda: fn(*args), True)
 
-    @Slot(int, int, object)
-    def _start(self, job, ms, fn):
+    @Slot(int, int, object, bool)
+    def _start(self, job, ms, fn, idle):
         if job not in self._timers:
             return      # cancelled before it started
         timer = QTimer(self)
         timer.setSingleShot(True)
 
         def fire():
-            if self._timers.pop(job, None) is not None:
+            if self.only_idle and not idle:
+                timer.start(10)
+            elif self._timers.pop(job, None) is not None:
                 timer.deleteLater()
                 try:
                     fn()
@@ -61,6 +67,11 @@ class Loop(QObject):
         if timer is not None:
             timer.stop()
             timer.deleteLater()
+
+    def forget(self):
+        """Nothing that is planned happens any more, as when a Tk root is destroyed."""
+        for job in list(self._timers):
+            self.after_cancel(job)
 
     def clipboard_clear(self):
         QGuiApplication.clipboard().clear()

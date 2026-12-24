@@ -6,7 +6,7 @@ Window {
     id: win
     required property var dialogs
     objectName: "questionWindow"
-    transientParent: dialogs.over
+    transientParent: dialogs.over && dialogs.over.visible ? dialogs.over : null     // alone when a tool asks before it has a window
     visible: dialogs.over !== null && question.q.kind !== undefined
     modality: Qt.ApplicationModal
     flags: Qt.Dialog | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowCloseButtonHint

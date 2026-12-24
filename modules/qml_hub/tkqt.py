@@ -4,7 +4,9 @@ load("invoice_manager.app") imports a Tk module with this file in place of tkint
 (qml/Tk*.qml); pack and grid are computed here the way Tk does it. It covers what FastRack's windows use, not all of Tk:
 a missing method raises AttributeError rather than passing silently.
 """
+import bisect
 import contextlib
+import functools
 import importlib
 import re
 import sys
@@ -15,19 +17,22 @@ import types
 from pathlib import Path
 from tkinter import colorchooser, filedialog, messagebox, simpledialog
 
-from PySide6.QtCore import Property, QEventLoop, QObject, QPoint, QPointF, QRectF, QSize, Qt, QUrl, Signal, Slot
-from PySide6.QtGui import QFont, QFontMetricsF, QGuiApplication
+from PySide6.QtCore import (Q_ARG, Q_RETURN_ARG, QEventLoop, QMetaObject, QObject, QPoint, QPointF, QRectF, QSize, Qt, QUrl, Slot)
+from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QGuiApplication, QSyntaxHighlighter, QTextBlockFormat, QTextCharFormat,
+                           QTextCursor)
 from PySide6.QtQml import QQmlComponent
 
 import ui_theme
 from shared_logging import get_logger
 
+from . import tones
 from .runtime import RowsModel
 
 logger = get_logger("pipeline")
 QML = Path(__file__).with_name("qml")
 SCALE = 1.2             # Tk points -> the hub's text pixels
-ROW, HEADER, TABS = 27, 28, 36
+TOOL_SCALE = 1.3        # in a tool: the sizes it was laid out with, 13 pixels where it asks for nothing
+ROW, HEADER, TABS, HEADING = 27, 28, 36, 56
 TREE_ROWS = 6           # a list that can grow asks for no more than this, so what is packed below it stays visible
 
 # The modules load() imports with these widgets; anything else they import stays shared with the hub.
@@ -39,6 +44,7 @@ WINDOWS = ("invoice_manager.app", "invoice_manager.sections", "invoice_manager.s
 _shown = []         # the open Toplevels, oldest first
 _engine = _loop = _window = _desk = None
 _components = {}
+_tool = None        # toolhost.Host, in a process that runs one tool (tool.py)
 
 
 def setup(engine, loop, window):
@@ -46,6 +52,13 @@ def setup(engine, loop, window):
     global _engine, _loop, _window
     _engine, _loop, _window = engine, loop, window
     _components.clear()
+
+
+def take_over(host):
+    """This process runs one tool: its Tk() is a window, and all there is."""
+    global _tool, _loop, SCALE
+    _tool, _loop, SCALE = host, host.loop, TOOL_SCALE
+    tk.Tk = Main
 
 
 def desk():
@@ -60,6 +73,16 @@ def desk():
 def _screen():
     """The part of the hub's screen that windows can use."""
     return _window.screen().availableGeometry()
+
+
+def _on_screen(x, y, w, h):
+    """Where a window without a frame goes: its place was counted in the screens' own pixels, Qt's are scaled."""
+    cx, cy = x + w / 2, y + h / 2
+    for screen in QGuiApplication.screens():
+        box, scale = screen.geometry(), screen.devicePixelRatio()
+        if 0 <= cx - box.x() < box.width() * scale and 0 <= cy - box.y() < box.height() * scale:
+            return int(box.x() + (cx - box.x()) / scale - w / 2), int(box.y() + (cy - box.y()) / scale - h / 2)
+    return x, y
 
 
 def main_window():
@@ -87,8 +110,24 @@ def _create(kind, **properties):
     return item
 
 
+def _ask_item(item, function, *args):
+    """The answer of a function of a QML item."""
+    return QMetaObject.invokeMethod(item, function, Qt.DirectConnection, Q_RETURN_ARG("QVariant"),
+                                    *(Q_ARG("QVariant", a) for a in args))
+
+
 def _on_main():
     return threading.current_thread() is threading.main_thread()
+
+
+def _ui(method):
+    """Called by a worker thread, the UI thread does it, soon after."""
+    @functools.wraps(method)
+    def call(self, *args, **o):
+        if _on_main():
+            return method(self, *args, **o)
+        _loop.after(0, lambda: method(self, *args, **o))
+    return call
 
 
 # ----- fonts
@@ -246,11 +285,25 @@ class Port(QObject):
 
     @Slot(str, result=bool)
     def key(self, name):
-        return self.widget._fire(f"<{name}>", keysym=name)
+        return self.widget._fire(f"<{name}>", keysym=name) or isinstance(self.widget, Main)     # Escape doesn't end a tool
+
+    @Slot(int, int, result=bool)
+    def pressed(self, key, modifiers):
+        """Any key: True if the widget has a handler for it."""
+        return self.widget._pressed(key, modifiers)
+
+    @Slot(int, bool)
+    def released(self, key, repeated):
+        if not repeated:
+            self.widget._fire(f"<KeyRelease-{_keysym(key, 0)}>", keysym=_keysym(key, 0))
 
     @Slot()
     def click(self):
         self.widget.invoke()
+
+    @Slot()
+    def relit(self):
+        self.widget._relit()
 
     @Slot(str)
     def typed(self, text):
@@ -264,13 +317,14 @@ class Port(QObject):
     def step(self, direction):
         self.widget._step(direction)
 
-    @Slot(int, bool, bool)
-    def row(self, index, ctrl, shift):
-        self.widget._row_clicked(index, ctrl, shift)
+    @Slot(int, bool, bool, int)
+    def row(self, index, ctrl, shift, column):
+        self.widget._row_clicked(index, ctrl, shift, column)
 
     @Slot(int)
-    def rowOpen(self, index):
-        self.widget._row_event("<Double-1>", index)
+    @Slot(int, int)
+    def rowOpen(self, index, column=0):
+        self.widget._row_event("<Double-1>", index, column)
 
     @Slot(int)
     def rowMenu(self, index):
@@ -309,6 +363,28 @@ _ALIAS = {"background": "bg", "foreground": "fg", "borderwidth": "bd"}
 _KEYS = {"<Double-Button-1>": "<Double-1>", "<ButtonPress-1>": "<Button-1>", "<1>": "<Button-1>",
          "<ButtonRelease-1>": "<Button-1>", "<KP_Enter>": "<Return>", "<Control-A>": "<Control-a>",
          "<Key-Return>": "<Return>", "<Key-Escape>": "<Escape>", "<3>": "<Button-3>"}
+_KEYSYMS = {Qt.Key_Return: "Return", Qt.Key_Enter: "Return", Qt.Key_Escape: "Escape", Qt.Key_Up: "Up", Qt.Key_Down: "Down",
+            Qt.Key_Left: "Left", Qt.Key_Right: "Right", Qt.Key_Space: "space", Qt.Key_Delete: "Delete", Qt.Key_Backspace: "BackSpace",
+            Qt.Key_Home: "Home", Qt.Key_End: "End", Qt.Key_PageUp: "Prior", Qt.Key_PageDown: "Next", Qt.Key_Tab: "Tab"}
+
+
+def _keysym(key, modifiers):
+    """Tk's name of a Qt key: Return, F5, p, or P with Shift."""
+    if key in _KEYSYMS:
+        return _KEYSYMS[key]
+    if Qt.Key_F1 <= key <= Qt.Key_F12:
+        return f"F{key - Qt.Key_F1 + 1}"
+    if 0x20 < key < 0x7f:
+        return chr(key) if modifiers & Qt.ShiftModifier.value else chr(key).lower()
+    return ""
+
+
+def _sequence(name):
+    """One spelling for each event: <Key-r> is <r>, <1> is <Button-1>."""
+    name = _KEYS.get(name, name)
+    return re.sub(r"^<Key(Press)?-(?=.)", "<", name) if isinstance(name, str) else name
+
+
 _LAYOUT = {"text", "font", "padx", "pady", "width", "height", "wraplength", "padding", "bd", "highlightthickness", "columns",
            "show", "textvariable", "values"}
 
@@ -320,6 +396,20 @@ def _pair(value):
     if isinstance(value, (tuple, list)):
         return (int(value[0]), int(value[1])) if len(value) > 1 else (int(value[0]),) * 2
     return (int(value or 0),) * 2
+
+
+def _tone(widget, look):
+    """In a tool: the hub's colours for its own."""
+    if "fill" in look:
+        plain = "transparent" if not isinstance(widget, Text) else tones.PAGE
+        look["fill"] = tones.button(look["fill"]) if isinstance(widget, Button) else tones.surface(look["fill"]) or plain
+    if "ink" in look:
+        look["ink"] = tones.ink(look["ink"], look.get("fill", ""))
+    if "ringColor" in look:
+        look["ringColor"] = tones.ring(look["ringColor"]) or "transparent"
+    if widget._status_bar():
+        look["fill"] = tones.RAISED
+    return look
 
 
 class Misc:
@@ -421,9 +511,19 @@ class Misc:
                 "ringColor": self._o.get("highlightbackground") or "transparent",
                 "hand": bool(self._o.get("cursor") in ("hand2", "pointinghand"))}
         if self.kind == "Frame":
+            if self._heading():
+                look.update(icon=_tool.icon[0], iconColor=_tool.icon[1])
             look["corner"] = 7 if any(c.__name__ == "Card" for c in type(self).__mro__) or any(
                 c.__name__ == "Card" for c in type(self.master).__mro__) else 0
         return look
+
+    def _heading(self):
+        """Is this the bar with the tool's name? As high in every tool, with the name on the left."""
+        return _tool is not None and self.kind == "Frame" and str(self._o.get("bg")).lower() in tones.HEADERS \
+            and 40 <= int(self._o.get("height") or 0) <= 80
+
+    def _status_bar(self):
+        return _tool is not None and self._o.get("relief") == "sunken" and self.kind in ("Frame", "Label")
 
     def _text_look(self):
         family, size, bold, italic, struck = _font(self._o.get("font"))
@@ -433,10 +533,12 @@ class Misc:
         var = self._o.get("textvariable")
         return str(var.get()) if isinstance(var, Variable) else str(self._o.get("text") or "")
 
+    @_ui
     def _push(self):
         if self._item is None:
             return
-        for key, value in self._look().items():
+        look = self._look()
+        for key, value in (look if _tool is None else _tone(self, look)).items():
             if key not in self._sent or self._sent[key] != value:
                 self._sent[key] = value
                 self._item.setProperty(key, value)
@@ -444,7 +546,7 @@ class Misc:
     # ----- events
 
     def bind(self, sequence=None, func=None, add=None):
-        key = _KEYS.get(sequence, sequence)
+        key = _sequence(sequence)
         if func is None:
             return self._binds.get(key)
         self._binds[key] = (self._binds.get(key, []) if add else []) + [func]
@@ -454,7 +556,7 @@ class Misc:
         return str(id(func))
 
     def unbind(self, sequence, _funcid=None):
-        self._binds.pop(_KEYS.get(sequence, sequence), None)
+        self._binds.pop(_sequence(sequence), None)
 
     def bind_all(self, sequence=None, func=None, add=None):
         self.winfo_toplevel().bind(sequence, func, add)
@@ -473,6 +575,18 @@ class Misc:
                 logger.exception("A %s handler failed", name)
         return bool(handlers)
 
+    def _pressed(self, key, modifiers):
+        name = _keysym(key, modifiers)
+        if not name:
+            return False
+        held = "".join(text for flag, text in ((Qt.ControlModifier, "Control-"), (Qt.AltModifier, "Alt-"),
+                                               (Qt.ShiftModifier, "Shift-" if len(name) > 1 else "")) if modifiers & flag.value)
+        state = (4 if modifiers & Qt.ControlModifier.value else 0) | (1 if modifiers & Qt.ShiftModifier.value else 0)
+        if self._fire(f"<{held}{name}>", keysym=name, state=state):
+            return True
+        # As in Tk, a handler for the key alone also gets it with a modifier. Not a letter: Ctrl+C is not C.
+        return bool(held) and len(name) > 1 and self._fire(f"<{name}>", keysym=name, state=state)
+
     def event_generate(self, name, **_o):
         self._fire(name)
 
@@ -485,7 +599,7 @@ class Misc:
         return _loop.after(ms, fn, *args) if fn else None
 
     def after_idle(self, fn, *args):
-        return _loop.after(0, fn, *args)
+        return _loop.after_idle(fn, *args)
 
     def after_cancel(self, job):
         _loop.after_cancel(job)
@@ -496,6 +610,13 @@ class Misc:
     def clipboard_append(self, text):
         _loop.clipboard_append(text)
 
+    def clipboard_get(self, **_o):
+        text = QGuiApplication.clipboard().text()
+        if not text:
+            raise real_tk.TclError("CLIPBOARD selection doesn't exist or form \"STRING\" not defined")
+        return text
+
+    @_ui
     def focus_set(self):
         if self._item is not None:
             self._item.forceActiveFocus()
@@ -506,11 +627,18 @@ class Misc:
         return None
 
     def update_idletasks(self):
+        if not _on_main():              # the UI thread does it by itself
+            return
         top = self.winfo_toplevel()
         if top._pending:
             top._layout()
+        if _tool is not None:           # a tool may call this in a long loop, to show how far it is
+            _tool.redraw()
 
-    update = update_idletasks
+    def update(self):
+        self.update_idletasks()
+        if _tool is not None and _on_main():
+            _tool.app.processEvents()
 
     def register(self, fn, *_a):
         return fn
@@ -593,6 +721,7 @@ class Misc:
     def winfo_manager(self):
         return self._geom[0] if self._geom else ""
 
+    @_ui
     def destroy(self):
         if not self._alive:
             return
@@ -613,6 +742,7 @@ class Misc:
 
     # ----- geometry managers
 
+    @_ui
     def _forget(self):
         if self._geom:
             self._geom = None
@@ -622,6 +752,7 @@ class Misc:
                 self._item.setVisible(False)
             self._dirty()
 
+    @_ui
     def _manage(self, how, o, cnf=None):
         o = {**(cnf or {}), **o}
         o.pop("in_", None)
@@ -704,10 +835,16 @@ class Misc:
             left, top, right, bottom = (p * 4)[:4] if len(p) == 1 else (p + p)[:4] if len(p) == 2 else (p + [p[1]])[:4]
             return left + edge, top + edge, right + edge, bottom + edge
         x, y = _pair(self._o.get("padx")), _pair(self._o.get("pady"))
+        if self._status_bar():
+            return 16, 6, 16, 6
+        if self._heading():
+            return 46, 0, 20, 0         # after the icon
         return x[0] + edge, y[0] + edge, x[1] + edge, y[1] + edge
 
     def _own(self):
         """The size a widget without slaves asks for."""
+        if self._heading():
+            return 200, HEADING
         return int(self._o.get("width") or 0), int(self._o.get("height") or 0)
 
     def _req(self):
@@ -765,7 +902,9 @@ class Misc:
                 ph = int(o.get("height", rh) if "relheight" not in o else float(o["relheight"]) * h + int(o.get("height", 0)))
                 px, py = float(o.get("relx", 0)) * w + int(o.get("x", 0)), float(o.get("rely", 0)) * h + int(o.get("y", 0))
                 anchor = o.get("anchor", "nw")
-                if anchor == "center":
+                if self._heading():
+                    px, py = 12, h / 2 - ph / 2
+                elif anchor == "center":
                     px, py = px - pw / 2, py - ph / 2
                 else:
                     px -= pw if "e" in anchor else 0 if "w" in anchor else pw / 2
@@ -913,7 +1052,7 @@ class Window(Misc):
     def _schedule(self):
         if not self._pending and self._alive:
             self._pending = True
-            _loop.after(0, lambda: self._alive and self._pending and self._layout())
+            _loop.after_idle(lambda: self._alive and self._pending and self._layout())
 
     def _layout(self):
         self._pending, self._sizes = False, {}
@@ -972,6 +1111,9 @@ class Window(Misc):
     def _close_asked(self):
         (self._protocols.get("WM_DELETE_WINDOW") or self.destroy)()
 
+    def quit(self):
+        pass
+
 
 class Tk(Window):
     """The root of a page. resize() follows the page."""
@@ -991,17 +1133,24 @@ class Tk(Window):
 
 class Toplevel(Window):
     kind = "Window"
+    paper = "#161b22"
 
     def __init__(self, master=None, **o):
         self._popup, self._tip, self._at = None, False, None
         self._user_size = self._given_size = None        # what the user dragged it to; what we made it
-        super().__init__(master if isinstance(master, Misc) else desk(), **o)
+        super().__init__(self._over(master), **o)
         _shown.append(self)
         self._schedule()
 
+    def _over(self, master):
+        return master if isinstance(master, Misc) else desk()
+
     def overrideredirect(self, flag=True):
-        """Tooltips: no frame, at the place asked for, in the window of the widget they are about."""
+        """Tooltips: no frame, at the place asked for, in the window of the widget they are about. A tool's may be anywhere."""
         if not flag or self._tip:
+            return
+        if _tool is not None:
+            self._popup.setProperty("bare", True)
             return
         self._tip = True
         _shown.remove(self)
@@ -1071,11 +1220,17 @@ class Toplevel(Window):
         self._popup = _create("Window", w=self.port)
         return self._popup.property("holder")
 
+    def bind(self, sequence=None, func=None, add=None):
+        if func is not None and not self._tip and _sequence(sequence) == "<Button-1>":
+            self._popup.setProperty("live", True)
+        return super().bind(sequence, func, add)
+
     def _look(self):
         if self._popup is not None:
             if not self._tip:
                 self._popup.setTitle(self._title)
-            self._popup.setProperty("fill", self._o.get("bg") or "#161b22")
+            fill = self._o.get("bg")
+            self._popup.setProperty("fill", (fill if _tool is None else tones.surface(fill)) or self.paper)
         return {}
 
     def _resized(self, w, h):
@@ -1100,7 +1255,8 @@ class Toplevel(Window):
             self._popup.setProperty("visible", True)
             return
         room = _screen().adjusted(8, 40, -8, -8)
-        w, h = max(w, rw, self._min[0]), max(h, self._min[1], rh if self._size is None else 0)
+        fits = self._size is None or _tool is not None and self._popup.property("fixed")      # else nobody could make it bigger
+        w, h = max(w, rw, self._min[0]), max(h, self._min[1], rh if fits else 0)
         w, h = self._user_size or (min(w, room.width()), min(h, room.height()))
         window = self._popup
         self._rect = (0, 0, w, h)
@@ -1116,6 +1272,10 @@ class Toplevel(Window):
             self._placed = True
             over = window.transientParent() or _window
             x, y = self._at or (over.x() + (over.width() - w) // 2, over.y() + (over.height() - h) // 2)
+            if window.property("bare"):
+                window.setPosition(*_on_screen(x, y, w, h))
+                window.setVisible(True)
+                return
             room = next((s.availableGeometry() for s in QGuiApplication.screens() if s.geometry().contains(x, y)), room)
             window.setFramePosition(QPoint(max(room.x(), min(x, room.right() - w)), max(room.y(), min(y, room.bottom() - h - 40))))
         if not window.isVisible():
@@ -1136,15 +1296,26 @@ class Toplevel(Window):
         if first is not None:
             first.focus_set()
 
+    def attributes(self, *o):
+        """Only "always on top"."""
+        if len(o) > 1 and o[0] == "-topmost":
+            self._popup.setProperty("above", bool(o[1]))
+        return ""
+
+    wm_attributes = attributes
+
+    @_ui
     def withdraw(self):
         self._hidden = True
         self._popup.setProperty("visible", False)
 
+    @_ui
     def deiconify(self):
         self._hidden = False
         self._schedule()
         self.lift()
 
+    @_ui
     def destroy(self):
         if not self._alive:
             return
@@ -1156,6 +1327,39 @@ class Toplevel(Window):
         popup.setProperty("visible", False)
         popup.deleteLater()
         for quit_loop in self._fire_closed:
+            quit_loop()
+
+
+class Main(Toplevel):
+    """The Tk() of a tool in its own process."""
+    paper = "#0d1117"
+
+    def __init__(self, *_a, **_o):
+        global _desk
+        _tool.start()
+        self._leaving = False
+        super().__init__()
+        _desk = self
+
+    def _over(self, _master):
+        return None
+
+    def mainloop(self, *_a):
+        self._leaving = False
+        while self._alive and not self._leaving:
+            loop = QEventLoop()
+            self._fire_closed = [loop.quit]
+            loop.exec()
+
+    @_ui
+    def destroy(self):
+        if self._alive:
+            super().destroy()
+            _loop.forget()
+
+    def quit(self):
+        self._leaving = True
+        for quit_loop in getattr(self, "_fire_closed", []):
             quit_loop()
 
 
@@ -1184,7 +1388,17 @@ class LabelFrame(Frame):
     kind = "LabelFrame"
 
     def _look(self):
-        return {**super()._look(), **self._text_look(), "text": self._text(), "ink": self._o.get("fg") or "#f0f6fc"}
+        look = {**super()._look(), **self._text_look(), "text": self._text(), "ink": self._o.get("fg") or "#f0f6fc"}
+        if _tool is not None:
+            look.update(bold=True, ink=tones.FG, fill=tones.surface(self._o.get("bg")) or self._card())
+        return look
+
+    def _card(self):
+        """A box in a box has the other of the two card colours."""
+        over, depth = self.master, 0
+        while over is not None:
+            depth, over = depth + isinstance(over, LabelFrame), over.master
+        return tones.RAISED if depth % 2 else tones.CARD
 
     def _inset(self):
         left, top, right, bottom = super()._inset()
@@ -1192,13 +1406,19 @@ class LabelFrame(Frame):
 
 
 class PanedWindow(Frame):
-    def add(self, child, weight=1, **_o):
-        side = "left" if self._o.get("orient") == "horizontal" else "top"
-        child.pack(side=side, fill="both", expand=bool(weight))
+    def add(self, child, weight=1, stretch="always", minsize=0, **_o):
+        across = self._o.get("orient") == "horizontal"
+        gap = int(self._o.get("sashwidth") or 0) if self._slaves else 0
+        child.pack(side="left" if across else "top", fill="both", expand=bool(weight) and stretch != "never",
+                   **{"padx" if across else "pady": (gap, 0)})
 
 
 class Label(Misc):
     kind = "Label"
+
+    def _setup(self):
+        if _tool is not None and "bold" in str(self._o.get("font")) and (self.master._heading() or self.master.master and self.master.master._heading()):
+            self._o["font"] = ("Segoe UI", 15, "bold")          # the tool's name
 
     def _look(self):
         o = self._o
@@ -1207,7 +1427,7 @@ class Label(Misc):
         anchor = "" if anchor == "center" else anchor
         justify = o.get("justify") or "left"
         x, y = _pair(o.get("padx")), _pair(o.get("pady"))
-        inset = self._inset() if o.get("padding") else (x[0], y[0], x[1], y[1])
+        inset = self._inset() if o.get("padding") or self._status_bar() else (x[0], y[0], x[1], y[1])
         return {**super()._look(), **self._text_look(), "text": self._text(), "justify": justify,
                 "ink": (o.get("disabledforeground") or "#6e7681") if off else o.get("fg") or "#f0f6fc",
                 "across": "left" if "w" in anchor else "right" if "e" in anchor else "center",
@@ -1260,9 +1480,15 @@ class Button(Misc):
     def flash(self):
         pass
 
+    def state(self, spec=None):
+        """ttk's: ["disabled"] or ["!disabled"]."""
+        for s in spec or ():
+            self.configure(state="normal" if s.startswith("!") else s)
+
 
 class Checkbutton(Misc):
     kind = "Check"
+    state = Button.state
 
     def _setup(self):
         self._flag = self._o.get("variable")
@@ -1300,6 +1526,7 @@ class Checkbutton(Misc):
     def deselect(self):
         self._flag.set(self._o.get("offvalue", False))
 
+    @_ui
     def destroy(self):
         if self._flag_changed in self._flag._views:
             self._flag._views.remove(self._flag_changed)
@@ -1409,10 +1636,6 @@ class Combobox(Entry):
         w, h = super()._own()
         return w + 20, h
 
-    def state(self, spec=None):
-        for s in spec or ():
-            self.configure(state="normal" if s.startswith("!") else s)
-
     def _chosen(self, text):
         self._sent["value"] = text
         self._o["textvariable"].set(text)
@@ -1428,15 +1651,136 @@ class Combobox(Entry):
         pass
 
 
+class _Painter(QSyntaxHighlighter):
+    """Draws the tags of a Text on the document that shows it."""
+
+    def __init__(self, document, text):
+        super().__init__(document)
+        self.text = text
+
+    def highlightBlock(self, line):
+        start = self.currentBlock().position()
+        end, spans = start + len(line), self.text._spans
+        for a, b, tags in spans[bisect.bisect_right(spans, start, key=lambda span: span[1]):]:
+            if a >= end:
+                break
+            a, b = max(a, start), min(b, end)
+            self.setFormat(a - start, b - a, self.text._format(tags))
+
+
 class Text(Misc):
+    """The text is kept here and shown at most once per round of the event loop, so a long log stays quick."""
     kind = "Text"
     defaults = {"width": 40, "height": 10}
 
     def _setup(self):
-        self._body = ""
+        self._body, self._waiting, self._reveal = "", False, None
+        self._spans = []            # (start, end, tags) of the text with tags, in order, not overlapping
+        self._tags, self._formats, self._painter = {}, {}, None
+
+    # ----- tags
+
+    def tag_configure(self, tag, option=None, **o):
+        self._tags.setdefault(tag, {}).update({_ALIAS.get(k, k): v for k, v in o.items()})
+        self._relit()
+
+    tag_config = tag_configure
+
+    def _relit(self):
+        """The tags changed, or the hub went to light or dark mode."""
+        self._formats.clear()
+        if self._spans:
+            self._later(repaint=True)
+
+    def _format(self, tags):
+        if tags not in self._formats:
+            look, paint = {}, QTextCharFormat()
+            for tag in tags:
+                look.update(self._tags.get(tag, {}))
+            if look.get("fg"):
+                paint.setForeground(_ask_item(self._item, "shade", QColor(self._sent_ink(look["fg"]))))
+            if look.get("font"):
+                family, size, bold, italic, _struck = _font(look["font"])
+                paint.setFontFamilies([family])
+                paint.setProperty(QTextCharFormat.FontPixelSize, size)
+                paint.setFontWeight(QFont.Bold if bold else QFont.Normal)
+                paint.setFontItalic(italic)
+            self._formats[tags] = paint
+        return self._formats[tags]
+
+    def _sent_ink(self, color):
+        return color if _tool is None else tones.ink(color, tones.surface(self._o.get("bg")))
+
+    def _retag(self, at, added=0, removed=0, tags=()):
+        """The spans, after text was added or removed at a place."""
+        if removed:
+            shift = lambda i: i if i <= at else max(at, i - removed)
+            self._spans = [(shift(a), shift(b), t) for a, b, t in self._spans if shift(b) > shift(a)]
+        if added:
+            if self._spans and self._spans[-1][1] > at:
+                out = []
+                for a, b, t in self._spans:
+                    if a < at < b:
+                        out += [(a, at, t), (at + added, b + added, t)]
+                    else:
+                        out.append((a, b, t) if b <= at else (a + added, b + added, t))
+                self._spans = out
+            if tags:
+                bisect.insort(self._spans, (at, at + added, tags))
+
+    # ----- showing it
+
+    def _later(self, repaint=False):
+        self._repaint = repaint or getattr(self, "_repaint", False)
+        if not self._waiting:
+            self._waiting = True
+            size = len(self._body)      # Qt lays all of it out again: a very long log is shown a few times a second
+            if size < 50000:
+                _loop.after_idle(self._show_body)
+            else:
+                _loop.after(min(300, size // 4000), self._show_body)
+
+    def _show_body(self):
+        self._waiting = False
+        if not self._alive:
+            return
+        self._document = self._item.property("document")        # kept: Python would take the text along with it
+        document = self._document.textDocument()
+        if self._spans and self._painter is None:
+            self._painter = _Painter(document, self)
+        self._sent["value"] = self._body
+        self._item.setProperty("value", self._body)
+        if self._repaint and self._painter is not None:
+            self._painter.rehighlight()
+        self._repaint = False
+        for a, _b, tags in self._spans:
+            if any(self._tags.get(t, {}).get("justify") == "center" for t in tags):
+                cursor, middle = QTextCursor(document), QTextBlockFormat()
+                middle.setAlignment(Qt.AlignHCenter)
+                cursor.setPosition(a)
+                cursor.mergeBlockFormat(middle)
+        if self._reveal is not None:
+            _ask_item(self._item, "reveal", min(self._reveal, len(self._body)))
+            self._reveal = None
+
+    def see(self, index="end", *_a):
+        self._reveal = self._index(index)
+        self._later()
+
+    def yview_moveto(self, fraction):
+        self.see("1.0" if float(fraction) < 0.5 else "end")
+
+    def _none(self, *_a, **_o):
+        pass
+
+    tag_add = tag_remove = mark_set = edit_reset = edit_modified = _none
+
+    def yview(self, *index):
+        if index and index[0] not in ("moveto", "scroll"):
+            self.see(index[0])
 
     def _look(self):
-        return {**self._text_look(), "value": self._body, "off": self._o.get("state") == "disabled",
+        return {**self._text_look(), "off": self._o.get("state") == "disabled",
                 "ink": self._o.get("fg") or "#f0f6fc", "fill": self._o.get("bg") or "#0d1117",
                 "wrap": self._o.get("wrap", "char") != "none"}
 
@@ -1465,22 +1809,48 @@ class Text(Misc):
         a = self._index(first)
         return (self._body + "\n")[a:self._index(last) if last is not None else a + 1]
 
-    def insert(self, index, text, *_tags):
+    def insert(self, index, text, *tags):
         if self._o.get("state") != "disabled":
-            i = min(self._index(index), len(self._body))
-            self._body = self._body[:i] + str(text) + self._body[i:]
-            self._push()
+            i, text = min(self._index(index), len(self._body)), str(text)
+            self._body = self._body[:i] + text + self._body[i:]
+            names = tags[0] if tags else ()
+            self._retag(i, added=len(text), tags=(names,) if isinstance(names, str) and names else tuple(names or ()))
+            self._later()
 
     def delete(self, first, last=None):
         if self._o.get("state") != "disabled":
             a = self._index(first)
-            self._body = self._body[:a] + self._body[self._index(last) if last is not None else a + 1:]
-            self._push()
+            b = min(len(self._body), self._index(last) if last is not None else a + 1)
+            self._body = self._body[:a] + self._body[b:]
+            self._retag(a, removed=b - a)
+            self._later()
 
-    def see(self, *_a, **_o):
-        pass
 
-    tag_configure = tag_config = tag_add = tag_remove = mark_set = edit_reset = edit_modified = yview = yview_moveto = see
+class Progressbar(Misc):
+    kind = "Bar"
+    defaults = {"length": 100, "maximum": 100, "mode": "determinate", "value": 0}
+
+    def _watch_var(self):
+        self._o["textvariable"] = self._o.get("variable")
+        self._var = getattr(self, "_var", None)
+        super()._watch_var()
+
+    def _look(self):
+        value = self._var.get() if isinstance(self._var, Variable) else self._o["value"]
+        return {"part": max(0.0, min(1.0, float(value or 0) / (float(self._o["maximum"] or 0) or 1))),
+                "moving": self._o["mode"] == "indeterminate" and bool(self._o.get("running"))}
+
+    def _own(self):
+        return int(self._o["length"]), 10
+
+    def start(self, *_a):
+        self.configure(running=True)
+
+    def stop(self):
+        self.configure(running=False, value=0)
+
+    def step(self, amount=1.0):
+        self.configure(value=(float(self._o["value"]) + amount) % float(self._o["maximum"]))
 
 
 class Scrollbar(Misc):
@@ -1496,11 +1866,11 @@ class Separator(Frame):
 
 
 class Canvas(Misc):
-    """Used by FastRack to scroll a frame: create_window() is that frame. Drawing calls are ignored."""
+    """Used by FastRack to scroll a frame: create_window() is that frame. Of the drawing calls only a badge's work."""
     kind = "Canvas"
 
     def _setup(self):
-        self._inner, self._ids = None, 0
+        self._inner, self._ids, self._shapes = None, 0, []
 
     def _slot(self):
         return self._item.property("holder")
@@ -1509,7 +1879,19 @@ class Canvas(Misc):
         self._ids += 1
         return self._ids
 
-    create_text = create_rectangle = create_line = create_oval = create_polygon = create_image = create_arc = _new_id
+    create_rectangle = create_line = create_polygon = create_image = create_arc = _new_id
+
+    def create_oval(self, x0, y0, x1, y1, fill="", **_o):
+        self._shapes.append({"x": x0, "y": y0, "width": x1 - x0, "height": y1 - y0, "text": "",
+                             "fill": fill if _tool is None else tones.badge(fill)})
+        self._item.setProperty("shapes", self._shapes)
+        return self._new_id()
+
+    def create_text(self, x, y, text="", fill="", font=None, **_o):
+        _family, size, bold, _italic, _struck = _font(font)
+        self._shapes.append({"x": x, "y": y, "width": 0, "height": 0, "fill": fill, "text": text, "size": size, "bold": bold})
+        self._item.setProperty("shapes", self._shapes)
+        return self._new_id()
 
     def create_window(self, *_a, window=None, **_o):
         self._inner = window
@@ -1764,7 +2146,7 @@ class Treeview(Misc):
     def _draw(self):
         if not self._redraw and self._alive:
             self._redraw = True
-            _loop.after(0, self._draw_now)
+            _loop.after_idle(self._draw_now)
 
     def _shown(self):
         out = []
@@ -1786,6 +2168,7 @@ class Treeview(Misc):
             node, ink, font = self._nodes[iid], self._o.get("fg") or "#f0f6fc", None
             for tag in reversed(node["tags"]):
                 ink, font = self._tags.get(tag, {}).get("fg", ink), self._tags.get(tag, {}).get("font", font)
+            ink = ink if _tool is None else tones.ink(ink)
             _f, _s, bold, italic, _x = _font(font)
             cells = ([node["text"]] if tree else []) + [str(v) for v in node["values"]] + [""] * (len(cols) - len(node["values"]))
             rows.append({"iid": iid, "depth": depth, "cells": cells, "ink": ink, "strong": bold, "slanted": italic,
@@ -1844,10 +2227,15 @@ class Treeview(Misc):
                 self._item.setProperty("shownRow", row)
         _loop.after(0, show)
 
-    def _row_clicked(self, index, ctrl, shift):
+    def _row_clicked(self, index, ctrl, shift, column=0):
+        if self._pick(index, ctrl, shift):
+            self._fire("<Button-1>", x=column, y=index)
+
+    def _pick(self, index, ctrl, shift):
+        """Select a row the way a click with these keys does. False for a click that only makes the selection longer."""
         rows = [iid for iid, _d in self._shown()]
         if not 0 <= index < len(rows):
-            return
+            return False
         iid = rows[index]
         self._last_row = iid
         many = self._o.get("selectmode") == "extended"
@@ -1856,26 +2244,26 @@ class Treeview(Misc):
         elif shift and many and self._anchor in rows:
             a = rows.index(self._anchor)
             self._select(rows[min(a, index):max(a, index) + 1], False)
-            return
-        else:
+            return False
+        elif self._o.get("selectmode") != "none":
             self._select([iid], False)
         self._anchor = iid
-        self._fire("<Button-1>", y=index)
+        return True
 
-    def _row_event(self, name, index):
+    def _row_event(self, name, index, column=0):
         rows = self._shown()
         if 0 <= index < len(rows):
             self._last_row = rows[index][0]
             if name == "<Button-3>" and self._last_row not in self._selected:
                 self._select([self._last_row], False)
-            self._fire(name, y=index)
+            self._fire(name, x=column, y=index)
 
     def _move(self, delta, shift):
         rows = [iid for iid, _d in self._shown()]
         if rows:
             at = rows.index(self._selected[-1]) if self._selected and self._selected[-1] in rows else (-1 if delta > 0 else 0)
             index = max(0, min(len(rows) - 1, at + delta))
-            self._row_clicked(index, False, shift)
+            self._pick(index, False, shift)
             self.see(rows[index])
 
     def _toggle(self, index):
@@ -1892,13 +2280,22 @@ class Treeview(Misc):
         if callable(command):
             command()
 
-    # Mouse handlers get the row's number as event.y.
+    # Mouse handlers get the numbers of the column and the row as event.x and event.y.
     def identify_row(self, y):
         rows = self._shown()
         return rows[y][0] if 0 <= y < len(rows) else ""
 
+    def identify_column(self, x):
+        return f"#{x if self._tree_shown() else x + 1}"
+
     def identify_region(self, _x, _y):
         return "cell"
+
+    def identify_element(self, _x, _y):
+        return "text"           # the arrow before a row handles its own clicks
+
+    def identify(self, what, x, y):
+        return {"region": self.identify_region, "element": self.identify_element}[what](x, y)
 
     def yview(self, *_a):
         pass
@@ -1908,6 +2305,45 @@ class Treeview(Misc):
     def bbox(self, *_a):
         return ""
 
+
+
+class Listbox(Treeview):
+    """Tk's plain list: lines, found by their number."""
+    defaults = {"height": 10, "show": "tree", "selectmode": "browse"}
+
+    def _at(self, index):
+        lines = self.get_children()
+        return len(lines) if index == "end" else max(0, min(len(lines), int(index)))
+
+    def insert(self, index, *texts):
+        for i, text in enumerate(texts):
+            super().insert("", self._at(index) + i if index != "end" else "end", text=str(text))
+
+    def delete(self, first, last=None):
+        super().delete(*self.get_children()[self._at(first):self._at(first if last is None else last) + 1])
+
+    def get(self, first, last=None):
+        texts = [self.item(i, "text") for i in self.get_children()]
+        return texts[self._at(first)] if last is None else tuple(texts[self._at(first):self._at(last) + 1])
+
+    def size(self):
+        return len(self.get_children())
+
+    def curselection(self):
+        lines = self.get_children()
+        return tuple(lines.index(i) for i in self.selection())
+
+    def selection_set(self, first, last=None):
+        self._select(list(self._selected) + [i for i in self.get_children()[self._at(first):self._at(first if last is None else last) + 1]
+                                             if i not in self._selected])
+
+    def selection_clear(self, *_a):
+        self._select([])
+
+    def see(self, index):
+        lines = self.get_children()
+        if lines:
+            super().see(lines[min(self._at(index), len(lines) - 1)])
 
 
 class _Themed:
@@ -1937,11 +2373,11 @@ def _module(name, **content):
 
 
 _widgets = {c.__name__: c for c in (Tk, Toplevel, Frame, LabelFrame, PanedWindow, Label, Button, Checkbutton, Radiobutton,
-                                    Entry, Spinbox, Text, Scrollbar, Canvas, Misc, Variable, StringVar, BooleanVar,
+                                    Entry, Spinbox, Text, Scrollbar, Canvas, Listbox, Misc, Variable, StringVar, BooleanVar,
                                     IntVar, DoubleVar, Event)}
 font = _module("tkinter.font", Font=Font, nametofont=lambda _name: Font(), BOLD="bold", NORMAL="normal")
 ttk = _module("tkinter.ttk", Style=Style, Treeview=Treeview, Notebook=Notebook, Combobox=Combobox, Separator=Separator,
-              Scrollbar=Scrollbar, Spinbox=Spinbox, Entry=Entry, Checkbutton=Checkbutton, Radiobutton=Radiobutton,
+              Scrollbar=Scrollbar, Progressbar=Progressbar, Spinbox=Spinbox, Entry=Entry, Checkbutton=Checkbutton, Radiobutton=Radiobutton,
               PanedWindow=PanedWindow, Frame=_themed(Frame), LabelFrame=_themed(LabelFrame), Label=_themed(Label),
               Button=_themed(Button), Labelframe=_themed(LabelFrame), Widget=Misc)
 tk = _module("tkinter", **{k: v for k, v in vars(constants).items() if not k.startswith("_")}, **_widgets,
@@ -1961,8 +2397,9 @@ def _flat_button(parent, text, command, bg, fg, font, hover_bg=None, hover_fg=No
 _FAKES = {
     "ui_theme": _module("ui_theme", **{k: v for k, v in vars(ui_theme).items() if not k.startswith("__")}),
     "tkinter": tk, "tkinter.ttk": ttk, "tkinter.font": font,
-    "shared_color_button": _module("shared_color_button", make_button=_make_button, POINTER_CURSOR="hand2"),
-    "shared_scrollbar_style": _module("shared_scrollbar_style", CleanScrolledText=Text, apply_clean_scrollbars=lambda *_a: None),
+    "shared_color_button": _module("shared_color_button", make_button=_make_button, ColorButton=Button, POINTER_CURSOR="hand2"),
+    "shared_scrollbar_style": _module("shared_scrollbar_style", CleanScrolledText=Text, apply_clean_scrollbars=lambda *_a: None,
+                                      clean_scrollbar_style=lambda *_a, **_k: ""),
     "shared_window_icon": _module("shared_window_icon", apply_category_icon=lambda *_a, **_k: None),
     "shared_wheel_scroll": _module("shared_wheel_scroll", install_wheel_scrolling=lambda *_a, **_k: None),
 }

@@ -289,8 +289,9 @@ class ChannelsApp:
     def open_import(self):
         """Open Import Recording (its own window); come back and refresh."""
         import subprocess
+        from shared_tool_command import tool_command
         script = Path(__file__).with_name("PipelineScript_Audio_ImportRecording.py")
-        subprocess.Popen([sys.executable, str(script)])
+        subprocess.Popen(tool_command(script))
         self.status_var.set("Import Recording opened. Refresh (F5) here once the set is imported.")
 
     # ------------------------------------------------------------- queue

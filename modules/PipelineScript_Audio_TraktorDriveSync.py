@@ -33,6 +33,7 @@ from shared_appdata import get_appdata_path
 from shared_color_button import ColorButton
 from shared_mode_lock import filter_mode_change, make_header_title, add_header_lock
 from shared_action_bar import ActionBar
+from shared_tool_command import tool_command
 import shared_traktor_bundle as bundle
 
 logger = get_logger("traktor_drive_sync")
@@ -187,7 +188,7 @@ def open_playlist_review(playlist_file: str, bundle_dir: str) -> None:
     """Point Traktor Playlist Sync's Import tab at the bundle's playlist file and open it."""
     from PipelineScript_Audio_TraktorPlaylistSync import ConfigManager as PlaylistConfig
     PlaylistConfig().update_settings(import_file_path=playlist_file, import_source_dir=bundle_dir)
-    subprocess.Popen([sys.executable, PLAYLIST_SCRIPT], cwd=os.path.dirname(PLAYLIST_SCRIPT))
+    subprocess.Popen(tool_command(PLAYLIST_SCRIPT), cwd=os.path.dirname(PLAYLIST_SCRIPT))
 
 
 # ============================================================================

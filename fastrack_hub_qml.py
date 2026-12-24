@@ -47,7 +47,9 @@ def main():
         from qml_hub.snapshot import use_snapshot
         use_snapshot()
     from shared_logging import setup_logging
+    from shared_tool_command import use_qml
     setup_logging("pipeline")
+    use_qml()       # its tools look like it
     app, engine, window, hub = create(live=not copy)
     # With a title bar, unless it was left in fullscreen (F11). The setting for this is the Tk hub's.
     if hub.config_manager.config.get("qml_fullscreen"):

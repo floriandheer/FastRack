@@ -8,6 +8,7 @@ import subprocess
 import threading
 
 from shared_logging import get_logger
+from shared_tool_command import tool_command
 
 logger = get_logger("pipeline")
 
@@ -84,7 +85,7 @@ class ScriptRunner:
                 callback(error_msg, "error")
             return False
 
-        cmd = [sys.executable, script_path] + (args or [])
+        cmd = tool_command(script_path, *(args or []))
         env = os.environ.copy()
         # The tool writes UTF-8 and the hub reads UTF-8. Left to the locale
         # (cp1252 on Windows), the tool fails to print an emoji into the pipe,

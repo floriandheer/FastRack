@@ -9,6 +9,18 @@ Flickable {
     property color ringColor
     property bool hand: false
     property Item holder: contentItem
+    property var shapes: []             // a badge: circles and text
+    Repeater {
+        model: item.shapes
+        Rectangle {
+            id: shape
+            required property var modelData
+            x: modelData.x; y: modelData.y; width: modelData.width; height: modelData.height; radius: height / 2
+            color: modelData.text ? "transparent" : modelData.fill
+            Text { anchors.centerIn: parent; visible: text !== ""; text: shape.modelData.text; color: shape.modelData.fill || Theme.fg
+                   font { family: "Segoe UI"; pixelSize: shape.modelData.size || 13; bold: shape.modelData.bold || false } }
+        }
+    }
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     flickableDirection: Flickable.VerticalFlick

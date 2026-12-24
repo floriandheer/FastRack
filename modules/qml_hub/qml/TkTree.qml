@@ -31,8 +31,13 @@ FocusScope {
         if (step) w.rowMove(step, shift)
         else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) { if (!w.key("Return")) w.rowOpen(selectedRow()) }
         else if (event.key === Qt.Key_Delete) event.accepted = w.key("Delete")
-        else if (event.key === Qt.Key_A && event.modifiers & Qt.ControlModifier) event.accepted = w.key("Control-a")
-        else event.accepted = false
+        else event.accepted = w.pressed(event.key, event.modifiers)
+    }
+    Keys.onReleased: event => { w.released(event.key, event.isAutoRepeat); event.accepted = false }
+    function columnAt(x) {
+        let right = 5
+        for (let i = 0; i < widths.length; i++) { right += widths[i]; if (x < right) return i }
+        return widths.length - 1
     }
     function selectedRow() {
         for (let i = 0; i < list.count; i++) if (rows.get(i).sel) return i
@@ -88,9 +93,9 @@ FocusScope {
                 onPressed: mouse => {
                     item.forceActiveFocus()
                     if (mouse.button === Qt.RightButton) item.w.rowMenu(row.index)
-                    else item.w.row(row.index, !!(mouse.modifiers & Qt.ControlModifier), !!(mouse.modifiers & Qt.ShiftModifier))
+                    else item.w.row(row.index, !!(mouse.modifiers & Qt.ControlModifier), !!(mouse.modifiers & Qt.ShiftModifier), item.columnAt(mouse.x))
                 }
-                onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) item.w.rowOpen(row.index) }
+                onDoubleClicked: mouse => { if (mouse.button === Qt.LeftButton) item.w.rowOpen(row.index, item.columnAt(mouse.x)) }
             }
             Row {
                 x: 5

@@ -19,7 +19,7 @@ Field {
     onActiveFocusChanged: w.event_(activeFocus ? "<FocusIn>" : "<FocusOut>")
     Keys.onPressed: event => event.accepted = keyed(event)
     function keyed(event) {
-        const name = ({[Qt.Key_Return]: "Return", [Qt.Key_Enter]: "Return", [Qt.Key_Escape]: "Escape", [Qt.Key_Up]: "Up", [Qt.Key_Down]: "Down"})[event.key]
-        return name ? w.key(name) : false
+        return [Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape, Qt.Key_Up, Qt.Key_Down].includes(event.key) || event.modifiers & Qt.ControlModifier
+               ? w.pressed(event.key, event.modifiers) : false
     }
 }

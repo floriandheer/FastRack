@@ -13,6 +13,8 @@ import subprocess
 import sys
 import time
 
+from shared_tool_command import tool_command
+
 try:
     import msvcrt
 except ImportError:  # not Windows; the hub never uses this runner there
@@ -67,7 +69,7 @@ def main(argv) -> int:
         print(__doc__)
         return 2
     title, close_after, script, *args = argv
-    return run(title, float(close_after), [sys.executable, script, *args])
+    return run(title, float(close_after), tool_command(script, *args))
 
 
 if __name__ == "__main__":

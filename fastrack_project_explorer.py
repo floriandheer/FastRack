@@ -1124,9 +1124,10 @@ class ProjectTrackerApp(ProjectFiltersMixin, ProjectListMixin, ProjectGridMixin,
             return
 
         import subprocess
+        from shared_tool_command import tool_command
         folder = self._resolve_project_folder(project)
         extra = script_data.get("script_args") or []
-        args = [sys.executable, script_path, folder, *extra]
+        args = tool_command(script_path, folder, *extra)
         try:
             subprocess.Popen(args)
             logger.info(f"Launched {script_data.get('name')} for {folder}")

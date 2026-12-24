@@ -15,6 +15,12 @@ Working file for the `qml-hub` branch. Reread it before continuing. Tick an item
 - Business, Settings, the project record and the project invoice are FastRack's own window code, unchanged, run on
   `tkqt.py`: a stand-in for tkinter where every widget is a Qt Quick item. A change to those windows shows up in both hubs.
   A widget option `tkqt` lacks raises or is ignored there, so look at both hubs after changing one of these windows.
+- The tools (`PipelineScript_*.py`) are Tk scripts, unchanged, and look like this hub when it starts them: `tool.py` runs the
+  script in its own process with `tkqt.py` in place of tkinter, `toolhost.py` is what the hub's window is for `tkqt` there, and
+  `tones.py` turns the colours a tool picked itself (flat blue bars, white fields, black text) into the hub's. The bar with a
+  tool's name, group boxes and status bars get the hub's shape in `tkqt.py`; everything only for tools is behind `_tool is not None`.
+  `shared_tool_command.tool_command()` makes the command line for all places that start a tool. It only adds `tool.py` when
+  `FASTRACK_UI=qml` is set, which `fastrack_hub_qml.py` does and what it starts inherits. From the Tk hub they stay Tk windows.
 - Every pop-out is a real window with Windows' title bar (`TkWindow.qml`, `Deck.qml`); a question asked by one shows over it
   (`QuestionWindow.qml`), the hub's own questions stay inside the hub.
 - The hub starts maximized with a title bar. F11 is fullscreen and is remembered (`qml_fullscreen`); "Start in fullscreen" and
@@ -23,7 +29,7 @@ Working file for the `qml-hub` branch. Reread it before continuing. Tick an item
 - Light mode: the button in the header, remembered as `qml_light`. Every colour of the pages is in `Theme.qml`, once per mode; don't
   write one anywhere else. Colours from Python (categories, the windows on `tkqt.py`) are always the dark ones, and QML converts
   them where it draws them: `Theme.surface` (backgrounds), `ink` (text), `tint` (icons), `over` (text on a background from Python).
-  The Tk hub, the print preview and the tools in their own process stay dark.
+  The tools read the mode from `config.json` and follow a switch while they are open. The Tk hub and the print preview stay dark.
 - Same files as the Tk hub (`config.json`, `tracker_settings.json`, project store). `--copy` runs on a throwaway copy.
 - The project browser has one layout for every category (not Overview and Sandbox): `cards.py` says what a project shows,
   `ProjectCard.qml` draws it in the grid and `ProjectRow.qml` in the timeline, both under a heading per year or client. A
@@ -88,6 +94,10 @@ Settings
 Business
 - [x] all sections by keyboard, Outgoing list, search and PDF opening, void, delete only the last number, line items and totals,
       customer lookup, line-item and client-contacts windows; one made-up invoice generated as PDF and filed
+Tools
+- [x] every tool with a window opens in light and dark mode without QML warnings or cut-off buttons; what the others ask
+- [x] their own settings windows, ticking rows, keys, worker threads that write or ask, one-click runs without a window
+- [x] on the real screen: Traktor Music Sync, Print Notes, Display Profiles with Identify on two monitors
 Finish
 - [x] launcher (started with `--copy`), README, full suite with system Python, timings on a locked screen
 
@@ -95,6 +105,7 @@ Not checked yet
 - [ ] a real start on the real profile with background work on (sync, backup, WooCommerce monitor)
 - [ ] anything that talks to WooCommerce, mail or the portfolio; debug mode; filing incoming documents; year/company filter
 - [ ] real printing (the preview opens; nothing was printed)
+- [ ] the tools' real work from here (syncing, backups, publishing, installing): only Traktor Music Sync ran, on made-up music
 - [ ] first-time setup in `FastRack QML.bat` (it makes `.venv-qml`)
 - [ ] at merge: raise the version and add the changelog entry together (`tests/test_version.py`)
 - [ ] timings and resizing on an unlocked screen: `prototypes/qml_hub/bench_hub.py`
@@ -107,6 +118,11 @@ Not checked yet
   `QT_QPA_PLATFORM=offscreen` and `QT_QPA_FONTDIR=C:/Windows/Fonts` they need no focus and can run at the same time (~15 s); then
   `test_closing_the_hub_closes_what_is_open` fails, because offscreen windows can't be raised, and so do `test_list_in_a_small_window`,
   `test_log_fills_and_unfolds` and `test_plus_button_starts_a_project`, on font warnings: run those four on the screen.
+- `test_qml_tools.py` needs no screen and can run next to the others (73 tests, ~15 s). It starts every `PipelineScript_*.py` by
+  itself, so a new tool is covered without a new test, through `qml_tool_driver.py`: a temporary profile and home folder, and no
+  writing elsewhere, no programs, no network. Add what a tool does as a test with `@steps`. `FASTRACK_SHOTS=<empty folder>` keeps
+  a picture of every tool in both modes.
+- A tool with a new Tk widget or option: `tkqt.py` raises on a method it lacks, and the test shows it.
 - Controllers: `runtime.py` (Loop, Dialogs, Var, RowsModel), `forms.py` (Forms.ask(spec) + FormDialog.qml), `tracker.py`,
   `overview.py`, `creation.py`, `sandbox.py`, `datamap.py`, `hub.py`. QML pages expose `move/activate/search/refresh/side`.
 - The grid and the timeline are ListViews of lines, each with its own model; `tracker._draw` fills the one that shows and empties
