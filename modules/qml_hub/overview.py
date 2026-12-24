@@ -7,8 +7,8 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 import project_focus
 import project_workflow
-import ui_project_overview as tk_overview
 from pipeline_categories import category_display_name
+from project_focus import ALL, FEW_CHOICES, RECENT_CHOICES, SCAN_MAX_AGE_S, SETTING_AUTO, SETTING_FEW, SETTING_RECENT
 from project_paths import existing_folder
 from shared_logging import get_logger
 
@@ -16,9 +16,6 @@ from . import cards
 from .runtime import RowsModel
 
 logger = get_logger("pipeline")
-ALL = tk_overview.ALL
-# How long a folder's last read stays good; the Tk board's own rule.
-MAX_AGE = tk_overview.ProjectOverviewPanel.SCAN_MAX_AGE_S
 
 
 class Overview(QObject):
@@ -30,9 +27,9 @@ class Overview(QObject):
         super().__init__()
         self.tracker, self._categories = tracker, categories
         s = tracker.settings
-        self.auto = bool(s.get(tk_overview.SETTING_AUTO, True))
-        self.recent_days = int(s.get(tk_overview.SETTING_RECENT, project_focus.DEFAULT_RECENT_DAYS))
-        self.few = int(s.get(tk_overview.SETTING_FEW, project_focus.DEFAULT_FEW))
+        self.auto = bool(s.get(SETTING_AUTO, True))
+        self.recent_days = int(s.get(SETTING_RECENT, project_focus.DEFAULT_RECENT_DAYS))
+        self.few = int(s.get(SETTING_FEW, project_focus.DEFAULT_FEW))
         self.category = ALL                 # each time you come home; the Tk hub remembers its own filter
         self.board, self.selected_id = None, ""
         self.shown = False                  # the board is in front (set by the hub)
@@ -64,8 +61,8 @@ class Overview(QObject):
                 parts.append(category_display_name(project_focus.category_of(p) or ""))
             if project_focus.is_sandbox(p):
                 parts.append("Sandbox")
-            parts.append(tk_overview.ProjectOverviewPanel._when_text(pick))
-            step, color = tk_overview.next_step_line(self._states.get(p["id"]), p)
+            parts.append(cards.when_text(pick))
+            step, color = cards.next_step_line(self._states.get(p["id"]), p)
             look = cards.card(p)            # the icon and colour it has in its own category
             rows.append({"pid": p["id"], "name": p.get("project_name") or "-", "step": step, "stepColor": color,
                          "icon": look["icon"], "tint": look["color"],
@@ -90,7 +87,7 @@ class Overview(QObject):
         paths = {p["id"]: self.tracker._folder_candidates(p) for p in projects}
         activity = {p["id"]: log.get(p["id"]) for p in projects}
         stale = [p["id"] for p in project_focus.scan_candidates(projects)
-                 if force or now - (activity[p["id"]].get("scanned") or 0) > MAX_AGE]
+                 if force or now - (activity[p["id"]].get("scanned") or 0) > SCAN_MAX_AGE_S]
         rules = {"auto": self.auto, "recent_days": self.recent_days, "few": self.few, "categories": self._categories()}
         self._fresh.clear()
         self._running = True
@@ -177,8 +174,7 @@ class Overview(QObject):
 
     @Slot(str, "QVariant")
     def setRule(self, name, value):
-        key = {"auto": tk_overview.SETTING_AUTO, "recent_days": tk_overview.SETTING_RECENT,
-               "few": tk_overview.SETTING_FEW}[name]
+        key = {"auto": SETTING_AUTO, "recent_days": SETTING_RECENT, "few": SETTING_FEW}[name]
         value = bool(value) if name == "auto" else int(value)
         setattr(self, name, value)
         self.tracker.settings.set(key, value)
@@ -197,5 +193,5 @@ class Overview(QObject):
     selected = Property(str, lambda s: s.selected_id, notify=selectionChanged)
     rules = Property("QVariantMap", lambda s: {"auto": s.auto, "recent_days": s.recent_days, "few": s.few},
                      notify=boardChanged)
-    recentChoices = Property("QVariantList", lambda s: list(tk_overview.RECENT_CHOICES), constant=True)
-    fewChoices = Property("QVariantList", lambda s: list(tk_overview.FEW_CHOICES), constant=True)
+    recentChoices = Property("QVariantList", lambda s: list(RECENT_CHOICES), constant=True)
+    fewChoices = Property("QVariantList", lambda s: list(FEW_CHOICES), constant=True)

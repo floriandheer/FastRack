@@ -9,7 +9,7 @@ ComboBox {
     signal picked(string text)
     editable: typed
     implicitHeight: 30
-    font { family: "Segoe UI"; pixelSize: 13 }
+    font.pixelSize: 13
     palette.dark: Theme.light ? Theme.off : "#c8c9cb"       // the arrows
     function sync() {
         const i = model ? Array.from(model).findIndex(x => String(x) === value) : -1

@@ -23,7 +23,7 @@ Rectangle {
     }
     Connections { target: page.form; function onChanged() { if (page.form.active) Qt.callLater(page.begin) } }
 
-    component Label: Text { color: Theme.muted; font { family: "Segoe UI"; pixelSize: 12 } }
+    component Label: Text { color: Theme.muted; font.pixelSize: 12 }
 
     Rectangle {
         id: bar
@@ -149,7 +149,7 @@ Rectangle {
                 ScrollView {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     background: Rectangle { color: Theme.raised; radius: 5 }
-                    TextArea { id: notes; color: Theme.fg; wrapMode: Text.Wrap; font { family: "Segoe UI"; pixelSize: 13 } onTextChanged: if (page.form.ready) page.form.set("notes", text)
+                    TextArea { id: notes; color: Theme.fg; wrapMode: Text.Wrap; font.pixelSize: 13; onTextChanged: if (page.form.ready) page.form.set("notes", text)
                                Connections { target: page.form; function onChanged() { notes.clear() } } }
                 }
             }
@@ -159,12 +159,12 @@ Rectangle {
                 ScrollView {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     background: Rectangle { color: Theme.raised; radius: 5 }
-                    TextArea { readOnly: true; activeFocusOnTab: false; color: Theme.muted; text: page.form.preview; font { family: "Consolas"; pixelSize: 13 } }
+                    TextArea { readOnly: true; activeFocusOnTab: false; color: Theme.muted; text: page.form.preview; font { family: Theme.mono; pixelSize: 13 } }
                 }
             }
         }
         RowLayout {
-            Label { Layout.fillWidth: true; text: "Ctrl+Enter: create  \u00b7  Esc: back" }
+            Label { Layout.fillWidth: true; text: Theme.keys("Ctrl+Enter: create  \u00b7  Esc: back") }
             FlatButton { text: "Browse\u2026"; onClicked: page.form.browse() }
             FlatButton { text: "Create project"; base: Theme.green; onClicked: page.form.create() }
         }

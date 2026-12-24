@@ -14,7 +14,7 @@ import migrate_projects
 import separate_web_backups as migration
 import shared_project_db
 import project_identity
-import fastrack_project_explorer as explorer
+import project_commands
 
 
 @pytest.fixture
@@ -24,10 +24,10 @@ def profile(tmp_path, monkeypatch):
         get_active_base=lambda: str(active), get_archive_base=lambda: str(archive),
         get_work_drive=lambda: "I:", convert_to_work_drive_path=lambda path: path,
         get_work_path=lambda cat: str(active / cat), get_archive_path=lambda cat: str(archive / cat))
-    monkeypatch.setattr(explorer, "get_rack_settings", lambda: settings)
+    monkeypatch.setattr(project_commands, "get_rack_settings", lambda: settings)
     monkeypatch.setattr(shared_project_db, "get_rack_settings", lambda: settings)
-    monkeypatch.setattr(explorer.messagebox, "showinfo", lambda *args: None)
-    monkeypatch.setattr(explorer.messagebox, "showerror", lambda *args: pytest.fail(str(args)))
+    monkeypatch.setattr(project_commands.messagebox, "showinfo", lambda *args: None)
+    monkeypatch.setattr(project_commands.messagebox, "showerror", lambda *args: pytest.fail(str(args)))
     (tmp_path / "rack_config.json").write_text(json.dumps(
         dict(drives=dict(active_base=str(active), archive_base=str(archive)))))
     seed = tmp_path / "project_database.json"
@@ -52,7 +52,7 @@ def profile(tmp_path, monkeypatch):
 
 
 def clean_scan(db):
-    plan = explorer.ProjectImporter.plan_sync(db, db.get_all_projects("all"))
+    plan = project_commands.ProjectImporter.plan_sync(db, db.get_all_projects("all"))
     assert not any(plan.values()), plan
 
 
@@ -72,12 +72,12 @@ def test_separation_and_real_archive_roundtrip(profile):
     clean_scan(db)
     project = next(p for p in db.get_all_projects() if p["project_name"] == "site")
     pid, source = project["id"], project["path"]
-    assert explorer.ArchiveManager.archive_project(project, db)
+    assert project_commands.ArchiveManager.archive_project(project, db)
     db.reload()
     archived = db.get_project_by_id(pid)
     assert Path(archived["path"]) == backups.parent / "_Projects/_Personal/site"
     clean_scan(db)
-    assert explorer.ArchiveManager.unarchive_project(archived, db)
+    assert project_commands.ArchiveManager.unarchive_project(archived, db)
     db.reload()
     assert db.get_project_by_id(pid)["path"] == source
     clean_scan(db)

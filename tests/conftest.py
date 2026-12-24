@@ -3,8 +3,8 @@
 import atexit
 import os
 import shutil
+import sys
 import tempfile
-import tkinter as tk
 from pathlib import Path
 
 # Never read or write the user's real profile (%LOCALAPPDATA%\PipelineManager:
@@ -28,6 +28,13 @@ os.environ["FASTRACK_DRAFTS_DIR"] = str(_scratch / "invoice_drafts")
 # The run's own folders go when it ends, so they don't pile up in %TEMP%.
 for _folder in (_profile, _layout, _scratch):
     atexit.register(shutil.rmtree, _folder, ignore_errors=True)
+
+if os.environ.get("FASTRACK_QT"):       # the same tests on the windows of the QML hub: from here on tkinter means tkqt.py
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modules"))
+    from qml_hub import tool
+    tool.begin()
+
+import tkinter as tk
 
 import pytest
 

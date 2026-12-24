@@ -75,8 +75,8 @@ def exercise(mode, home, *, after_sync=None):
     profile = home / "profile"
     assert Path.home() == home and (profile / "projects-sqlite").is_dir()
     shared_appdata.get_appdata_path = lambda: profile
-    import fastrack_hub as hub
-    import fastrack_project_explorer as explorer
+    import fastrack_hub_tk as hub
+    from tkinter import simpledialog
     import shared_creator_registry as creators
     import shared_channels
     import shared_photo_import
@@ -224,7 +224,7 @@ def exercise(mode, home, *, after_sync=None):
         t._select_project_by_path(photo["path"])
         t.open_deck_for_selected()
         t._project_decks[photo["id"]]._handle_close()
-        explorer.simpledialog.askstring = lambda *a, **k: "RenamedTrial"
+        simpledialog.askstring = lambda *a, **k: "RenamedTrial"
         t._rename_project()
         settle()
         photo = ProjectDatabase().get_project_by_id(photo["id"])

@@ -2,7 +2,6 @@
 UI Hub Tools - the Tools list for the selected categories.
 """
 
-import importlib
 import tkinter as tk
 from tkinter import font
 
@@ -209,45 +208,6 @@ class HubToolsMixin:
             )
             yield
 
-    def _get_traktor_mode(self, module_name):
-        """Which mode (export/import) direct-run will replay for a Traktor
-        sync tool (Traktor Music, Playlist or Drive Sync) - read straight
-        from that script's own saved settings."""
-        if not module_name:
-            # _compute_sidebar_width()'s probe rows pass no module - they're
-            # only measuring chrome width and are never shown or clicked.
-            return "export"
-        try:
-            module = importlib.import_module(module_name)
-            mode = module.ConfigManager().settings.last_mode
-            return "import" if mode == "import" else "export"
-        except Exception as e:
-            logger.warning(f"Could not read {module_name} mode: {e}")
-            return "export"
-
-    def _is_mode_locked(self, module_name):
-        """True when the tool's own settings lock its out/in switch."""
-        if not module_name:
-            return False
-        try:
-            module = importlib.import_module(module_name)
-            return bool(getattr(module.ConfigManager().settings, "mode_locked", False))
-        except Exception as e:
-            logger.warning(f"Could not read {module_name} mode lock: {e}")
-            return False
-
-    def _set_traktor_mode(self, module_name, mode):
-        """Save the mode; False if the tool has it locked (or saving failed)."""
-        if not module_name or self._is_mode_locked(module_name):
-            return False
-        try:
-            module = importlib.import_module(module_name)
-            module.ConfigManager().update_settings(last_mode=mode)
-            return True
-        except Exception as e:
-            logger.warning(f"Could not save {module_name} mode: {e}")
-            return False
-
     def _create_mode_switch(self, parent, module_name):
         """Two stacked half-height segments acting as a single switch (only
         one selected at a time) - lets you pick which mode a Traktor sync
@@ -427,17 +387,3 @@ class HubToolsMixin:
             "refresh_mode": refresh_mode,
             "direct_run": script_data.get("direct_run", False),
         })
-
-    def _get_script_priority(self, script_key, script_name):
-        """Get priority for script ordering (1=highest priority)."""
-        # Check both script key and name for folder structure
-        if 'folder_structure' in script_key.lower() or 'folder structure' in script_name.lower():
-            return 1
-        # Check for backup scripts
-        elif 'backup' in script_key.lower() or 'backup' in script_name.lower():
-            return 2
-        # Formatting utilities sort last
-        elif 'format' in script_key.lower() or 'format' in script_name.lower():
-            return 4
-        else:
-            return 3

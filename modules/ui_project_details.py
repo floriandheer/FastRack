@@ -1,48 +1,29 @@
 """Project Explorer side panel, document controls and workflow presentation."""
 import os
 import sys
-import threading
 import tkinter as tk
-import webbrowser
-from dataclasses import dataclass
 from pathlib import Path
-from tkinter import messagebox, simpledialog
+from tkinter import messagebox
 from typing import Dict, Optional
 
 import project_focus
 import project_workflow
 import shared_receipt_printer as receipt_printer
-from invoice_manager.order_project_linker import (
-    ensure_project_details, get_website_url, project_details_exists,
-    resolve_or_fetch_invoice, resolve_or_fetch_order_details, resolve_or_migrate_project_details,
-    set_website_url,
-)
+from invoice_manager.order_project_linker import get_website_url, resolve_or_migrate_project_details
 from pipeline_categories import archive_category as archive_category_for, category_color, project_type_info
 from project_listing import physical_kind
 from project_reads import SelectionReader
+from qml_hub.cards import STEP_LOOK      # shared with the Qt hub
 from shared_logging import get_logger
 from shared_scrollable_frame import ScrollableFrame
 from shared_side_panel import (
     SIDE_PANEL_BG, SIDE_PANEL_MIN_WIDTH, SIDE_PANEL_PAD, SIDE_PANEL_RAIL_WIDTH,
     ToggleBar, side_panel_width,
 )
-from ui_pipeline_categories import PIPELINE_CATEGORIES
 from ui_receipt_preview import ReceiptPrintDialog
 from ui_theme import make_flat_button, make_icon_button, run_without_flicker
 
 logger = get_logger("project_tracker")
-
-
-@dataclass(frozen=True)
-class ProjectDetails:
-    """What a worker read from disk for the selected project (the tracker's
-    read function returns one; _apply_details shows it)."""
-    has_details: bool
-    can_invoice: bool
-    website: str
-    wordpress: Optional[bool]
-    workflow: Optional[project_workflow.WorkflowState]
-    actions: list
 
 
 class ProjectDetailsMixin:
@@ -379,14 +360,7 @@ class ProjectDetailsMixin:
     _PRIMARY_BG, _PRIMARY_HOVER = "#238636", "#2ea043"
     _SECONDARY_BG, _SECONDARY_HOVER = "#262c36", "#30363d"
     # Progress checklist: (glyph, glyph colour, name colour) per step state.
-    _STEP_LOOK = {
-        project_workflow.DONE: ("✓", "#3fb950", "#c9d1d9"),
-        project_workflow.SKIPPED: ("–", "#6e7681", "#6e7681"),
-        project_workflow.NEXT: ("●", "white", "white"),
-        project_workflow.TODO: ("○", "#6e7681", "#8b949e"),
-        project_workflow.BLOCKED: ("⊘", "#d29922", "#8b949e"),
-        project_workflow.UNKNOWN: ("?", "#d29922", "#8b949e"),
-    }
+    _STEP_LOOK = STEP_LOOK
     _STEP_NOTE_MAX = 30
 
     def details_nav_area(self):
@@ -747,22 +721,6 @@ class ProjectDetailsMixin:
 
     # --- Paths, website and documents: what the panel's rows and buttons open ---
 
-    def _project_paths(self, project: Dict):
-        """(its folder on the work drive, where that really is on disk). An archived project has no first one."""
-        stored = project.get("path", "")
-        if project.get("status", "active") != "active":
-            return None, stored
-        active = raw = stored
-        try:
-            settings = self._rack_settings()
-            active = settings.convert_to_work_drive_path(stored)
-            work_drive = settings.get_work_drive()
-            if stored.upper().startswith(work_drive.upper()):
-                raw = settings.get_active_base() + stored[len(work_drive):]
-        except Exception:
-            logger.debug("Could not translate project paths", exc_info=True)
-        return active, raw
-
     def _copy_path_to_clipboard(self, path_type: str):
         """Copy the specified path to clipboard."""
         if path_type == "active" and self._current_active_path:
@@ -827,78 +785,6 @@ class ProjectDetailsMixin:
             logger.error(f"Failed to open path: {e}")
             messagebox.showerror("Error", f"Failed to open folder:\n{str(e)}")
 
-    def _open_website(self):
-        """Open the selected project's live website URL in the default
-        browser, or prompt to set one if it hasn't been set yet. The URL
-        lives in the project's own Project_Details.txt (a "Website: <url>"
-        line) — normally filled in at project creation, but this is the
-        fallback for projects that don't have one yet."""
-        if not self.selected_project:
-            return
-        url = get_website_url(self.selected_project)
-        if url:
-            webbrowser.open(url)
-            self._update_status(f"Opened: {url}")
-        else:
-            self._edit_website_url()
-
-    def _edit_website_url(self):
-        """Set, change, or clear the selected project's live website URL by
-        rewriting the "Website: <url>" line in Project_Details.txt — that
-        file is the single source of truth for this field, so hand-editing
-        it there also works and is picked up the next time it's read."""
-        if not self.selected_project:
-            return
-        project = self.selected_project
-        current = get_website_url(project)
-        new_url = simpledialog.askstring(
-            "Website URL",
-            "Live website URL (leave blank to clear):",
-            initialvalue=current,
-            parent=self.root,
-        )
-        if new_url is None:
-            return
-        new_url = new_url.strip()
-        if new_url == current:
-            return
-        set_website_url(project, new_url)
-        self._display_project_details(project)
-
-    def _open_document(self, path: Path):
-        """Open a single file with the OS-default application."""
-        try:
-            if sys.platform == "win32":
-                os.startfile(str(path))
-            elif sys.platform == "darwin":
-                os.system(f'open "{path}"')
-            else:
-                os.system(f'xdg-open "{path}"')
-            logger.info(f"Opened document: {path}")
-        except Exception as e:
-            logger.error(f"Failed to open document {path}: {e}")
-            messagebox.showerror("Error", f"Failed to open file:\n{str(e)}")
-
-    def _open_project_details(self):
-        """Open the selected project's own details file, creating it first
-        when the project has none yet (ensure_project_details), migrating
-        one from an older location if found. Works for any category — pure
-        local file I/O, no network."""
-        project = self.selected_project
-        if not project:
-            return
-        existed = project_details_exists(project)
-        try:
-            path = ensure_project_details(project)
-        except Exception as e:
-            logger.error(f"Failed to resolve project details: {e}")
-            messagebox.showerror("Project Details", f"Could not open project details:\n{str(e)}")
-            return
-        if not existed:
-            self._update_status(f"Created project details: {path}")
-            self._display_project_details(project)
-        self._open_document(path)
-
     def _print_project_details(self):
         """Preview the selected project as a receipt (facts as shown in the
         side panel, Project_Details.txt, tracker notes) and print it."""
@@ -934,90 +820,7 @@ class ProjectDetailsMixin:
             title=f"Print - {project.get('project_name', 'Project')}",
         )
 
-    def _fetch_and_open_document(self, fetch_fn, title: str, not_found_message: str,
-                                 project: Optional[Dict] = None):
-        """Run fetch_fn(project) — may hit the network — in a background
-        thread, then open the resulting path on the main thread. Shared by
-        Order Details and Invoice, which both fetch from WooCommerce."""
-        project = project or self.selected_project
-        if not project:
-            return
-
-        def on_done(path=None, error=None):
-            self._update_status("")
-            if error is not None:
-                messagebox.showerror(title, f"Could not open {title.lower()}:\n{error}")
-            elif not path:
-                messagebox.showinfo(title, not_found_message)
-            else:
-                self._open_document(path)
-
-        def go():
-            try:
-                path = fetch_fn(project, db=self.db)
-            except Exception as e:
-                logger.error(f"Failed to resolve {title.lower()}: {e}")
-                self.root.after(0, lambda e=e: on_done(error=str(e)))
-                return
-            self.root.after(0, lambda: on_done(path=path))
-
-        threading.Thread(target=go, daemon=True).start()
-
-    def _open_order_details(self):
-        """Open the selected project's linked WooCommerce order details,
-        fetching them in the background if not already cached locally."""
-        self._update_status("Fetching order details...")
-        self._fetch_and_open_document(
-            resolve_or_fetch_order_details, "Order Details",
-            "No order details available for this project (order not "
-            "reachable, or WooCommerce credentials aren't configured)."
-        )
-
-    def _invoice_clicked(self):
-        """The Invoice button: a WooCommerce order's invoice, else a draft
-        invoice tied to the project."""
-        project = self.selected_project
-        if not project:
-            return
-        if project.get("metadata", {}).get("woo_order_number"):
-            self._open_invoice()
-        else:
-            self._open_project_invoice(project)
-
-    def _open_invoice(self, project: Optional[Dict] = None):
-        """Open the linked WooCommerce invoice of the selected project (or
-        `project`), downloading and caching it in the background if not
-        already local."""
-        self._update_status("Fetching invoice...")
-        self._fetch_and_open_document(
-            resolve_or_fetch_invoice, "Invoice",
-            "No invoice available for this project yet (not generated "
-            "on WooCommerce, or credentials aren't configured).",
-            project=project,
-        )
-
     # --- Workflow: where the project is, and its next step ---------------
-
-    def _assess_workflow(self, project: Optional[Dict], folder=None):
-        """project_workflow.assess for the project's folder on disk, or None
-        (no project, a type without a workflow, or the probe failed)."""
-        if not project:
-            return None
-        try:
-            return project_workflow.assess(project, folder if folder is not None else self._resolve_project_folder(project))
-        except Exception as e:
-            logger.warning(f"Could not read the workflow of {project.get('path')}: {e}")
-            return None
-
-    def _has_next_step(self) -> bool:
-        state = getattr(self, "_workflow", None)
-        return bool(state and state.next_step)
-
-    @staticmethod
-    def _workflow_signature(state):
-        if state is None:
-            return None
-        return tuple((s.key, s.state, s.note, s.reason, s.ticked, s.optional) for s in state.steps)
 
     def _show_workflow(self, project: Optional[Dict], state=None):
         """Show `state` (a project_workflow.WorkflowState, None for none):
@@ -1128,68 +931,10 @@ class ProjectDetailsMixin:
             return
         self._request_details(project)
 
-    def _recheck_step_for_launch(self, project):
-        # A click must validate the exact step before running a tool.
-        state = self._assess_workflow(project)
-        if self._workflow_signature(state) == self._workflow_signature(self._workflow):
-            return
-        self._invalidate_details()
-        had_next = self._has_next_step()
-        self._show_workflow(project, state)
-        if had_next != self._has_next_step():
-            self._populate_actions_section(project)  # primary <-> secondary
-        self._notify_details_changed()
-
-    def _set_step_ticked(self, key: str, ticked: bool, project: Optional[Dict] = None) -> bool:
-        """Tick (or untick) a workflow step by hand, for the selected project
-        or `project` (the Overview's); saved in its metadata, so it sticks.
-        True when saved."""
-        project = project or self.selected_project
-        if not project:
-            return False
-        shown_here = (self.selected_project or {}).get("id") == project.get("id")
-        state = self._assess_workflow(project)
-        step = next((s for s in state.steps if s.key == key), None) if state else None
-        if not step or not step.allow_tick or (ticked and step.state not in (
-                project_workflow.NEXT, project_workflow.TODO)) or (not ticked and not step.ticked):
-            if shown_here:
-                self.refresh_progress()
-            return False
-        keys = project_workflow.with_tick(project, key, ticked)
-        try:
-            self.db.update_project_metadata(project["id"], {project_workflow.TICKED_KEY: keys})
-        except Exception as e:
-            logger.error(f"Could not save the step tick: {e}")
-            messagebox.showerror("Progress", f"Could not save:\n{e}")
-            return False
-        project.setdefault("metadata", {})[project_workflow.TICKED_KEY] = keys
-        if ticked:
-            project_focus.note_activity(project, f"Ticked {step.name}")
-        if self.hint_callback:
-            self.hint_callback("")
-        if shown_here:
-            self._invalidate_details()
-            self._show_workflow(self.selected_project, self._assess_workflow(self.selected_project))
-            self._populate_actions_section(self.selected_project)
-            self._notify_details_changed()
-        return True
-
     def _tick_next_step(self):
         step = self._workflow.next_step if self._workflow else None
         if step is not None:
             self._set_step_ticked(step.key, True)
-
-    def _find_project_script(self, project: Dict, script_key: str) -> Optional[Dict]:
-        """The script entry `script_key` of the project's category (also when
-        its applies_when would hide it from Actions), or None."""
-        cat = archive_category_for(project.get("project_type", ""))
-        cat_data = PIPELINE_CATEGORIES.get((cat or "").upper(), {})
-        if script_key in cat_data.get("scripts", {}):
-            return cat_data["scripts"][script_key]
-        for subcat_data in cat_data.get("subcategories", {}).values():
-            if script_key in subcat_data.get("scripts", {}):
-                return subcat_data["scripts"][script_key]
-        return None
 
     def _next_step_hint(self) -> str:
         step = self._workflow.next_step if self._workflow else None
@@ -1223,11 +968,3 @@ class ProjectDetailsMixin:
         for w in [widget, *widget.winfo_children()]:
             w.bind("<Enter>", on_enter, add="+")
             w.bind("<Leave>", on_leave, add="+")
-
-    def _run_next_step(self):
-        step = self._workflow.next_step if self._workflow else None
-        if step is not None and self.selected_project:
-            self._recheck_step_for_launch(self.selected_project)
-            current = self._workflow.next_step if self._workflow else None
-            if current is not None and current.key == step.key:
-                self._run_workflow_step(self.selected_project, current)

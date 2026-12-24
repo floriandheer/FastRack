@@ -8,9 +8,11 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "modules"))
 
 import fastrack_project_explorer as fpe  # noqa: E402
+import project_commands  # noqa: E402
+import project_listing  # noqa: E402
 from pipeline_categories import kind_style  # noqa: E402
 
-parse = fpe.ProjectImporter._parse_folder_name
+parse = project_commands.ProjectImporter._parse_folder_name
 
 
 def test_cnc_project_with_client():
@@ -39,9 +41,9 @@ def test_stray_space_after_the_date_is_tolerated():
 
 
 def test_kind_falls_back_to_the_folder_tag_then_to_3dprint():
-    assert fpe.physical_kind({"path": r"D:\w\Physical\Project\2018-02-15_CNC_Saam_Uiltje"}) == "CNC"
-    assert fpe.physical_kind({"path": "D:/w/Physical/Order/2025-06-17_DirkScheers_Dodecahedron_1574"}) == "3DPrint"
-    assert fpe.physical_kind({"path": "x", "metadata": {"physical_kind": "Arch"}}) == "Arch"
+    assert project_listing.physical_kind({"path": r"D:\w\Physical\Project\2018-02-15_CNC_Saam_Uiltje"}) == "CNC"
+    assert project_listing.physical_kind({"path": "D:/w/Physical/Order/2025-06-17_DirkScheers_Dodecahedron_1574"}) == "3DPrint"
+    assert project_listing.physical_kind({"path": "x", "metadata": {"physical_kind": "Arch"}}) == "Arch"
 
 
 def test_every_kind_has_a_distinct_label_and_colour():

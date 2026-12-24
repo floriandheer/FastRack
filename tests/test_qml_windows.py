@@ -14,7 +14,8 @@ from PySide6.QtCore import Q_ARG, Qt
 from PySide6.QtTest import QTest
 
 from qml_business_demo import seed
-from test_qml_hub import activate, env  # noqa: F401 (the fixture)
+from test_qml_hub import activate, env, make, tap, until  # noqa: F401 (the fixture)
+from test_qml_hub_more import items
 
 
 @pytest.fixture(scope="module")
@@ -55,7 +56,7 @@ def typed(env, text):
 
 def key(env, k, modifiers=Qt.NoModifier):
     activate(front())
-    QTest.keyClick(front(), k, modifiers)
+    tap(front(), k, modifiers)
     QTest.qWait(40)
 
 
@@ -160,7 +161,7 @@ def test_void_and_delete_keep_the_rules(business):
 def test_compose_line_item_and_customer(business):
     env, section = business, business.manager.sections["compose"]
     env.manager.navigate("compose")
-    press = lambda k, m=Qt.NoModifier: lambda: QTest.keyClick(front(), k, m)
+    press = lambda k, m=Qt.NoModifier: lambda: tap(front(), k, m)
     during(env, section._add_line_item, lambda: typed(env, "Poster"), press(Qt.Key_Tab), press(Qt.Key_Tab),
            press(Qt.Key_A, Qt.ControlModifier), lambda: typed(env, "100,00"), press(Qt.Key_Return))
     item = section._line_items[0]
@@ -244,6 +245,64 @@ def test_project_record(env, monkeypatch, tmp_path):
     assert not window.winfo_exists()
 
 
+def test_a_long_folder_shows_whole_in_the_record(env):
+    """A path is one long word: Tk breaks it where it has to, and the label asks for that many lines."""
+    folder = env.work / "Visual" / "2026-01-06_GD_AtelierVoorbeeldEnZonen_EtiketVoorDeNieuweWijnVanHetSeizoenEnNogEenVersie"
+    env.tracker.db.register_project({"client_name": "Atelier", "project_name": "Etiket", "project_type": "GD",
+                                     "date_created": "2026-01-06", "status": "active", "path": str(folder)})
+    pid = next(p["id"] for p in env.tracker.db.get_all_projects() if p["project_name"] == "Etiket")
+    record = env.tracker.open_project_record(pid)
+    QTest.qWait(100)
+    try:
+        texts = items(record._popup.contentItem(), lambda i: i.property("contentHeight") is not None and i.property("text"))
+        path = [t for t in texts if t.property("text").replace("\u200b", "").replace("\u2060", "") == str(folder)]
+        assert len(path) == 1 and path[0].property("lineCount") > 2
+        assert [t.property("text") for t in texts if t.property("contentHeight") > t.height() + 1] == []
+        assert path[0].width() <= 334
+    finally:
+        record.destroy()
+
+
+def test_print_preview(env, monkeypatch):
+    """Nothing goes to a real printer."""
+    import shared_receipt_printer as printing
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtGui import QKeyEvent
+    from invoice_manager.order_project_linker import ensure_project_details
+    sent = []
+    monkeypatch.setattr(printing, "send_raw", lambda printer, data, *_a: sent.append((printer, data)))
+    monkeypatch.setattr(printing, "list_printers", lambda: ["Office", "Test RECEIPT printer"])
+    project = make(env, name="Printed")
+    details = Path(ensure_project_details(project))
+    details.write_text(details.read_text(encoding="utf-8") + "\nHang it at 1.80 m\n", encoding="utf-8")
+    env.tracker.do("print")
+    QTest.qWait(80)
+    dialog, window = env.tracker._receipt, front()
+    assert framed(window) and window.title() == "Print - Printed"
+    text = dialog.preview.text.get("1.0", "end")
+    said = {line.split(":")[0]: line.split(":", 1)[1].strip() for line in text.splitlines() if ":" in line}
+    assert "Printed" in text and "Acme" in text and "Hang it at 1.80 m" in text
+    assert said["Status"] == "Active" and said["Date"] == project["date_created"] and said["Path"].startswith(str(env.work)[:12])
+    assert "Order" not in said and "Location" not in said
+    assert dialog.printer.var.get() == "Test RECEIPT printer"
+
+    held = QKeyEvent(QEvent.KeyPress, Qt.Key_Return, Qt.NoModifier, "\r", True)      # the Enter on the Print button
+    activate(window)
+    QCoreApplication.sendEvent(window, held)
+    QTest.qWait(80)
+    assert not sent
+    key(env, Qt.Key_Return)
+    key(env, Qt.Key_Return)
+    until(lambda: dialog.status.cget("text") == "Sent to Test RECEIPT printer")
+    assert [printer for printer, _data in sent] == ["Test RECEIPT printer"], "once, however often Enter is pressed"
+    env.tracker.do("print")                         # again: a fresh one, not a second one
+    QTest.qWait(80)
+    assert not dialog.winfo_exists() and env.tracker._receipt.winfo_exists()
+    key(env, Qt.Key_Escape)
+    assert not env.tracker._receipt.winfo_exists() and len(sent) == 1
+    assert not env.warnings, env.warnings[:5]
+
+
 def test_escape_leaves_business(business):
     env = business
     env.hub.select("BUSINESS", False)
@@ -256,6 +315,164 @@ def test_escape_leaves_business(business):
     env.hub.select("BUSINESS", False)
     QTest.qWait(30)
     assert env.hub.business.invoice_manager is env.manager and env.manager._active == "outgoing"
+
+
+def own_window(visible=True):
+    from PySide6.QtGui import QGuiApplication
+    return next((w for w in QGuiApplication.topLevelWindows() if w.objectName() == "businessWindow" and w.isVisible() == visible), None)
+
+
+def says_elsewhere(env):
+    return bool(items(env.window.contentItem(), lambda i: i.objectName() == "businessElsewhere"))
+
+
+def moved_out(env):
+    """Its own window, once Business fills it."""
+    page = env.hub.business.window
+    until(lambda: own_window() is not None and page._size == (own_window().width(), own_window().height()))
+    return own_window()
+
+
+def moved_back(env):
+    until(lambda: own_window() is None and env.hub.business.window._item.window() is env.window)
+
+
+@pytest.fixture
+def movable(business):
+    """Business in the hub, and back there afterwards, whatever a test did with it. Its place is forgotten."""
+    yield business
+    if own_window() is not None:
+        own_window().close()
+    until(lambda: own_window() is None)
+    business.hub.config_manager.config.pop("business_window", None)
+
+
+@pytest.fixture
+def popped_out(movable):
+    """Business in its own window, by its button."""
+    env = movable
+    env.hub.select("BUSINESS", False)
+    QTest.qWait(40)
+    env.manager.topbar.detach_btn.invoke()
+    env.own = moved_out(env)
+    return env
+
+
+def test_business_moves_to_its_own_window_and_back(movable):
+    env, page = movable, movable.hub.business.window
+    env.hub.select("BUSINESS", False)
+    env.manager.navigate("compose")
+    QTest.qWait(40)
+    section = env.manager.sections["compose"]
+    section._customer_cb._chosen("Studio Vink")
+    button = env.manager.topbar.detach_btn
+    assert button.cget("text").endswith("Pop out") and page._item.window() is env.window
+    button.invoke()
+    own = moved_out(env)
+    assert framed(own) and own.title() == "Business" and own.transientParent() is None
+    assert page._item.window() is own
+    assert env.hub.business.invoice_manager is env.manager and section._m_vat.get() == "BE0123456789"
+    assert says_elsewhere(env) and button.cget("text").endswith("Put back")
+    own.setGeometry(60, 70, 1000, 640)
+    until(lambda: page._size == (1000, 640))
+    own.close()                     # the X of the title bar
+    moved_back(env)
+    assert not says_elsewhere(env) and button.cget("text").endswith("Pop out")
+    assert env.manager._active == "compose" and section._m_vat.get() == "BE0123456789"
+    key(env, Qt.Key_D, Qt.ControlModifier)
+    own = moved_out(env)            # where it was
+    assert own.geometry().getRect() == (60, 70, 1000, 640)
+    env.hub.select("OVERVIEW", False)
+    activate(own)
+    tap(own, Qt.Key_D, Qt.ControlModifier)
+    moved_back(env)
+    until(lambda: env.hub.view == "business")       # put back is: show it in the hub
+    assert not env.warnings, env.warnings[:5]
+
+
+def test_a_place_that_is_gone(movable):
+    """The screen it was on isn't there any more, or it was maximized."""
+    env, config = movable, movable.hub.config_manager.config
+    room = env.window.screen().availableGeometry()
+    for saved in ({"box": [90000, 90000, 1000, 640], "maximized": False},
+                  {"box": [room.x() + 100, room.y() + 100, 700, 600], "maximized": True}):
+        config["business_window"] = saved
+        env.hub.business.popOut()
+        own = moved_out(env)
+        assert room.contains(own.geometry().center())
+        assert bool(own.windowStates() & Qt.WindowMaximized) == saved["maximized"]
+        own.close()
+        moved_back(env)
+        assert config["business_window"]["maximized"] == saved["maximized"]
+    assert room.contains(config["business_window"]["box"][0], room.center().y())
+
+
+def test_keys_in_its_own_window(popped_out):
+    env = popped_out
+    env.manager.navigate("dashboard")
+    activate(env.own)
+    for k, section in ((Qt.Key_Right, "compose"), (Qt.Key_Right, "outgoing"), (Qt.Key_Left, "compose"), (Qt.Key_Right, "outgoing")):
+        tap(env.own, k)
+        assert env.manager._active == section
+    tap(env.own, Qt.Key_Down)
+    assert env.manager.sections["outgoing"]._tree.selection()
+    tap(env.own, Qt.Key_Escape)
+    assert env.own.isVisible(), "Esc leaves the list, not the window"
+    tap(env.own, Qt.Key_Right)
+    assert env.manager._active == "incoming"
+
+
+def test_what_its_own_window_opens_belongs_to_it(popped_out, monkeypatch):
+    from qml_hub import tkqt
+    env, over = popped_out, []
+    env.manager.navigate("compose")
+    during(env, env.manager.sections["compose"]._add_line_item, lambda: over.append(front().transientParent()),
+           lambda: tap(front(), Qt.Key_Escape))
+    assert over == [env.own]
+    activate(env.own)
+    assert env.hub.dialogs.window() is env.own
+    record = env.tracker.open_project_record(env.tracker.db.get_all_projects()[0]["id"])
+    QTest.qWait(60)
+    middle = record._popup.geometry().center() - env.own.geometry().center()
+    assert abs(middle.x()) < 3, "over the window it was asked in"
+    env.own.close()
+    moved_back(env)
+    assert record.winfo_exists() and record._popup.isVisible()
+    record.destroy()
+    assert tkqt.front() is env.window
+
+
+def test_the_hub_and_its_own_window(popped_out, monkeypatch):
+    """Asked for by a click or a key it comes to the front; the arrow keys only pass by. A project stays on screen."""
+    from qml_hub import tkqt
+    env, raised = popped_out, []
+    monkeypatch.setattr(tkqt, "to_front", raised.append)
+    env.hub.select("DATA", False)
+    env.hub.select("BUSINESS", False)
+    assert raised == [env.own] and env.hub.view == "business"
+    raised.clear()
+    for dx in (1, -1, -1, 1):
+        env.hub.moveCategory(dx, 0)
+    assert env.hub.view == "business" and not raised
+    project = make(env, name="Poster")
+    raised.clear()
+    env.tracker.open_invoice_manager()
+    assert env.hub.view == "projects" and raised == [env.own]
+    raised.clear()
+    env.hub.select("OVERVIEW", False)
+    env.hub.business._back_to_project(project["id"])
+    assert env.hub.view == "projects" and raised == [env.window]
+    assert not env.warnings, env.warnings[:5]
+
+
+def test_closing_the_hub_closes_its_own_window(popped_out, monkeypatch):
+    from PySide6.QtCore import QCoreApplication
+    env = popped_out
+    monkeypatch.setattr(QCoreApplication, "quit", lambda *_a: None)
+    env.own.setGeometry(50, 40, 900, 600)
+    env.hub.closing()
+    until(lambda: own_window() is None)
+    assert env.hub.config_manager.config["business_window"]["box"] == [50, 40, 900, 600], "the next time it is there again"
 
 
 def framed(window):
@@ -317,7 +534,7 @@ def test_a_question_shows_over_the_window_that_asks(env, monkeypatch):
     def look():
         window = next(w for w in QGuiApplication.topLevelWindows() if w.objectName() == "questionWindow")
         seen.append((window.isVisible(), window.transientParent() is settings._popup, window.title(), framed(window)))
-        QTest.keyClick(window, Qt.Key_Return)
+        tap(window, Qt.Key_Return)
     env.hub.root.after(150, look)
     assert env.hub.dialogs.ask("message", "Really?", "Sure?", buttons=("Yes", "No")) == 0
     assert seen == [(True, True, "Really?", True)]

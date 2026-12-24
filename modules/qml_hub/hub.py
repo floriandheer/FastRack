@@ -1,6 +1,5 @@
 """The hub window: sidebar, tools, status log, and which panel shows."""
 import datetime
-import inspect
 import os
 import sys
 import threading
@@ -9,10 +8,11 @@ import time
 from PySide6.QtCore import Property, QCoreApplication, QObject, Qt, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
-import fastrack_hub as tk_hub
 import folder_structure_extensions.photo as photo_extension
 import pipeline_layout
+import qt_setup
 from category_settings import has_settings as has_category_settings
+from hub_commands import HubCommands
 from pipeline_categories import CATEGORIES, apply_label_overrides
 from rack_settings import get_rack_settings, join_native_path
 from shared_logging import get_logger
@@ -23,7 +23,8 @@ from workstation_apps import app_folders as workstation_app_folders, load_apps a
 from ui_pipeline_categories import APP_VERSION, CREATIVE_CATEGORIES, PIPELINE_CATEGORIES, all_tool_refs, refresh_category_labels
 from ui_session_state import CHANGE_CATEGORIES, CHANGE_PROJECT, CHANGE_SCOPES, SessionState
 
-from . import tkqt
+from . import system, tkqt
+from .behind import StayBehind
 from .business import Business
 from .creation import Creation
 from .datamap import DataMap
@@ -39,19 +40,8 @@ HOME = "OVERVIEW"
 ON_TOP = ("Overview", "Sandbox")        # side by side above the sections, because they are about every category
 PERSONAL_FOLDERS = {"VISUAL", "REALTIME", "WEB", "PHOTO"}      # categories with a _Personal folder
 
-_BORROWED = ("run_script", "open_note", "open_folder", "open_logs_folder", "open_help", "_check_configured_paths",
-             "_check_optional_dependencies", "_get_traktor_mode", "_set_traktor_mode", "_is_mode_locked",
-             "_get_script_priority", "_start_reopen_watch", "_launch_data_app")
 
-
-def _borrow(cls):
-    for name in _BORROWED:
-        setattr(cls, name, inspect.getattr_static(tk_hub.ProfessionalPipelineGUI, name))
-    return cls
-
-
-@_borrow
-class Hub(QObject):
+class Hub(HubCommands, QObject):
     selectionChanged = Signal()
     scopesChanged = Signal()
     toolsChanged = Signal()
@@ -67,6 +57,7 @@ class Hub(QObject):
         """live=False (a throwaway copy): no folder sync, profile backup or reopen watch."""
         super().__init__()
         self.root, self.live = Loop(self), live
+        self.then = None                # what to start when this hub has closed
         self._dialogs = Dialogs(self)
         self._dialogs.install()
         self._dialogs.window = self._asking_window
@@ -83,13 +74,14 @@ class Hub(QObject):
         self._creation.created.connect(self._project_created)
         self._overview = Overview(self._tracker, self._board_categories)
         self._tracker.on_star_changed = self._overview._draw
-        self._tracker.open_invoice_manager = lambda: self.select("BUSINESS", False)
+        self._tracker.open_invoice_manager = lambda: self._business.front() or self.select("BUSINESS", False)
         self._sandbox = Sandbox(join_native_path(self.settings.get_work_drive(), "_Sandbox"), self.update_status, self.root)
         self._forms = Forms(self)
         self._data_map = DataMap(self.root, self._forms, self.update_status, self.run_script, self._launch_data_app,
                                  self._app_names, all_tool_refs, self.settings.get_mapped_software_path,
                                  workstation_app_folders, self.settings.get_mapped_hardware_path, scan=live)
-        self._business = Business(self.session, self._tracker, self.showProject, self.update_status, live)
+        self._business = Business(self)
+        self._behind = StayBehind()
         self._last_sync, self._settings_window = 0.0, None
         self._back = None                   # where showProject came from: (category, the board's filter)
         self._load_sidebar()
@@ -154,9 +146,16 @@ class Hub(QObject):
 
     @Slot(bool)
     def rememberFullscreen(self, on):
+        was_behind = self._behind.on
+        self._stay_behind(on)
+        if was_behind and not on:
+            tkqt.main_window().raise_()     # it may be under other windows, with its title bar
         if self.config_manager.config.get("qml_fullscreen", False) != on:
             self.config_manager.config["qml_fullscreen"] = on
             self.config_manager._save_config()
+
+    def _stay_behind(self, fullscreen):
+        self._behind.set(fullscreen and self.settings.get_always_on_bottom(), tkqt.main_window())
 
     @Slot(bool)
     def setLight(self, on):
@@ -174,8 +173,10 @@ class Hub(QObject):
     @Slot()
     def closing(self):
         """The main window closes: close the others too, and quit."""
+        self._stay_behind(False)
         self._dialogs.cancel_all()
         tkqt.close_all()
+        self.business.closed()
         self.root.after(0, QCoreApplication.quit)
 
     def _asking_window(self):
@@ -201,7 +202,7 @@ class Hub(QObject):
         def tile(n, slim=False):
             return {"key": n.upper(), "name": PIPELINE_CATEGORIES[n.upper()]["name"],
                     "icon": PIPELINE_CATEGORIES[n.upper()]["icon"], "color": CATEGORIES[n]["color"],
-                    "shortcut": tk_hub.ProfessionalPipelineGUI.CATEGORY_SHORTCUTS.get(n.upper(), ""), "slim": slim,
+                    "shortcut": self.CATEGORY_SHORTCUTS.get(n.upper(), ""), "slim": slim,
                     "banner": not slim and pipeline_layout.item_style(layout, n) == pipeline_layout.STYLE_BANNER}
         self._sidebar = [{"title": "", "items": [tile(n, slim=True) for n in top]}]
         for key, section in names.items():
@@ -225,6 +226,11 @@ class Hub(QObject):
 
     @Slot(str, bool)
     def select(self, key, additive):
+        self._pick(key, additive)
+        if key == "BUSINESS":
+            self._business.front()
+
+    def _pick(self, key, additive):
         if key == HOME:
             self._overview.category = ALL       # home shows every project
         if key in self._keys:
@@ -242,7 +248,7 @@ class Hub(QObject):
             cells = self._grid[row + dy]
             target = cells[min(self._grid[row].index(current), len(cells) - 1)]
         if 0 <= target < len(self._keys):
-            self.select(self._keys[target], False)
+            self._pick(self._keys[target], False)
 
     def _session_changed(self, change):
         if change == CHANGE_CATEGORIES:
@@ -375,15 +381,22 @@ class Hub(QObject):
                 icon=PIPELINE_CATEGORIES.get(category, {}).get("icon", ""))
         else:
             with tkqt.standing_in():
-                dialog = tkqt.load("ui_settings_dialog").SettingsDialog(tkqt.desk(), self.settings)
+                dialog = tkqt.load("ui_settings_dialog").SettingsDialog(
+                    tkqt.desk(), self.settings, on_open_old=self.open_old if qt_setup.OLD_HUB.is_file() else None)
         self._settings_window = dialog.dialog
         dialog.dialog.bind("<Destroy>", lambda _e: self.root.after(0, self._settings_closed, dialog, category))
+
+    def open_old(self):
+        """The Tk hub in place of this one, until it is removed. It starts when this one has closed (main() does that)."""
+        self.then = [qt_setup.OLD_HUB]
+        tkqt.main_window().close()
 
     def _settings_closed(self, dialog=None, category=""):
         """Something may have been saved: read the files again, in place (others hold the same object)."""
         if dialog is not None and dialog.result:
             self.update_status(f"{PIPELINE_CATEGORIES[category]['name']} settings saved" if category else "Settings saved", "success")
         self.settings.config = self.settings._load_or_create()
+        self._stay_behind(self.config_manager.config.get("qml_fullscreen", False))
         apply_label_overrides(pipeline_layout.label_overrides(pipeline_layout.reload_current()))
         refresh_category_labels()
         self._load_sidebar()
@@ -447,7 +460,7 @@ class Hub(QObject):
             return
         origin = (self.primary, self._overview.category) if self.view in ("overview", "business") else None
         self._tracker.focus_project(pid)
-        category = (tk_hub.ProfessionalPipelineGUI._project_category_key(self, project))
+        category = self._project_category_key(project)
         if category:
             self.session.set_categories([category])
             self._tracker.select_project_by_id(pid)
@@ -527,6 +540,7 @@ class Hub(QObject):
                        notify=statusChanged)
     version = Property(str, lambda s: APP_VERSION, constant=True)
     light = Property(bool, lambda s: bool(s.config_manager.config.get("qml_light", False)), notify=lightChanged)
+    mac = Property(bool, lambda s: system.MAC, constant=True)
     dialogs = Property(QObject, lambda s: s._dialogs, constant=True)
     tracker = Property(QObject, lambda s: s._tracker, constant=True)
     creation = Property(QObject, lambda s: s._creation, constant=True)

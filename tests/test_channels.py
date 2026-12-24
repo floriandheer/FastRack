@@ -198,17 +198,17 @@ def test_business_has_a_channels_group_that_opens_each_channel():
 
 
 def test_the_hub_passes_a_tools_own_arguments(monkeypatch):
-    import fastrack_hub as hub
+    import hub_commands
     ran = []
-    monkeypatch.setattr(hub.ScriptRunner, "run_script",
+    monkeypatch.setattr(hub_commands.ScriptRunner, "run_script",
                         staticmethod(lambda path, args=None, **kw: ran.append((Path(path).name, args))))
-    monkeypatch.setattr(hub.threading, "Thread",
+    monkeypatch.setattr(hub_commands.threading, "Thread",
                         lambda target, daemon=None: SimpleNamespace(start=target))
     fake = SimpleNamespace(
         update_status=lambda *a, **k: None,
         config_manager=SimpleNamespace(get_script_config=lambda c, k: {},
                                        update_script_config=lambda *a: None))
-    hub.ProfessionalPipelineGUI.run_script(fake, "BUSINESS", "channel_hyphenv", "CHANNELS")
+    hub_commands.HubCommands.run_script(fake, "BUSINESS", "channel_hyphenv", "CHANNELS")
     assert ran == [("PipelineScript_Business_Channels.py", ["--channel", "hyphenv"])]
 
 

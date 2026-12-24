@@ -22,7 +22,7 @@ Row {
             anchors.centerIn: parent
             spacing: 5
             Glyph { anchors.verticalCenter: parent.verticalCenter; text: place.icon; color: place.ink; size: 14 }
-            Text { id: label; visible: !places.compact; anchors.verticalCenter: parent.verticalCenter; text: place.text; textFormat: Text.PlainText; color: Theme.fg; font { family: "Segoe UI"; pixelSize: 13 } }
+            Text { id: label; visible: !places.compact; anchors.verticalCenter: parent.verticalCenter; text: place.text; textFormat: Text.PlainText; color: Theme.fg; font.pixelSize: 13 }
         }
         MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                     onEntered: places.hub.set_hint(place.hint); onExited: places.hub.set_hint(""); onClicked: place.clicked() }

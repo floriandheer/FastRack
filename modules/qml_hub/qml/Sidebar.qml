@@ -138,10 +138,10 @@ Flickable {
                                 }
                             }
                         }
-                        Text {
+                        Glyph {
                             visible: entry.modelData.gear
                             anchors { right: parent.right; rightMargin: 9; verticalCenter: parent.verticalCenter }
-                            text: "\ud83d\uddd7"; color: gearArea.containsMouse ? Theme.accent : Theme.muted; font.pixelSize: 16
+                            text: "\ud83d\uddd7"; color: gearArea.containsMouse ? Theme.accent : Theme.muted; size: 16
                             MouseArea { id: gearArea; anchors { fill: parent; margins: -6 } hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                         onEntered: bar.hub.set_hint("Open this tool's window (Shift+Enter)"); onExited: bar.hub.set_hint("")
                                         onClicked: { bar.toolPicked(entry.index); bar.hub.runTool(entry.index, true) } }

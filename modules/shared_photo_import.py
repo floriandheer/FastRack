@@ -25,6 +25,7 @@ import stat
 import shutil
 import string
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 RAW_FOLDER_NAME = "RAW"
@@ -267,13 +268,13 @@ def run_import(plan: ImportPlan,
 def find_card_dcim(preferred: Optional[str] = None) -> Optional[str]:
     """Return the DCIM folder of an inserted camera card, or None.
 
-    Tries `preferred` first, then every removable drive (on Windows), then any
-    other drive except C: that has a DCIM folder.
+    Tries `preferred` first, then every removable drive, then any other drive
+    except C: that has a DCIM folder. On a Mac: every volume.
     """
     if preferred and os.path.isdir(preferred):
         return preferred
     if os.name != "nt":
-        return None
+        return next((str(p) for p in sorted(Path("/Volumes").glob("*/DCIM")) if p.is_dir()), None)
 
     drives = [f"{letter}:\\" for letter in string.ascii_uppercase
               if os.path.exists(f"{letter}:\\")]

@@ -41,8 +41,10 @@ def steps(name, tool, light=False):
     return add
 
 
-def start(folder, tool, body=None, light=False, args=(), files=None):
-    """The report of one run. files: {path below the folder: text} it finds there."""
+def start(folder, tool, body=None, light=False, args=(), files=None, mac=False):
+    """The report of one run. files: {path below the folder: text or bytes} it finds there. mac: as if on a Mac."""
+    def seen(path):         # "/Users/...": a whole path on a Mac, and Windows finds it too, on the drive of the folder
+        return path.as_posix()[len(path.drive):] if mac else str(path)
     folder.mkdir(parents=True)
     profile, home, work, roaming = (folder / n for n in ("profile", "home", "work", "roaming"))
     for p in (profile / "global_invoice", home, roaming / "obsidian", folder / "vault/Lists",
@@ -50,32 +52,32 @@ def start(folder, tool, body=None, light=False, args=(), files=None):
         p.mkdir(parents=True)
     (profile / "config.json").write_text(json.dumps({"qml_light": light, "scripts": {}}))
     (profile / "rack_config.json").write_text(json.dumps({"drives": {
-        "work": str(work), "active_base": str(work), "archive_base": str(folder / "archive")}}))
+        "work": seen(work), "active_base": seen(work), "archive_base": seen(folder / "archive")}}))
     shutil.copy(MODULES / "invoice_manager/core/config.json.example", profile / "global_invoice/config.json")
-    (roaming / "obsidian/obsidian.json").write_text(json.dumps({"vaults": {"a": {"path": str(folder / "vault"), "open": True}}}))
+    (roaming / "obsidian/obsidian.json").write_text(json.dumps({"vaults": {"a": {"path": seen(folder / "vault"), "open": True}}}))
     (folder / "vault/Lists/Groceries.md").write_text("- [ ] Bread\n- [x] Milk\n")
     (folder / "screens.json").write_text(json.dumps({"screens": SCREENS}))
     for name, text in (files or {}).items():
         (folder / name).parent.mkdir(parents=True, exist_ok=True)
-        (folder / name).write_text(text, encoding="utf-8")
+        (folder / name).write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
     script = tool if os.path.isabs(tool) else str(MODULES / f"PipelineScript_{tool}.py")
     report, todo = folder / "report.json", folder / "steps.py"
     if body:
         todo.write_text(body, encoding="utf-8")
-    env = dict(os.environ, FASTRACK_APPDATA=str(profile), FASTRACK_SECRETS="memory",
-               FASTRACK_PIPELINE_LAYOUT=str(profile / "pipeline_layout.json"), FASTRACK_INVOICE_DB=str(profile / "invoices.sqlite"),
-               FASTRACK_DRAFTS_DIR=str(profile / "drafts"), USERPROFILE=str(home), HOME=str(home), APPDATA=str(roaming),
+    env = dict(os.environ, FASTRACK_APPDATA=seen(profile), FASTRACK_SECRETS="memory", PRETEND_MAC="1" if mac else "",
+               FASTRACK_PIPELINE_LAYOUT=seen(profile / "pipeline_layout.json"), FASTRACK_INVOICE_DB=seen(profile / "invoices.sqlite"),
+               FASTRACK_DRAFTS_DIR=seen(profile / "drafts"), USERPROFILE=seen(home), HOME=seen(home), APPDATA=str(roaming),
                QT_QPA_PLATFORM="offscreen:configfile=screens.json", QT_QPA_FONTDIR="C:/Windows/Fonts",
                PYTHONDONTWRITEBYTECODE="1", PYTHONIOENCODING="utf-8")
     try:
         done = subprocess.run([sys.executable, "-X", "utf8", str(ROOT / "tests/qml_tool_driver.py"), script,
-                               str(todo) if body else "-", str(report), *args], cwd=folder, env=env, capture_output=True,
+                               str(todo) if body else "-", str(report), *(seen(Path(a)) if mac else a for a in args)], cwd=folder, env=env, capture_output=True,
                               text=True, encoding="utf-8", errors="replace", timeout=25,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         output = done.stdout + done.stderr
     except subprocess.TimeoutExpired as exc:
         output = f"did not end\n{exc.stdout}\n{exc.stderr}"
-    return SimpleNamespace(**{"shots": {}, "error": output, "warnings": [], "blocked": [], "code": None, "question": None,
+    return SimpleNamespace(**{"shots": {}, "error": output, "warnings": [], "blocked": [], "code": None, "question": None, "still_there": [],
                               **(json.loads(report.read_text(encoding="utf-8")) if report.exists() else {})}, output=output)
 
 
@@ -117,6 +119,7 @@ def reports(request, tmp_path_factory):
 def fine(run):
     assert not run.error, f"{run.error}\n{run.output}"
     assert not [w for w in run.warnings if not w.startswith("This plugin does not support")], run.warnings
+    assert run.still_there == [], "this should go before the process ends"
 
 
 # ----- every tool
@@ -443,15 +446,33 @@ def test_only_the_qml_hub_starts_tools_through_the_host(monkeypatch):
     monkeypatch.setenv(stc.ENV, "")         # so it is gone again after the test
     stc.use_qml()
     assert stc.tool_command("a.py", "x") == [sys.executable, str(MODULES / "qml_hub/tool.py"), "a.py", "x"]
-    monkeypatch.setattr(stc.importlib.util, "find_spec", lambda _name: None)
+    monkeypatch.setattr(stc.qt_setup, "add_path", lambda: False)
     assert stc.tool_command("a.py") == [sys.executable, "a.py"], "a Python without PySide6"
+
+
+def test_a_tool_runs_in_the_python_that_runs_the_hub(tmp_path):
+    """The hub runs in the system's Python, with PySide6 from .venv-qml: so does a tool it starts, and one that opens another."""
+    import qt_setup
+    if not qt_setup.PACKAGES.is_dir():
+        pytest.skip("PySide6 isn't in .venv-qml")
+    script = tmp_path / "PipelineScript_X.py"
+    script.write_text("""import sys
+import tkinter as tk
+from shared_tool_command import HOST, tool_command
+root = tk.Tk()
+print(type(root).__module__, sys.prefix == sys.base_prefix, tool_command("b.py")[1] == str(HOST))
+root.destroy()
+""", encoding="utf-8")
+    done = subprocess.run([sys._base_executable, str(MODULES / "qml_hub/tool.py"), str(script)], capture_output=True, text=True,
+                          env=dict(os.environ, FASTRACK_UI="qml", QT_QPA_PLATFORM="offscreen"), timeout=25)
+    assert done.stdout.split() == ["qml_hub.tkqt", "True", "True"], done.stdout + done.stderr
 
 
 def test_every_way_to_start_a_tool(monkeypatch, tmp_path):
     """The hub's list, its one-click buttons, a project's tools, and tools that open another one."""
     import PipelineScript_Audio_TraktorDriveSync as drive
     import PipelineScript_Business_Channels as channels
-    import fastrack_project_explorer as fpe
+    import project_commands
     import shared_console_runner
     import shared_tool_command as stc
     import ui_script_runner
@@ -469,8 +490,8 @@ def test_every_way_to_start_a_tool(monkeypatch, tmp_path):
         ui_script_runner.ScriptRunner.run_script(str(script), ["a"])
         shared_console_runner.main(["title", "0", str(script), "a"])
         tracker = SimpleNamespace(_resolve_project_folder=lambda _p: "folder", _update_status=print)
-        m.setattr(fpe.messagebox, "showerror", lambda *a: None)
-        fpe.ProjectTrackerApp._run_project_action_for(tracker, {}, {"path": str(script), "name": "X"})
+        m.setattr(project_commands.messagebox, "showerror", lambda *a: None)
+        project_commands.ProjectCommands._run_project_action_for(tracker, {}, {"path": str(script), "name": "X"})
         m.setattr("PipelineScript_Audio_TraktorPlaylistSync.ConfigManager", lambda: SimpleNamespace(update_settings=lambda **_o: None))
         for call in (lambda: drive.open_playlist_review("f", "d"), lambda: channels.ChannelsApp.open_import(SimpleNamespace())):
             with pytest.raises(OSError):

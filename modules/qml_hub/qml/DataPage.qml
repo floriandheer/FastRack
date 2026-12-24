@@ -36,7 +36,7 @@ RowLayout {
             spacing: 6
             Heading { text: "MOVED BY"; rightPadding: 6; topPadding: 8 }
             Repeater { model: page.map.transports
-                FlatButton { required property var modelData; height: 26; text: modelData.text; hint: modelData.hint; onHinted: t => page.hint(t); onClicked: page.map.editList("transports", modelData.key) } }
+                FlatButton { required property var modelData; height: 26; icon: modelData.icon; text: modelData.text; hint: modelData.hint; onHinted: t => page.hint(t); onClicked: page.map.editList("transports", modelData.key) } }
         }
         ListView {
             id: list
@@ -61,7 +61,7 @@ RowLayout {
                         x: list.nameWidth + index * list.cellWidth; width: list.cellWidth; height: 52
                         color: headArea.containsMouse ? Theme.hover : "transparent"
                         Column { anchors.centerIn: parent
-                            Text { anchors.horizontalCenter: parent.horizontalCenter; text: head.modelData.icon; color: Theme.fg; font.pixelSize: 16 }
+                            Glyph { anchors.horizontalCenter: parent.horizontalCenter; text: head.modelData.icon; size: 15 }
                             Text { width: head.width - 6; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: head.modelData.name; color: Theme.fg; font.pixelSize: 12 } }
                         MouseArea { id: headArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onEntered: page.hint(head.modelData.hint); onExited: page.hint(""); onClicked: page.map.editList("locations", head.modelData.key) }
                     }
@@ -76,7 +76,8 @@ RowLayout {
                 width: list.width; height: isGroup ? (modelData.empty ? 78 : 48) : 50
                 Item {
                     visible: row.isGroup; anchors.fill: parent
-                    Text { id: groupName; x: 6; y: 20; text: row.modelData.name || ""; color: Theme.fg; font { pixelSize: 12; bold: true }
+                    Glyph { id: groupMark; x: 6; anchors.verticalCenter: groupName.verticalCenter; text: row.modelData.groupIcon || ""; size: 13 }
+                    Text { id: groupName; x: groupMark.text ? 29 : 6; y: 20; text: row.modelData.name || ""; color: Theme.fg; font { pixelSize: 12; bold: true }
                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.map.editList("groups", row.modelData.group) } }
                     Text { anchors { left: groupName.right; leftMargin: 12; baseline: groupName.baseline } text: row.modelData.sub || ""; color: Theme.muted; font.pixelSize: 11 }
                     FlatButton { anchors { right: parent.right; rightMargin: 10 } y: 14; height: 26; text: "+"; hint: "Add a dataset to this group"; onHinted: t => page.hint(t); onClicked: page.map.newDataset(row.modelData.group) }
@@ -86,7 +87,7 @@ RowLayout {
                     visible: !row.isGroup; anchors { fill: parent; bottomMargin: 1 }
                     color: row.on ? Theme.picked : nameArea.containsMouse ? Theme.hover : Theme.raised
                     Rectangle { width: 3; height: parent.height; color: Theme.accent; visible: row.on }
-                    Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: row.modelData.icon || ""; color: Theme.fg; font.pixelSize: 17 }
+                    Glyph { x: 11; anchors.verticalCenter: parent.verticalCenter; text: row.modelData.icon || ""; size: 16 }
                     Text { x: 42; width: list.nameWidth - 48 - chips.width; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.modelData.name || ""; color: Theme.fg; font { pixelSize: 14; bold: row.on } }
                     MouseArea { id: nameArea; width: list.nameWidth; height: parent.height; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                                 onClicked: { page.touched(); page.map.select(row.modelData.key) } onDoubleClicked: page.map.editDataset(row.modelData.key) }
@@ -107,7 +108,7 @@ RowLayout {
                             x: list.nameWidth + index * list.cellWidth; width: list.cellWidth; height: parent.height
                             color: cellArea.containsMouse ? Theme.hover : "transparent"
                             Column { anchors.centerIn: parent
-                                Text { anchors.horizontalCenter: parent.horizontalCenter; text: cell.modelData.glyph || (cellArea.containsMouse ? "+" : "\u00b7"); color: cell.modelData.glyph ? Theme.ink(cell.modelData.color) : Theme.muted; font { family: "Segoe UI Symbol"; pixelSize: 18 } }
+                                Glyph { anchors.horizontalCenter: parent.horizontalCenter; text: cell.modelData.glyph || (cellArea.containsMouse ? "+" : "\u00b7"); color: cell.modelData.glyph ? Theme.ink(cell.modelData.color) : Theme.muted; size: 18 }
                                 Text { visible: text !== ""; width: cell.width - 6; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: cell.modelData.text; color: Theme.muted; font.pixelSize: 10 } }
                             MouseArea { id: cellArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onEntered: page.hint(cell.modelData.hint); onExited: page.hint(""); onClicked: page.map.editPlace(row.modelData.key, cell.modelData.location) }
                         }
@@ -120,8 +121,10 @@ RowLayout {
         Flow {
             Layout.fillWidth: true; spacing: 16
             Repeater { model: page.map.legend
-                Text { required property var modelData; textFormat: Text.StyledText; text: "<font color='" + Theme.ink(modelData.color) + "'>" + modelData.glyph + "</font>  " + modelData.label; color: Theme.muted; font { family: "Segoe UI Symbol"; pixelSize: 12 }
-                       HoverHandler { onHoveredChanged: page.hint(hovered ? modelData.hint : "") } } }
+                Row { id: role; required property var modelData; spacing: 4
+                      Glyph { text: role.modelData.glyph; color: Theme.ink(role.modelData.color); size: 12 }
+                      Text { text: role.modelData.label; color: Theme.muted; font.pixelSize: 12 }
+                      HoverHandler { onHoveredChanged: page.hint(hovered ? role.modelData.hint : "") } } }
         }
     }
 
@@ -134,7 +137,11 @@ RowLayout {
         Column {
             visible: !!page.p.key
             width: parent.width; spacing: 8
-            Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: page.p.name || ""; color: Theme.fg; font { pixelSize: 18; bold: true } }
+            Row {
+                spacing: 8
+                Glyph { id: mark; anchors.verticalCenter: parent.verticalCenter; text: page.p.icon || ""; size: 18 }
+                Text { width: 294 - (mark.text ? mark.width + 8 : 0); wrapMode: Text.Wrap; textFormat: Text.PlainText; text: page.p.name || ""; color: Theme.fg; font { pixelSize: 18; bold: true } }
+            }
             Text { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: page.p.sub || ""; color: Theme.muted; font.pixelSize: 12 }
             Flow {
                 width: parent.width; spacing: 6
@@ -147,13 +154,13 @@ RowLayout {
             Text { visible: !(page.p.tools || []).length; text: "No tools linked. Add some with Edit."; color: Theme.muted; font.pixelSize: 12 }
             Repeater { model: page.p.tools || []
                 Row { id: tool; required property var modelData; spacing: 4
-                    FlatButton { width: 294 - (gear.visible ? 36 : 0); alignLeft: true; text: tool.modelData.icon + "  " + tool.modelData.name; onClicked: page.map.runTool(tool.modelData.ref, false) }
-                    FlatButton { id: gear; visible: tool.modelData.gear; width: 32; text: "\ud83d\uddd7"; hint: "Open this tool's window"; onHinted: t => page.hint(t); onClicked: page.map.runTool(tool.modelData.ref, true) } } }
+                    FlatButton { width: 294 - (gear.visible ? 36 : 0); alignLeft: true; icon: tool.modelData.icon; text: tool.modelData.name; onClicked: page.map.runTool(tool.modelData.ref, false) }
+                    FlatButton { id: gear; visible: tool.modelData.gear; width: 32; icon: "\ud83d\uddd7"; hint: "Open this tool's window"; onHinted: t => page.hint(t); onClicked: page.map.runTool(tool.modelData.ref, true) } } }
             Heading { text: "WHERE IT LIVES" }
             Text { visible: !(page.p.places || []).length; text: "Not mapped yet. Click a cell in its row."; color: Theme.muted; font.pixelSize: 12 }
             Repeater { model: page.p.places || []
                 Column { id: place; required property var modelData; width: 294; spacing: 2
-                    FlatButton { width: parent.width; alignLeft: true; text: place.modelData.glyph + "  " + place.modelData.name + "  \u00b7  " + place.modelData.role; ink: Theme.ink(place.modelData.color); onClicked: page.map.editPlace(page.p.key, place.modelData.key) }
+                    FlatButton { width: parent.width; alignLeft: true; icon: place.modelData.icon; text: place.modelData.name + "  \u00b7  " + place.modelData.role; ink: Theme.ink(place.modelData.color); onClicked: page.map.editPlace(page.p.key, place.modelData.key) }
                     PathRow { visible: !!place.modelData.path; label: ""; path: place.modelData.path; onClicked: page.map.open(path); onRightClicked: page.hub.copy(path) }
                     Text { visible: !!place.modelData.notes; x: 4; width: parent.width - 8; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: place.modelData.notes; color: Theme.muted; font.pixelSize: 12 } } }
             Column {

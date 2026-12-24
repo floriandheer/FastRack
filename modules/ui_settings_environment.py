@@ -245,15 +245,7 @@ class EnvironmentSettingsMixin:
 
         exe = self._console_python()
         try:
-            if sys.platform == "win32":
-                # `cmd /k` keeps the console open so install output stays readable.
-                subprocess.Popen(
-                    ["cmd", "/k", exe, script_path],
-                    cwd=project_root,
-                    creationflags=subprocess.CREATE_NEW_CONSOLE,
-                )
-            else:
-                subprocess.Popen([exe, script_path], cwd=project_root)
+            self._launch_in_console(project_root, [exe, script_path])
             logger.info("Launched install_dependencies.py in new console")
         except Exception as e:
             logger.exception("Failed to launch install_dependencies.py")

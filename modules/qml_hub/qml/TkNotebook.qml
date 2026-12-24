@@ -25,7 +25,7 @@ Item {
                 Keys.onLeftPressed: item.go(-1)
                 Keys.onRightPressed: item.go(1)
                 Rectangle { anchors { fill: parent; margins: 2 } radius: 5; color: tab.activeFocus ? Theme.picked : area.containsMouse ? Theme.hover : "transparent" }
-                Text { id: label; anchors.centerIn: parent; text: tab.modelData; color: tab.on ? Theme.fg : Theme.muted; font { family: "Segoe UI"; pixelSize: 13; bold: tab.on } }
+                Text { id: label; anchors.centerIn: parent; text: tab.modelData; color: tab.on ? Theme.fg : Theme.muted; font { pixelSize: 13; bold: tab.on } }
                 Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: Theme.accent; visible: tab.on }
                 MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: item.w.tab(tab.index) }
             }

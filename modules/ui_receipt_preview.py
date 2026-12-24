@@ -185,6 +185,7 @@ class ReceiptPrintDialog(tk.Toplevel):
                   padx=12, pady=4, cursor="hand2").pack(side=tk.RIGHT, padx=(0, 6))
 
         self.receipt = receipt_factory(self.settings["columns"])
+        self.preview.text.configure(height=max(24, min(44, len(self.receipt.lines) + 3)))   # all of it in view, unless it is long
         self.preview.show(self.receipt.lines)
         bind_key_once(self, "<Return>", self._print)
         self.bind("<Escape>", lambda e: self.destroy())

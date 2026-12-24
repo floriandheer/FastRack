@@ -7,13 +7,13 @@ import threading
 import time
 
 from PySide6.QtCore import Property, QAbstractEventDispatcher, QEventLoop, QObject, QTimer, QUrl, Qt, Signal
-from PySide6.QtGui import QFont, QGuiApplication, QIcon
+from PySide6.QtGui import QGuiApplication, QIcon
 
 from pipeline_categories import CATEGORIES
 from shared_appdata import get_appdata_path
 from ui_pipeline_categories import PIPELINE_CATEGORIES, all_tool_refs, resolve_tool_ref
 
-from . import tkqt
+from . import system, tkqt
 from .glyphs import Glyphs
 from .runtime import Dialogs, Loop
 
@@ -83,11 +83,9 @@ class Host(QObject):
         from PySide6.QtQml import QQmlApplicationEngine
         from PySide6.QtQuickControls2 import QQuickStyle
         from PySide6.QtWidgets import QApplication      # QFileDialog needs it
-        os.environ["QT_DISABLE_EMOJI_SEGMENTER"] = "1"      # signs in a text are flat and in its colour, as in the hub:
-        QFont.insertSubstitution("Segoe UI", "Segoe UI Symbol")     # they come from this font, not the coloured one
         self.app = QApplication.instance() or QApplication(sys.argv[:1])
         self.app.setQuitOnLastWindowClosed(False)       # mainloop() ends when the root is destroyed
-        self.app.setFont(QFont("Segoe UI", 9))
+        system.setup(self.app)
         category = self._icons._detect_category()
         icon = category and self._icons.category_icon_path(category)
         if icon:
@@ -113,15 +111,12 @@ class Host(QObject):
 
     def redraw(self):
         """update_idletasks() in the middle of long work: the window shows what changed. No clicks, no after()."""
-        if self.app is None or time.monotonic() - self._turn < BUSY or self.loop.only_idle:
+        if self.app is None or time.monotonic() - self._turn < BUSY or self.loop.redrawing:
             return
-        self.loop.only_idle = True
-        try:
+        with self.loop.idle_only():
             for _ in range(3):      # the widgets, then what they changed on the screen
                 self.app.processEvents(QEventLoop.ExcludeUserInputEvents)
-        finally:
-            self.loop.only_idle = False
-            self._awake()
+        self._awake()
 
     def _read_light(self):
         """The mode of the hub, also when it changes while the tool is open."""
@@ -145,11 +140,11 @@ class Host(QObject):
             return
         tkqt.close_all()
         self._timer.stop()
-        self.window = None
-        self.engine.deleteLater()
         self.app.processEvents()
-        self.engine = None
+        self.window = self.engine = None
+        tkqt.finish()
         gc.collect()
 
     light = Property(bool, lambda s: s._light, notify=lightChanged)
+    mac = Property(bool, lambda s: system.MAC, constant=True)
     dialogs = Property(QObject, lambda s: s._dialogs, constant=True)

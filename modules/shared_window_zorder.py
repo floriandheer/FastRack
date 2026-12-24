@@ -1,7 +1,7 @@
 """Tk window z-order helpers.
 
 Currently ships one helper, ``install_keep_on_bottom``, used by
-``fastrack_hub`` to pin the fullscreen launcher window beneath every
+``fastrack_hub_tk`` to pin the fullscreen launcher window beneath every
 other top-level window — clicking it does not bring it to the foreground,
 yet keyboard shortcuts and widget click handlers keep working
 normally.

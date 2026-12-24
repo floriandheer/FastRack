@@ -17,7 +17,7 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "modules"))
 sys.path.insert(0, str(REPO_ROOT / "tools/migrations"))
 
-import fastrack_project_explorer as fpe  # noqa: E402
+import project_commands  # noqa: E402
 import shared_project_db  # noqa: E402
 from shared_project_db import ProjectDatabase  # noqa: E402
 
@@ -34,7 +34,7 @@ def work(tmp_path, monkeypatch, request):
         get_active_base=lambda: str(active), get_archive_base=lambda: str(archive),
         get_work_drive=lambda: str(active), convert_to_work_drive_path=lambda path: path,
     )
-    monkeypatch.setattr(fpe, "get_rack_settings", lambda: settings)
+    monkeypatch.setattr(project_commands, "get_rack_settings", lambda: settings)
     monkeypatch.setattr(shared_project_db, "get_rack_settings", lambda: settings)
     path = tmp_path / "db.json"
     if request.param == "sqlite":
@@ -42,7 +42,7 @@ def work(tmp_path, monkeypatch, request):
         ProjectDatabase(path).save()
         path = Path(migrate(path, tmp_path)["directory"]) / "project_database.sqlite"
     db = ProjectDatabase(db_path=str(path))
-    fpe.ProjectImporter.scan_and_import(db)
+    project_commands.ProjectImporter.scan_and_import(db)
     return SimpleNamespace(active=active, archive=archive, db=db)
 
 
@@ -52,7 +52,7 @@ def snapshot(db):
 
 
 def sync(db):
-    return fpe.ProjectImporter.apply_sync(db, fpe.ProjectImporter.plan_sync(db, snapshot(db)))
+    return project_commands.ProjectImporter.apply_sync(db, project_commands.ProjectImporter.plan_sync(db, snapshot(db)))
 
 
 def by_name(db, name):
@@ -60,7 +60,7 @@ def by_name(db, name):
 
 
 def test_nothing_changes_when_the_folders_are_unchanged(work):
-    plan = fpe.ProjectImporter.plan_sync(work.db, snapshot(work.db))
+    plan = project_commands.ProjectImporter.plan_sync(work.db, snapshot(work.db))
     assert plan == {"add": [], "move": [], "remove": []}
     assert sync(work.db) == {"added": 0, "moved": 0, "removed": 0}
 
@@ -167,10 +167,10 @@ def test_missing_or_invalid_identity_is_not_overwritten(marked):
 def test_stale_move_plan_is_ignored(marked):
     target = marked.folder.rename(marked.folder.with_name("Renamed"))
     db = marked.db
-    plan = fpe.ProjectImporter.plan_sync(db, snapshot(db))
+    plan = project_commands.ProjectImporter.plan_sync(db, snapshot(db))
     assert len(plan["move"]) == 1
     target.rename(marked.folder)
-    assert fpe.ProjectImporter.apply_sync(db, plan)["moved"] == 0
+    assert project_commands.ProjectImporter.apply_sync(db, plan)["moved"] == 0
     assert by_name(db, "Poster")["path"] == str(marked.folder)
 
 
@@ -191,7 +191,7 @@ RUBEN = "2026-12-12_Meerskant_Ruben & Brax"
 
 def _client_photo(db, active):
     (active / "Photo" / RUBEN).mkdir()
-    fpe.ProjectImporter.apply_sync(db, fpe.ProjectImporter.plan_sync(db, snapshot(db)))
+    project_commands.ProjectImporter.apply_sync(db, project_commands.ProjectImporter.plan_sync(db, snapshot(db)))
     row = by_name(db, "Ruben & Brax")
     assert row["client_name"] == "Photo" and not row["metadata"]["is_personal"]
     return row["id"]
@@ -232,9 +232,9 @@ def test_a_project_already_moved_into_personal_is_fixed_by_the_next_sync(marked)
     folder = _move_to_personal(marked.active)
     db.sync_location(project_id, str(folder), str(folder.parent), "active", False)
     db.save()
-    full = lambda: fpe.ProjectImporter.plan_sync(db, db.get_all_projects("all"))
+    full = lambda: project_commands.ProjectImporter.plan_sync(db, db.get_all_projects("all"))
     assert full() == {"add": [], "move": [], "remove": [], "personal": [project_id]}
-    assert fpe.ProjectImporter.apply_sync(db, full()) == {
+    assert project_commands.ProjectImporter.apply_sync(db, full()) == {
         "added": 0, "moved": 0, "removed": 0, "personal": 1}
     _assert_personal(db, project_id, folder)
     assert full() == {"add": [], "move": [], "remove": []}

@@ -111,7 +111,7 @@ ColumnLayout {
             Rectangle { x: 14; y: 21; width: 16; height: 2; radius: 1; color: Theme.on(Theme.green) }
             Rectangle { x: 21; y: 14; width: 2; height: 16; radius: 1; color: Theme.on(Theme.green) }
             Text { id: plusLabel; x: 44; width: Math.max(0, parent.width - x); height: parent.height; verticalAlignment: Text.AlignVCenter; clip: true
-                   text: "New project"; color: Theme.on(Theme.green); font { family: "Segoe UI"; pixelSize: 13 } }
+                   text: "New project"; color: Theme.on(Theme.green); font.pixelSize: 13 }
             MouseArea { id: plusArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         onEntered: page.hub.set_hint("New project (Ctrl+N)"); onExited: page.hub.set_hint(""); onClicked: page.hub.newProject() }
         }

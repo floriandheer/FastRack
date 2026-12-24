@@ -29,6 +29,7 @@ These modules can also run without loading Tk.
 | Resolve a work drive or route a project to Active or Archive | [project_paths.py](../modules/project_paths.py) |
 | Rename, archive, restore or promote a sandbox project | [project_operations.py](../modules/project_operations.py) |
 | Filter and sort the list and grid | [project_listing.py](../modules/project_listing.py) |
+| What you can do with a project in both hubs: open it, run a tool, next step, archive, invoice | [project_commands.py](../modules/project_commands.py) |
 
 The Explorer's widgets are split into mixins of `ProjectTrackerApp`. They share
 its state and call back into it for dialogs, selection and file operations.
@@ -61,7 +62,9 @@ to exercise creation, moves and reopening against a temporary profile.
 These windows are split into mixins the same way. The main file keeps the
 constructor, the overall layout and the entry point.
 
-**The hub** ([fastrack_hub.py](../fastrack_hub.py), `ProfessionalPipelineGUI`):
+**The hub** ([fastrack_hub.py](../fastrack_hub.py)) is in `modules/qml_hub/`: [UI.md](UI.md) says how it looks and works,
+[QML_PORT.md](QML_PORT.md) how it is built. **The Tk hub** ([fastrack_hub_tk.py](../fastrack_hub_tk.py), `ProfessionalPipelineGUI`)
+is the one from before. It gets no new features, and it goes once the new one has proved itself:
 
 | What you want to change | Where to start |
 | --- | --- |
@@ -72,6 +75,14 @@ constructor, the overall layout and the entry point.
 | Automatic project sync, building panels ahead of use | [ui_hub_preload.py](../modules/ui_hub_preload.py) |
 | The notes button | [ui_hub_notes.py](../modules/ui_hub_notes.py) |
 | The status log and startup checks | [ui_hub_status.py](../modules/ui_hub_status.py) |
+
+What both hubs do the same way is in files both of them use:
+
+| What you want to change | Where to start |
+| --- | --- |
+| Starting tools and data apps, a category's folder and notes, startup checks, which project Business gets | [hub_commands.py](../modules/hub_commands.py) |
+| Datasets, places and lists of the data map, scanning the pipeline folder | [data_map_commands.py](../modules/data_map_commands.py) |
+| Searching the Sandbox, the icon of each kind of file, its view settings | [sandbox_listing.py](../modules/sandbox_listing.py) |
 
 **Settings** ([ui_settings_dialog.py](../modules/ui_settings_dialog.py), `SettingsDialog`;
 it also keeps Save, Cancel and Reset):

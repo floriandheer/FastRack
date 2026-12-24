@@ -7,9 +7,21 @@ from itertools import groupby
 
 import project_focus
 import project_listing
+import project_workflow
 from pipeline_categories import kind_style, project_type_info
+from shared_colors import ACCENT, SUCCESS, WARNING
 
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
+TEXT_SECONDARY = "#a5b1c2"      # readable on a selected row too
+# A step of the workflow, by its state: (sign, its colour, the colour of the name)
+STEP_LOOK = {
+    project_workflow.DONE: ("\u2713", "#3fb950", "#c9d1d9"),
+    project_workflow.SKIPPED: ("\u2013", "#6e7681", "#6e7681"),
+    project_workflow.NEXT: ("\u25cf", "white", "white"),
+    project_workflow.TODO: ("\u25cb", "#6e7681", "#8b949e"),
+    project_workflow.BLOCKED: ("\u2298", "#d29922", "#8b949e"),
+    project_workflow.UNKNOWN: ("?", "#d29922", "#8b949e"),
+}
 
 
 def day(date, with_year):
@@ -50,3 +62,46 @@ def lines(rows, columns):
         for i in range(0, len(group), columns):
             out.append({"heading": "" if i else group[0]["group"], "count": len(group), "cells": group[i:i + columns]})
     return out
+
+
+# ----- the Overview's rows
+
+def _needs_repair(step):
+    note = (step.note or "").lower()
+    return step.state == project_workflow.NEXT and ("needs repair" in note or "broken link" in note)
+
+
+def next_step_line(state, project):
+    """(text, colour) of the next step in a row of the Overview: the step; "Ready
+    to archive" once every step is done; a step that is stuck, in amber; a
+    saved invoice draft in green. ("", ...) without a workflow."""
+    if state is None or not state.steps:
+        return "", TEXT_SECONDARY
+    step = state.next_step
+    if step is not None:
+        note = (step.note or "").lower()
+        if step.action == "invoice" and "draft" in note:
+            return "Invoice: draft saved", SUCCESS
+        if _needs_repair(step):
+            return "Repair link", WARNING
+        return step.name, ACCENT
+    if state.complete:
+        if project.get("status") == "active":
+            return "Ready to archive", ACCENT
+        return "All steps done", SUCCESS
+    stuck = next((s for s in state.steps
+                  if s.state in (project_workflow.BLOCKED, project_workflow.UNKNOWN)), None)
+    if stuck is not None:
+        why = stuck.reason or stuck.note
+        return (f"{stuck.name}: {why}" if why else stuck.name), WARNING
+    return "", TEXT_SECONDARY
+
+
+def when_text(pick):
+    """When a project on the board was last worked on, and how."""
+    if pick.when is None:
+        return ""
+    when = project_focus.describe_when(pick.when)
+    if pick.what == "Project date":
+        return f"dated {when}"
+    return f"{pick.what} {when}"

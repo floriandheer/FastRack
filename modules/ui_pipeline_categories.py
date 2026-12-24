@@ -2,7 +2,7 @@
 UI Pipeline Categories — adapter that produces the legacy menu shape from the
 unified pipeline_categories.CATEGORIES tree.
 
-The menu format consumed by fastrack_hub / ui_keyboard_navigator is:
+The menu format consumed by fastrack_hub_tk / ui_keyboard_navigator is:
 
     {
         "AUDIO": {
@@ -22,6 +22,7 @@ in pipeline_categories.py, not here.
 """
 
 import os
+import sys
 from typing import Dict, Any
 
 from rack_settings import get_rack_settings, join_native_path
@@ -83,7 +84,7 @@ def _script_entry(spec: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _scripts_dict(script_list) -> Dict[str, Dict[str, Any]]:
-    return {spec["key"]: _script_entry(spec) for spec in (script_list or [])}
+    return {spec["key"]: _script_entry(spec) for spec in (script_list or []) if sys.platform in spec.get("platforms", (sys.platform,))}
 
 
 def _build_menu_entry(category_name: str, cat: Dict[str, Any]) -> Dict[str, Any]:

@@ -7,9 +7,6 @@ Windows .lnk shortcut, or a minimal macOS .app bundle.
 Resolves all paths relative to the script's own location, so it works on any
 PC where the floriandheer repo is cloned. Run once after setup; pin the
 result to the taskbar/Dock.
-
---qml makes "Fastrack QML.lnk" instead (Windows): the Qt Quick hub, on the
-same settings and projects. Needs .venv-qml, which "FastRack QML.bat" makes.
 """
 
 import os
@@ -53,17 +50,6 @@ def find_pythonw():
     if on_path:
         return on_path
     raise FileNotFoundError("pythonw.exe not found — install Python or add it to PATH.")
-
-
-def use_qml_hub() -> str:
-    """Point the shortcut at the Qt Quick hub; returns the pythonw.exe that has PySide6."""
-    global TARGET_SCRIPT, SHORTCUT_PATH
-    pythonw_exe = os.path.join(SCRIPT_DIR, ".venv-qml", "Scripts", "pythonw.exe")
-    if not os.path.exists(pythonw_exe):
-        raise FileNotFoundError(f"{pythonw_exe} not found — start \"FastRack QML.bat\" once to set it up.")
-    TARGET_SCRIPT = os.path.join(SCRIPT_DIR, "fastrack_hub_qml.py")
-    SHORTCUT_PATH = os.path.join(SCRIPT_DIR, "Fastrack QML.lnk")
-    return pythonw_exe
 
 
 def build_shortcut(pythonw_exe: str) -> None:
@@ -206,7 +192,7 @@ def build_mac_app() -> None:
 def main() -> int:
     try:
         if sys.platform == "win32":
-            pythonw_exe = use_qml_hub() if "--qml" in sys.argv[1:] else find_pythonw()
+            pythonw_exe = find_pythonw()
             build_shortcut(pythonw_exe)
             print(f"Created: {SHORTCUT_PATH}")
             print(f"  Target: {pythonw_exe} \"{TARGET_SCRIPT}\"")

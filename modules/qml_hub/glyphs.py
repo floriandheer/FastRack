@@ -5,10 +5,35 @@ And the logo in one colour: image://logo/<rrggbb>.
 from urllib.parse import unquote
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QRawFont
+from PySide6.QtGui import QColor, QFont, QImage, QPainter, QPainterPath, QPainterPathStroker, QPolygonF, QRawFont, QTransform
 from PySide6.QtQuick import QQuickImageProvider
 
 from ui_pipeline_categories import LOGO_PATH
+
+from . import system
+
+
+def _drawn(text, size):
+    """Two signs that a Mac may have no font for: a tool's own window, and a backup. None for any other."""
+    line = QPainterPath()
+    if text == "\U0001f5d7":
+        line.addRect(0, 24, 54, 40)
+        line.addPolygon(QPolygonF([QPointF(*at) for at in ((20, 24), (20, 0), (74, 0), (74, 40), (54, 40))]))
+        line.addRect(0, 31, 54, 1)          # their title bars
+        line.addRect(20, 7, 54, 1)
+    elif text == "\u26c1":
+        line.addEllipse(0, 0, 76, 26)
+        for y in (18, 36):
+            line.arcMoveTo(0, y, 76, 26, 180)
+            line.arcTo(0, y, 76, 26, 180, 180)
+        line.addPolygon(QPolygonF([QPointF(0, 13), QPointF(0, 49)]))
+        line.addPolygon(QPolygonF([QPointF(76, 13), QPointF(76, 49)]))
+    else:
+        return None
+    pen = QPainterPathStroker()
+    pen.setWidth(7)
+    pen.setJoinStyle(Qt.MiterJoin)
+    return QTransform.fromScale(size / 100, size / 100).map(pen.createStroke(line))
 
 
 class Glyphs(QQuickImageProvider):
@@ -23,13 +48,13 @@ class Glyphs(QQuickImageProvider):
         side = requested.width() if requested.width() > 0 else 64
         image = QImage(side, side, QImage.Format_ARGB32_Premultiplied)
         image.fill(Qt.transparent)
-        font = QFont("Segoe UI Emoji")
+        font = QFont(system.EMOJI)
         font.setPixelSize(max(1, round(side / 1.3)))
         painter = QPainter(image)
         painter.setRenderHint(QPainter.Antialiasing)
         raw = QRawFont.fromFont(font)
         found = [g for g in raw.glyphIndexesForString(text) if g]
-        path = raw.pathForGlyph(found[0]) if found else QPainterPath()
+        path = _drawn(text, font.pixelSize()) or (raw.pathForGlyph(found[0]) if found else QPainterPath())
         if path.isEmpty():          # not in this font (or no such font here): as Qt draws it
             painter.setFont(font)
             painter.setPen(QColor(f"#{color}"))

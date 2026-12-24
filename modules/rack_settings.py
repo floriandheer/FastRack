@@ -303,11 +303,10 @@ class RackSettings:
         # UI preferences
         "ui": {
             "start_fullscreen": False,
-            # When True, the FastRack hub window stays at the bottom of
-            # the Windows z-order — clicking it does not bring it to
-            # the foreground, other apps always appear on top.
-            # Standalone module windows (Tk Toplevels from subprocess
-            # launchers) are unaffected and float above as usual.
+            # When True, a click on the fullscreen hub does not bring it in
+            # front of other windows; Alt+Tab and the taskbar still do.
+            # Windows only, and only the Qt hub (qml_hub/behind.py): the Tk
+            # hub does not do this any more.
             "always_on_bottom": True,
             # Remembered "WxH+X+Y" for the Settings dialog so the user's
             # manual resize sticks across sessions. Empty = use default
@@ -616,11 +615,11 @@ class RackSettings:
         self._save()
 
     def get_always_on_bottom(self) -> bool:
-        """Whether the FastRack hub stays beneath all other windows."""
+        """Whether the fullscreen hub stays behind other windows when it is clicked."""
         return self.config.get("ui", {}).get("always_on_bottom", True)
 
     def set_always_on_bottom(self, value: bool):
-        """Set whether the FastRack hub stays beneath all other windows."""
+        """Set whether the fullscreen hub stays behind other windows when it is clicked."""
         if "ui" not in self.config:
             self.config["ui"] = {}
         self.config["ui"]["always_on_bottom"] = value

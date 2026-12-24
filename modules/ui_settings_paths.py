@@ -14,22 +14,7 @@ class PathsSettingsMixin:
 
     def _build_paths_tab(self, parent):
         """Build the Paths settings tab."""
-        canvas = tk.Canvas(parent, bg=COLORS["bg_primary"], highlightthickness=0)
-        scrollbar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
-        content_frame = tk.Frame(canvas, bg=COLORS["bg_primary"])
-
-        content_frame.bind(
-            "<Configure>",
-            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
-        )
-
-        win_id_paths = canvas.create_window((0, 0), window=content_frame, anchor="nw")
-        canvas.configure(yscrollcommand=scrollbar.set)
-        canvas.bind("<Configure>", lambda e, wid=win_id_paths: canvas.itemconfig(wid, width=e.width))
-
-
-        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, pady=10)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y, pady=10)
+        content_frame = self._scrolling(parent)
 
         # === DRIVE CONFIGURATION SECTION ===
         drive_section = tk.LabelFrame(
@@ -585,23 +570,7 @@ class PathsSettingsMixin:
 
     def _build_software_tab(self, parent):
         """Build the Software Defaults settings tab."""
-        # Scrollable frame for software settings
-        canvas = tk.Canvas(parent, bg=COLORS["bg_primary"], highlightthickness=0)
-        scrollbar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
-        scrollable_frame = tk.Frame(canvas, bg=COLORS["bg_primary"])
-
-        scrollable_frame.bind(
-            "<Configure>",
-            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
-        )
-
-        win_id_sw = canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
-        canvas.configure(yscrollcommand=scrollbar.set)
-        canvas.bind("<Configure>", lambda e, wid=win_id_sw: canvas.itemconfig(wid, width=e.width))
-
-
-        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, pady=10)
-        scrollbar.pack(side=tk.RIGHT, fill=tk.Y, pady=10)
+        scrollable_frame = self._scrolling(parent)
 
         # Store software entry widgets for saving
         self.software_entries = {}

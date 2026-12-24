@@ -66,7 +66,8 @@ Popup {
                         readonly property var item: form.items[index] || ({})
                         width: ListView.view.width; height: 32; radius: 4
                         color: form.at === index ? Theme.picked : "transparent"
-                        Text { x: 8; width: parent.width - 16; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: ((parent.item.icon || "") + "  " + (parent.item.name || "")).trim(); color: Theme.fg; font.pixelSize: 13 }
+                        Glyph { id: mark; x: 8; anchors.verticalCenter: parent.verticalCenter; text: parent.item.icon || ""; size: 14 }
+                        Text { x: mark.text ? 34 : 8; width: parent.width - x - 8; elide: Text.ElideRight; anchors.verticalCenter: parent.verticalCenter; textFormat: Text.PlainText; text: parent.item.name || ""; color: Theme.fg; font.pixelSize: 13 }
                         MouseArea { anchors.fill: parent; onClicked: form.pick(parent.index) }
                     }
                 }
@@ -129,7 +130,7 @@ Popup {
                                     width: parent.width; height: visible ? 100 : 0; radius: 5; color: Theme.field; border.color: area.activeFocus ? Theme.accent : Theme.line
                                     ScrollView {
                                         anchors.fill: parent
-                                        TextArea { id: area; wrapMode: Text.Wrap; color: Theme.fg; font { family: "Segoe UI"; pixelSize: 13 }
+                                        TextArea { id: area; wrapMode: Text.Wrap; color: Theme.fg; font.pixelSize: 13
                                                    Component.onCompleted: text = row.value
                                                    onTextChanged: if (row.typed === "long" && text !== row.value) form.put(row.f.name, text) }
                                     }
@@ -156,7 +157,7 @@ Popup {
             spacing: 8
             FlatButton { visible: !!form.spec.delete; text: form.spec.delete || ""; ink: Theme.error; onClicked: form.done("delete") }
             Item { Layout.fillWidth: true }
-            Text { text: "Ctrl+Enter: save  \u00b7  Esc: cancel"; color: Theme.dim; font.pixelSize: 11 }
+            Text { text: Theme.keys("Ctrl+Enter: save  \u00b7  Esc: cancel"); color: Theme.dim; font.pixelSize: 11 }
             FlatButton { text: "Cancel"; onClicked: form.done("") }
             FlatButton { text: "Save"; base: Theme.primary; onClicked: form.done("save") }
         }

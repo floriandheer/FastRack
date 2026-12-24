@@ -74,6 +74,7 @@ ColumnLayout {
         Layout.fillHeight: true
         model: page.board.rows
         clip: true; spacing: 3; reuseItems: true; currentIndex: -1
+        cacheBuffer: 0              // no rows ahead: Qt warns when the board gets shorter while it makes them
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
         Text { visible: list.count === 0; text: "Nothing on the board here. Star a project (F) to keep it here."; color: Theme.muted; font.pixelSize: 14 }

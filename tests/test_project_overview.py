@@ -16,7 +16,7 @@ sys.path.insert(0, str(REPO_ROOT / "modules"))
 
 import tkinter as tk
 
-import fastrack_project_explorer as fpe  # noqa: E402
+import project_commands  # noqa: E402
 import project_focus  # noqa: E402
 import project_workflow  # noqa: E402
 from ui_project_overview import (  # noqa: E402
@@ -37,7 +37,7 @@ def activity_file(tmp_path, monkeypatch):
 def no_dialogs(monkeypatch):
     shown = []
     for name in ("showinfo", "showerror", "showwarning"):
-        monkeypatch.setattr(fpe.messagebox, name, lambda *a, _n=name, **k: shown.append((_n, a)))
+        monkeypatch.setattr(project_commands.messagebox, name, lambda *a, _n=name, **k: shown.append((_n, a)))
     return shown
 
 
@@ -302,8 +302,8 @@ def test_a_finished_project_is_archived_from_the_board(app, tk_window, monkeypat
     project_focus.set_starred(app.db, pid, True)
     panel = make_panel(app, tk_window)
     panel.set_auto(False)
-    monkeypatch.setattr(fpe.messagebox, "askyesno", lambda *a, **k: True)
-    monkeypatch.setattr(fpe.ArchiveManager, "archive_project",
+    monkeypatch.setattr(project_commands.messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(project_commands.ArchiveManager, "archive_project",
                         staticmethod(lambda project, db: db.update_project_status(project["id"], "archived")
                                      or True))
     panel.select(pid)
@@ -421,7 +421,7 @@ def test_the_shared_filter_follows_too(app, tk_window):
 # ---- the hub ----------------------------------------------------------------
 
 def test_the_hub_routes_the_board():
-    from fastrack_hub import ProfessionalPipelineGUI as Hub
+    from fastrack_hub_tk import ProfessionalPipelineGUI as Hub
     hub = object.__new__(Hub)
     hub.CATEGORY_ORDER = ["OVERVIEW", "SANDBOX", "WEB", "VISUAL"]
     hub.OPERATIONS_ORDER = ["BUSINESS", "PHOTO"]

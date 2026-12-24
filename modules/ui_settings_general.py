@@ -2,6 +2,8 @@
 UI Settings General - the General tab, with the profile backup section.
 """
 
+import os
+import sys
 import tkinter as tk
 from tkinter import font
 
@@ -13,52 +15,42 @@ import environment_status as env_status
 class GeneralSettingsMixin:
     """General tab and profile backup."""
 
+    _on_open_old = None         # see SettingsDialog
+
     def _build_general_tab(self, parent):
         """Build the General settings tab."""
-        content_frame = tk.Frame(parent, bg=COLORS["bg_primary"])
-        content_frame.pack(fill=tk.BOTH, expand=True, pady=10)
+        content_frame = self._scrolling(parent)
 
-        section = tk.LabelFrame(
-            content_frame,
-            text=" Window ",
-            font=font.Font(family="Segoe UI", size=11, weight="bold"),
-            fg=COLORS["text_primary"],
-            bg=COLORS["bg_card"],
-            padx=15,
-            pady=10
-        )
-        section.pack(fill=tk.X, padx=20, pady=(0, 15))
-
-        self.start_fullscreen_var = tk.BooleanVar(
-            value=self.settings.get_start_fullscreen()
-        )
-        cb = tk.Checkbutton(
-            section,
-            text="Start in fullscreen (borderless)",
-            variable=self.start_fullscreen_var,
-            font=font.Font(family="Segoe UI", size=10),
-            fg=COLORS["text_primary"],
-            bg=COLORS["bg_card"],
-            selectcolor=COLORS["bg_secondary"],
-            activebackground=COLORS["bg_card"],
-            activeforeground=COLORS["text_primary"]
-        )
-        cb.pack(anchor="w")
-
-        self.always_on_bottom_var = tk.BooleanVar(
-            value=self.settings.get_always_on_bottom()
-        )
-        tk.Checkbutton(
-            section,
-            text="Keep window behind all others while fullscreen (stick to background)",
-            variable=self.always_on_bottom_var,
-            font=font.Font(family="Segoe UI", size=10),
-            fg=COLORS["text_primary"],
-            bg=COLORS["bg_card"],
-            selectcolor=COLORS["bg_secondary"],
-            activebackground=COLORS["bg_card"],
-            activeforeground=COLORS["text_primary"]
-        ).pack(anchor="w")
+        self.start_fullscreen_var = tk.BooleanVar(value=self.settings.get_start_fullscreen())
+        self.always_on_bottom_var = tk.BooleanVar(value=self.settings.get_always_on_bottom())
+        choices = []
+        if os.environ.get("FASTRACK_UI") != "qml":      # the Qt hub opens the way it was closed
+            choices.append(("Start in fullscreen (borderless)", self.start_fullscreen_var))
+        if sys.platform == "win32":
+            choices.append(("In fullscreen, stay behind other windows when clicked (stick to background)", self.always_on_bottom_var))
+        if choices:
+            section = tk.LabelFrame(
+                content_frame,
+                text=" Window ",
+                font=font.Font(family="Segoe UI", size=11, weight="bold"),
+                fg=COLORS["text_primary"],
+                bg=COLORS["bg_card"],
+                padx=15,
+                pady=10
+            )
+            section.pack(fill=tk.X, padx=20, pady=(0, 15))
+        for text, variable in choices:
+            tk.Checkbutton(
+                section,
+                text=text,
+                variable=variable,
+                font=font.Font(family="Segoe UI", size=10),
+                fg=COLORS["text_primary"],
+                bg=COLORS["bg_card"],
+                selectcolor=COLORS["bg_secondary"],
+                activebackground=COLORS["bg_card"],
+                activeforeground=COLORS["text_primary"]
+            ).pack(anchor="w")
 
         self._build_profile_backup_section(content_frame)
 
@@ -102,6 +94,20 @@ class GeneralSettingsMixin:
             padx=15,
             pady=6
         ).pack(side=tk.LEFT, padx=(10, 0))
+
+        if self._on_open_old:
+            make_button(
+                setup_row,
+                text="Open the old FastRack",
+                command=self._on_open_old,
+                bg=COLORS["bg_secondary"],
+                fg=COLORS["text_primary"],
+                font=font.Font(family="Segoe UI", size=10),
+                relief=tk.FLAT,
+                cursor="hand2",
+                padx=15,
+                pady=6
+            ).pack(side=tk.LEFT, padx=(10, 0))
 
         # Environment Setup: one button per step in setup_environment.py.
         # "Run All" preserves the original behaviour; the per-step buttons

@@ -2,6 +2,12 @@
 
 This document describes the keyboard shortcuts and navigation philosophy for FastRack.
 
+**On a Mac**, read `Ctrl` as ⌘, `Alt` as ⌥ and Backspace as ⌫: Ctrl+N is ⌘N. Two keys
+differ: ⌘R refreshes (F5 does too), and ⌃⌘F is fullscreen, since a Mac keeps F11 for itself. The bar at the bottom of the
+window always names the keys as your keyboard has them.
+
+Where it says *Tk hub*, that is the hub from before (`fastrack_hub_tk.py`); *Qt Quick hub* is FastRack as it starts now.
+
 ---
 
 ## Shortcut Philosophy
@@ -66,6 +72,7 @@ Layer 4: Quick Actions (context-sensitive)
 ├── N or . = Open notes (requires selected category)
 ├── / or Ctrl+F = Focus search
 ├── Ctrl+D = Pop out: the project's tools in a small window (requires selected project)
+│            In Business: Business in its own window, and back (Qt Quick hub)
 ├── Backspace = Back to the Overview or Business you came from (Qt Quick hub)
 ├── F = Star / unstar the selected project(s): keeps them on the Overview board
 ├── Q / E = Collapse/expand left sidebar / Selected Project panel
@@ -88,7 +95,7 @@ Layer 4: Quick Actions (context-sensitive)
 | **Ctrl+,** | Open settings |
 | **Ctrl+L** | Open logs folder |
 | **Ctrl+F** | Focus search field |
-| **Ctrl+D** | Open the selected project's folder and tools in a small window that stays on top ("Pop out", "Deck" in the Tk hub) |
+| **Ctrl+D** | Open the selected project's folder and tools in a small window that stays on top ("Pop out", "Deck" in the Tk hub). In Business (Qt Quick hub): Business in its own window, and back |
 | **Ctrl+I** | Open the full record of the selected project |
 | **Backspace** | Qt Quick hub: after "Show in its category", back to the Overview (or Business) as it was |
 | **F** | Star / unstar the selected project (several when several are selected; all starred ones unstar). On the Overview board: the selected card |

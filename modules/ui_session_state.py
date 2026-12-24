@@ -1,7 +1,7 @@
 """
 Shared session state for category selection and scope filter.
 
-Before this module, the hub (`fastrack_hub.py`) held `selected_categories` +
+Before this module, the hub (now `fastrack_hub_tk.py`) held `selected_categories` +
 `current_scopes` and the embedded project tracker
 (`fastrack_project_explorer.py`) held its own `selected_categories` +
 `filter_scopes`. Either side could drift from the other. `SessionState`

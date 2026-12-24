@@ -29,7 +29,9 @@ Window {
         anchors.fill: parent
         focus: true
         Keys.onPressed: event => {
-            if (event.key === Qt.Key_Escape) { if (!win.w.key("Escape")) win.w.close(); event.accepted = true }
+            // Enter opened this window and is still down: it doesn't also say OK, or print.
+            if (event.isAutoRepeat && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) event.accepted = true
+            else if (event.key === Qt.Key_Escape) { if (!win.w.key("Escape")) win.w.close(); event.accepted = true }
             else event.accepted = win.w.pressed(event.key, event.modifiers)
         }
         Keys.onReleased: event => { win.w.released(event.key, event.isAutoRepeat); event.accepted = false }

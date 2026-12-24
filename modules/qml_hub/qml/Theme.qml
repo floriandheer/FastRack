@@ -4,7 +4,9 @@ import QtQuick
 // The colours of dark and light mode. The ones that come from Python (the categories, the windows drawn by tkqt.py) are made
 // for dark mode: surface(), ink(), tint() and over() say what they are in light mode, and leave them alone in dark mode.
 QtObject {
-    property bool light: false          // Main.qml sets it from the hub
+    property bool light: false          // Main.qml and Tool.qml set these
+    property bool mac: false
+    readonly property string mono: mac ? "Menlo" : "Consolas"
 
     readonly property color bg: light ? "#ebeff4" : "#0d1117"
     readonly property color raised: light ? "#ffffff" : "#161b22"
@@ -28,6 +30,12 @@ QtObject {
     readonly property color error: light ? "#cf222e" : "#f85149"
     readonly property color warning: light ? "#8f5f00" : "#d29922"
     readonly property color shade: light ? "#60000000" : "#a0000000"        // over the hub, behind a question
+
+    // A text of the app, with the keys as a Mac's keyboard has them.
+    function keys(text: string): string {
+        return !mac ? text : text.replace(/Ctrl\+/g, "\u2318").replace(/Ctrl-/g, "\u2318-").replace(/Alt\+/g, "\u2325").replace(/Shift\+/g, "\u21e7")
+                                 .replace(/Backspace/g, "\u232b").replace(/in Explorer/g, "in Finder")
+    }
 
     // Text on a button or tile of this colour.
     function on(fill: color): color { return light && fill.a > 0.5 && contrast(fill, "#ffffff") > 2 ? "#ffffff" : fg }

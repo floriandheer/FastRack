@@ -47,7 +47,7 @@ def test_locked_tool_keeps_its_mode(tmp_path, module):
 
 @pytest.mark.parametrize("module", TOOLS)
 def test_hub_switch_respects_the_lock(tmp_path, monkeypatch, module):
-    import fastrack_hub as hub
+    import fastrack_hub_tk as hub
 
     mod = __import__(module)
     path = str(tmp_path / "cfg.json")

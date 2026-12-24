@@ -18,6 +18,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "modules"))
 
+import project_commands  # noqa: E402
 import project_workflow as pw  # noqa: E402
 from project_workflow import BLOCKED, DONE, NEXT, SKIPPED, UNKNOWN  # noqa: E402
 
@@ -306,9 +307,9 @@ def app(tk_window, tmp_path, monkeypatch):
         get_work_drive=lambda: str(active), convert_to_work_drive_path=lambda p: p,
         get_work_path=lambda category: str(active / category), get_archive_path=lambda c: str(archive / c),
     )
-    monkeypatch.setattr(fpe, "get_rack_settings", lambda: settings)
+    monkeypatch.setattr(project_commands, "get_rack_settings", lambda: settings)
     monkeypatch.setattr(shared_project_db, "get_rack_settings", lambda: settings)
-    monkeypatch.setattr(fpe, "get_appdata_path", lambda: tmp_path)
+    monkeypatch.setattr(project_commands, "get_appdata_path", lambda: tmp_path)
     store = tmp_path / "projects-sqlite"
     store.mkdir()
     db_path = store / "project_database.sqlite"
@@ -409,7 +410,6 @@ def pump_until(app, ready):
 
 def test_slow_web_selection_cannot_overwrite_a_newer_project(app, monkeypatch):
     import threading
-    import fastrack_project_explorer as fpe
 
     first_started, release = threading.Event(), threading.Event()
     reads = []
@@ -421,11 +421,11 @@ def test_slow_web_selection_cannot_overwrite_a_newer_project(app, monkeypatch):
             release.wait(5)
         return row["id"] + ".example"
 
-    monkeypatch.setattr(fpe, "get_website_url", website)
-    monkeypatch.setattr(fpe, "is_wordpress_project", lambda path: path == "slow")
-    monkeypatch.setattr(fpe, "_has_vitepress_dev_script", lambda *a, **k: False)
-    monkeypatch.setattr(fpe, "project_details_exists", lambda row: row["id"] == "slow")
-    monkeypatch.setattr(fpe.project_workflow, "assess", lambda *args: None)
+    monkeypatch.setattr(project_commands, "get_website_url", website)
+    monkeypatch.setattr(project_commands, "is_wordpress_project", lambda path: path == "slow")
+    monkeypatch.setattr(project_commands, "_has_vitepress_dev_script", lambda *a, **k: False)
+    monkeypatch.setattr(project_commands, "project_details_exists", lambda row: row["id"] == "slow")
+    monkeypatch.setattr(project_commands.project_workflow, "assess", lambda *args: None)
 
     def choose(key):
         app.selected_project = dict(id=key, project_type="Web", project_name=key,
@@ -451,11 +451,10 @@ def test_slow_web_selection_cannot_overwrite_a_newer_project(app, monkeypatch):
 
 def test_clear_while_reading_does_not_restore_progress(app, monkeypatch):
     import threading
-    import fastrack_project_explorer as fpe
 
     select_shoot(app)
     started, release = threading.Event(), threading.Event()
-    original = fpe._read_project_details
+    original = project_commands._read_project_details
 
     def blocked(row, paths):
         started.set()
@@ -477,7 +476,6 @@ def test_clear_while_reading_does_not_restore_progress(app, monkeypatch):
 
 def test_selection_and_focus_refresh_probe_disk_only_in_workers(app, monkeypatch):
     import threading
-    import fastrack_project_explorer as fpe
 
     calls = []
 
@@ -491,8 +489,8 @@ def test_selection_and_focus_refresh_probe_disk_only_in_workers(app, monkeypatch
         monkeypatch.setattr(owner, name, wrapped)
 
     import contact_roles
-    for owner, name in [(fpe, "_existing_folder"), (pw, "assess"),
-                        (fpe, "project_details_exists"), (contact_roles, "enabled")]:
+    for owner, name in [(project_commands, "_existing_folder"), (pw, "assess"),
+                        (project_commands, "project_details_exists"), (contact_roles, "enabled")]:
         trace(owner, name)
     select_shoot(app)
     app.refresh_progress()
@@ -527,12 +525,10 @@ def test_reused_controls_follow_the_current_selection(app, monkeypatch):
 
 
 def test_unreadable_document_does_not_hide_workflow(app, monkeypatch):
-    import fastrack_project_explorer as fpe
-
     def denied(row):
         raise PermissionError("offline")
 
-    monkeypatch.setattr(fpe, "project_details_exists", denied)
+    monkeypatch.setattr(project_commands, "project_details_exists", denied)
     select_shoot(app)
     assert next_key(app._workflow) == "develop"
     assert app._action_buttons

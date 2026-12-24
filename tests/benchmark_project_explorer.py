@@ -53,15 +53,15 @@ def test_first_grid_draw(app, tk_window):
 def test_project_switch_with_slow_drive(app, tk_window, monkeypatch):
     """Time the selection callback separately from completion of a 100 ms read."""
     import time
-    import fastrack_project_explorer as fpe
+    import project_commands
 
-    original = fpe.project_details_exists
+    original = project_commands.project_details_exists
 
     def slow_check(row):
         time.sleep(0.1)
         return original(row)
 
-    monkeypatch.setattr(fpe, "project_details_exists", slow_check)
+    monkeypatch.setattr(project_commands, "project_details_exists", slow_check)
     tk_window.geometry("1280x800+20+20")
     tk_window.deiconify()
     try:

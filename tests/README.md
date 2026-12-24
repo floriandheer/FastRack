@@ -24,6 +24,19 @@ python -m pytest tests/
 python -m pytest tests/test_project_paths_platform.py
 ```
 
+### The tests of the hub's own windows
+
+`test_qml_*.py` need PySide6, so run them with the Python of `.venv-qml`, one file at a time:
+
+```bash
+cd tests
+../.venv-qml/Scripts/python -X utf8 -m pytest test_qml_tools.py
+```
+
+With `QT_QPA_PLATFORM=offscreen` and `QT_QPA_FONTDIR=C:/Windows/Fonts` nothing shows on screen, and several can run at the same
+time. `FASTRACK_QT=1` runs any other test file on these windows instead of Tk's. More about them: "Notes" in
+[QML_PORT.md](../docs/QML_PORT.md).
+
 ### Run with coverage
 
 Needs `pip install pytest-cov`.
@@ -37,6 +50,8 @@ python -m pytest --cov=modules tests/
 - `test_*.py`: the tests, one file per module or feature, named after it.
 - `conftest.py`: the temporary profile described above, and shared fixtures such as `tk_window` (a
   hidden window for tests that need Tk).
+- `qml_*_driver.py`: what `test_qml_tools.py`, `test_qml_work.py` and `test_qml_live.py` start, walled in: no writing outside the
+  temporary folder, no programs, no network.
 - `rehearse_*.py` and `benchmark_*.py`: scripts to run by hand; pytest doesn't collect them.
 
 ## Writing Tests

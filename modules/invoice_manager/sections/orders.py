@@ -193,11 +193,9 @@ class OrdersSection(Section):
     # ----- AppState observers -----------------------------------------
 
     def on_show(self) -> None:
-        # Pull whatever AppState already has cached; arriving fresh means
-        # the table appears immediately without waiting for the next poll.
-        cached = self.state.latest_orders()
-        if cached and not self._orders_cache:
-            self._on_orders_update(cached)
+        # What the monitor already fetched, also from before this section
+        # was first opened, without waiting for the next poll.
+        self._on_orders_update(self.state.latest_orders())
 
     def _on_orders_update(self, orders: List[Dict]) -> None:
         self._orders_cache = orders

@@ -19,14 +19,18 @@ Window {
         id: column
         x: 14; y: 14; width: 232
         spacing: 7
-        Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: (deck.project.icon || "") + "  " + deck.project.name; color: Theme.fg; font { pixelSize: 15; bold: true } }
+        Row {
+            spacing: 6
+            Glyph { id: mark; text: deck.project.icon || ""; size: 15 }
+            Text { width: column.width - mark.width - 6; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: deck.project.name; color: Theme.fg; font { pixelSize: 15; bold: true } }
+        }
         Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: [deck.project.client, deck.project.date].filter(x => x).join(" \u00b7 "); color: Theme.muted; font.pixelSize: 12 }
         FlatButton { width: parent.width; height: 34; base: Theme.green; text: "Open folder"; onClicked: deck.hub.tracker.openFolderOf(deck.project.pid) }
         FlatButton { width: parent.width; text: "Full record"; onClicked: deck.hub.tracker.openRecord(deck.project.pid) }
         Text { visible: (deck.project.actions || []).length === 0; text: "No actions available"; color: Theme.muted; font.pixelSize: 12 }
         Repeater {
             model: deck.project.actions || []
-            FlatButton { required property var modelData; width: 232; alignLeft: true; base: Theme.soft(modelData.color); text: modelData.icon + "  " + modelData.name; onClicked: deck.hub.tracker.runAction(deck.project.pid, modelData.key) }
+            FlatButton { required property var modelData; width: 232; alignLeft: true; base: Theme.soft(modelData.color); icon: modelData.icon; text: modelData.name; onClicked: deck.hub.tracker.runAction(deck.project.pid, modelData.key) }
         }
     }
 }

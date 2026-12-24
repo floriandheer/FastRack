@@ -279,11 +279,11 @@ def test_the_view_always_shows_the_lines_there_are(env, grid):
 
 START = """
 import sys; sys.path[:0] = [r'%s', r'%s']
-import fastrack_hub_qml, os
+import fastrack_hub, os
 from PySide6.QtQml import QQmlExpression, qmlContext
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
-app, engine, window, hub = fastrack_hub_qml.create(live=False)
+app, engine, window, hub = fastrack_hub.create(live=False)
 window.setTitle("Hub under test")
 window.resize(1200, 900)
 window.show()

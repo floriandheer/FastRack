@@ -34,7 +34,7 @@ Rectangle {
                     anchors.centerIn: parent
                     text: segment.modelData[1]; textFormat: Text.PlainText
                     color: segment.on && segment.modelData[0] !== "all" ? Theme.on(Theme.primary) : segment.on || area.containsMouse ? Theme.fg : Theme.muted
-                    font { family: "Segoe UI"; pixelSize: 13 }
+                    font.pixelSize: 13
                 }
                 MouseArea {
                     id: area

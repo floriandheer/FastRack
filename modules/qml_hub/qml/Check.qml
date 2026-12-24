@@ -25,7 +25,7 @@ Item {
             border { width: check.activeFocus ? 2 : 1; color: check.activeFocus ? Theme.accent : Theme.line }
             Text { anchors.centerIn: parent; text: check.on ? "\u2713" : ""; color: "white"; font { pixelSize: 12; bold: true } }
         }
-        Text { anchors.verticalCenter: parent.verticalCenter; text: check.text; color: Theme.fg; font { family: "Segoe UI"; pixelSize: 13 } }
+        Text { anchors.verticalCenter: parent.verticalCenter; text: check.text; color: Theme.fg; font.pixelSize: 13 }
     }
     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; enabled: !check.locked; onClicked: { check.forceActiveFocus(); check.toggled(!check.on) } }
 }

@@ -4,6 +4,7 @@ FastRack's logic asks questions through tkinter.messagebox / simpledialog / file
 root.after(). install() points those functions at QML popups, and Loop is a stand-in for the root, so the QML hub
 runs the same methods as the Tk hub without a Tk window.
 """
+import contextlib
 import threading
 from tkinter import colorchooser, filedialog, messagebox, simpledialog
 
@@ -24,7 +25,7 @@ class Loop(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._timers, self._next, self._lock = {}, 0, threading.Lock()
-        self.only_idle = False      # Tk's update_idletasks(): what after_idle() planned goes on, the rest waits
+        self._held = None           # the jobs that wait for the end of idle_only()
         self._posted.connect(self._start)
 
     def after(self, ms, fn=None, *args):
@@ -49,8 +50,8 @@ class Loop(QObject):
         timer.setSingleShot(True)
 
         def fire():
-            if self.only_idle and not idle:
-                timer.start(10)
+            if self._held is not None and not idle:
+                self._held.append(job)
             elif self._timers.pop(job, None) is not None:
                 timer.deleteLater()
                 try:
@@ -61,6 +62,25 @@ class Loop(QObject):
         timer.timeout.connect(fire)
         self._timers[job] = timer
         timer.start(ms)
+
+    @contextlib.contextmanager
+    def idle_only(self):
+        """Tk's update_idletasks(): what after_idle() planned goes on, the rest waits."""
+        self._held = []
+        try:
+            yield
+        finally:
+            held, self._held = self._held, None
+            for timer in filter(None, map(self._timers.get, held)):
+                timer.start(0)
+
+    @property
+    def redrawing(self):
+        return self._held is not None
+
+    def due(self):
+        """Is there something planned that should have happened by now?"""
+        return any(timer is None or timer.remainingTime() == 0 for timer in list(self._timers.values()))
 
     def after_cancel(self, job):
         timer = self._timers.pop(job, None)

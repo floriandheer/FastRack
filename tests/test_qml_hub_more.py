@@ -1,9 +1,11 @@
 """More of the Qt Quick hub: mouse, selection, windows and what runs in the background. See test_qml_hub.py."""
 import ctypes
 import importlib
+import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -11,7 +13,7 @@ pytest.importorskip("PySide6")
 from PySide6.QtCore import Q_ARG, QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 
-from test_qml_hub import ROOT, activate, clean, env, key, make, until  # noqa: F401 (fixtures)
+from test_qml_hub import ROOT, activate, clean, env, key, make, tap, until  # noqa: F401 (fixtures)
 
 
 def items(root, test):
@@ -79,8 +81,8 @@ def test_archive_and_next_step_from_the_overview(env):
 
 
 def test_note_goes_to_the_category_log(env, tmp_path, monkeypatch):
-    import fastrack_project_explorer as fpe
-    monkeypatch.setattr(fpe, "SCRIPT_DIR", tmp_path)
+    import project_commands
+    monkeypatch.setattr(project_commands, "SCRIPT_DIR", tmp_path)
     make(env, name="Noted")
     monkeypatch.setattr(env.hub.dialogs, "auto", lambda kind, *a: "tried it" if kind == "text" else 0)
     env.tracker.do("log")
@@ -306,8 +308,8 @@ def test_it_starts_where_it_was(env, saved, starts):
     env.hub.config_manager._save_config()
     try:
         code = ("import sys; sys.path[:0] = [r'%s', r'%s']\n"
-                "import fastrack_hub_qml, os\n"
-                "hub = fastrack_hub_qml.create(live=False)[-1]\n"
+                "import fastrack_hub, os\n"
+                "hub = fastrack_hub.create(live=False)[-1]\n"
                 "print('starts', hub.session.categories, flush=True); os._exit(0)" % (ROOT, ROOT / "modules"))
         out = subprocess.run([sys.executable, "-X", "utf8", "-c", code], capture_output=True, text=True, timeout=30)
         assert f"starts {starts}" in out.stdout, out.stderr[-600:]
@@ -329,7 +331,7 @@ def test_function_keys(env, monkeypatch):
     window = env.hub._settings_window
     assert window.winfo_exists()
     activate(window._popup)
-    QTest.keyClick(window._popup, Qt.Key_Escape)
+    tap(window._popup, Qt.Key_Escape)
     until(lambda: not window.winfo_exists(), 2000)
 
 
@@ -366,10 +368,10 @@ def test_light_and_dark_mode(env):
 
 def test_colours_from_python_can_be_read_in_light_mode(env):
     from pipeline_categories import CATEGORIES
-    from ui_data_map_panel import ROLE_COLORS
-    from ui_sandbox_browser import _KIND_STYLES
+    from data_map_commands import ROLE_COLORS
+    from sandbox_listing import KIND_STYLES
     from ui_theme import COLORS
-    colours = {c["color"] for c in CATEGORIES.values()} | set(ROLE_COLORS.values()) | {c for _g, c in _KIND_STYLES.values()}
+    colours = {c["color"] for c in CATEGORIES.values()} | set(ROLE_COLORS.values()) | {c for _g, c in KIND_STYLES.values()}
     for c in colours:                   # dark mode shows them as they are
         assert theme(env, f"Theme.ink('{c}')").name() == theme(env, f"Theme.tint('{c}')").name() == c
     env.hub.setLight(True)
@@ -406,6 +408,77 @@ def test_only_a_pressed_f11_goes_fullscreen(env, monkeypatch):
     QTest.qWait(60)
 
 
+def test_what_lifts_the_hub_in_fullscreen(monkeypatch):
+    """What Windows asks, message by message, and whether the hub stays where it is among the windows."""
+    from qml_hub import behind
+    stay, focus = behind.StayBehind(), [None]
+    stay._hwnd = 5
+    monkeypatch.setattr(behind, "QGuiApplication", SimpleNamespace(focusWindow=lambda: focus[0]))
+
+    def stays(message=behind.WM_WINDOWPOSCHANGING, flags=3, hwnd=5):
+        pos = behind.WINDOWPOS(flags=flags)
+        msg = behind.MSG(hwnd, message, 1, ctypes.addressof(pos))
+        assert stay.nativeEventFilter(b"", ctypes.addressof(msg)) == (False, 0)
+        return bool(pos.flags & behind.SWP_NOZORDER)
+    assert not stays(), "Alt+Tab and the taskbar bring it to the front"
+    for click in (behind.WM_MOUSEACTIVATE, behind.WM_POINTERACTIVATE):
+        stays(click)
+        assert stays() and not stays(hwnd=6), "a click doesn't, and other windows are left alone"
+        stays(behind.WM_ACTIVATE)
+        assert not stays(), "only that click"
+    assert stays(flags=3 | behind.SWP_NOACTIVATE), "Settings opens over it"
+    focus[0] = SimpleNamespace(isVisible=lambda: False)
+    assert stays(), "Settings closes, and the hub gets the keys back"
+    focus[0] = SimpleNamespace(isVisible=lambda: True)
+    assert not stays(), "Alt+Tab from one of its windows to the hub"
+
+
+def test_staying_behind_is_for_fullscreen_and_a_setting(env, monkeypatch):
+    hub, on = env.hub, []
+    monkeypatch.setattr(hub._behind, "set", lambda wanted, window: on.append(wanted and window is env.window))
+    had = hub.settings.get_always_on_bottom()
+    try:
+        for setting in (True, False):
+            hub.settings.set_always_on_bottom(setting)
+            for fullscreen in (True, False):
+                hub.rememberFullscreen(fullscreen)
+            hub.config_manager.config["qml_fullscreen"] = True
+            hub._settings_closed()
+        assert on == [True, False, True, False, False, False]
+    finally:
+        hub.settings.set_always_on_bottom(had)
+        hub.rememberFullscreen(False)
+
+
+def test_business_says_why_it_did_not_start(env, monkeypatch):
+    from qml_hub import tkqt
+    from qml_business_demo import seed
+    business = env.hub.business
+
+    def texts(widget):
+        return [w.cget("text") for kid in widget.winfo_children() for w in [kid] if "text" in kid.keys()] + [
+            t for kid in widget.winfo_children() for t in texts(kid)]
+    app = tkqt.load("invoice_manager.app")
+
+    def broken(*_a, **_k):
+        raise ValueError("Settings file is damaged")
+    with monkeypatch.context() as patch:
+        patch.setattr(app, "InvoiceManager", broken)
+        business.invoice_manager = None         # as at the first visit
+        env.hub.select("BUSINESS", False)
+        QTest.qWait(60)
+        shown = texts(business.window)
+        assert "Business could not start" in shown and "Settings file is damaged" in shown
+        assert any(str(Path(os.environ["FASTRACK_APPDATA"]) / "global_invoice" / "config.json") in t for t in shown), "where it is here"
+        key(env, Qt.Key_D, Qt.ControlModifier)
+        assert not business.apart, "there is nothing to pop out"
+    seed(env.work / "Books")
+    key(env, Qt.Key_F5)                         # as the text says
+    QTest.qWait(60)
+    assert business.invoice_manager is not None and "Business could not start" not in texts(business.window)
+    assert not env.warnings, env.warnings[:5]
+
+
 def test_background_work_starts_and_folders_sync_on_activation(env, monkeypatch):
     import profile_backup
     import startup_apps_manager
@@ -419,31 +492,6 @@ def test_background_work_starts_and_folders_sync_on_activation(env, monkeypatch)
     env.hub.start()
     until(lambda: any(p["project_name"] == "Synced" for p in env.tracker.db.get_all_projects()), 5000)
     until(lambda: {"backup", "watch"} <= set(started), 6000)
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="looks for the window through the Windows API")
-def test_print_preview_opens_in_its_own_process(env):
-    import ctypes
-    from ctypes import wintypes
-    from qml_hub import bridge
-    project = make(env, name="Printed")
-    assert env.work in Path(project["path"]).parents
-    user32 = ctypes.windll.user32
-    process = subprocess.Popen([sys.executable, "-X", "utf8", bridge.__file__, "print", project["id"]])
-
-    user32.FindWindowW.restype = wintypes.HWND
-
-    def shown():        # by title: a venv's python.exe hands over to a second process, so the ids differ
-        assert process.poll() is None, "it ended without showing a window"
-        handle = user32.FindWindowW(None, "Print - Printed")
-        return handle if handle and user32.IsWindowVisible(wintypes.HWND(handle)) else None
-    try:
-        until(shown, 10000)
-        user32.PostMessageW(wintypes.HWND(shown()), 0x10, 0, 0)     # WM_CLOSE
-        assert process.wait(8) == 0
-    finally:
-        if process.poll() is None:
-            process.kill()
 
 
 def test_sidebar_tiles_and_the_places_beside_the_title(env, monkeypatch):

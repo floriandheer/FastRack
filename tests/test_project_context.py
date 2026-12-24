@@ -218,11 +218,11 @@ def test_the_remembered_project_survives_a_restart(app, tk_window):
 @pytest.fixture
 def no_dialogs(monkeypatch):
     """Archiving asks, then reports: answer yes, show nothing."""
-    import fastrack_project_explorer as fpe
+    import project_commands
     shown = []
-    monkeypatch.setattr(fpe.messagebox, "askyesno", lambda *a, **k: True)
+    monkeypatch.setattr(project_commands.messagebox, "askyesno", lambda *a, **k: True)
     for name in ("showinfo", "showwarning", "showerror"):
-        monkeypatch.setattr(fpe.messagebox, name, lambda *a, _n=name, **k: shown.append((_n, a)))
+        monkeypatch.setattr(project_commands.messagebox, name, lambda *a, _n=name, **k: shown.append((_n, a)))
     return shown
 
 
@@ -325,8 +325,8 @@ def test_business_shows_the_project_you_came_from(tk_window):
 
 
 def test_back_to_project_picks_its_category():
-    import fastrack_hub
-    key = fastrack_hub.ProfessionalPipelineGUI._project_category_key
+    import fastrack_hub_tk
+    key = fastrack_hub_tk.ProfessionalPipelineGUI._project_category_key
     assert key(None, {"project_type": "Photo"}) == "PHOTO"
     assert key(None, {"project_type": "Audio-DJ"}) == "AUDIO"
     assert key(None, {"project_type": "Nonsense"}) is None

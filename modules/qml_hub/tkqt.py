@@ -17,15 +17,16 @@ import types
 from pathlib import Path
 from tkinter import colorchooser, filedialog, messagebox, simpledialog
 
-from PySide6.QtCore import (Q_ARG, Q_RETURN_ARG, QEventLoop, QMetaObject, QObject, QPoint, QPointF, QRectF, QSize, Qt, QUrl, Slot)
+from PySide6.QtCore import (Q_ARG, Q_RETURN_ARG, QCoreApplication, QEvent, QEventLoop, QMetaObject, QObject, QPoint, QPointF, QRectF, QSize, Qt,
+                            QUrl, Slot)
 from PySide6.QtGui import (QColor, QFont, QFontMetricsF, QGuiApplication, QSyntaxHighlighter, QTextBlockFormat, QTextCharFormat,
-                           QTextCursor)
+                           QTextCursor, QTextLayout, QTextOption)
 from PySide6.QtQml import QQmlComponent
 
 import ui_theme
 from shared_logging import get_logger
 
-from . import tones
+from . import system, tones
 from .runtime import RowsModel
 
 logger = get_logger("pipeline")
@@ -37,8 +38,8 @@ TREE_ROWS = 6           # a list that can grow asks for no more than this, so wh
 
 # The modules load() imports with these widgets; anything else they import stays shared with the hub.
 WINDOWS = ("invoice_manager.app", "invoice_manager.sections", "invoice_manager.shell", "invoice_manager.widgets",
-           "invoice_manager.theme", "invoice_manager.dialogs", "ui_contact_roles", "ui_project_record", "ui_category_settings",
-           "ui_settings_dialog", "ui_settings_general", "ui_settings_environment", "ui_settings_paths", "ui_settings_drives",
+           "invoice_manager.theme", "invoice_manager.dialogs", "ui_contact_roles", "ui_project_record", "ui_receipt_preview",
+           "ui_category_settings", "ui_settings_dialog", "ui_settings_general", "ui_settings_environment", "ui_settings_paths", "ui_settings_drives",
            "ui_settings_startup", "ui_settings_pipeline", "ui_settings_workstation")
 
 _shown = []         # the open Toplevels, oldest first
@@ -52,6 +53,16 @@ def setup(engine, loop, window):
     global _engine, _loop, _window
     _engine, _loop, _window = engine, loop, window
     _components.clear()
+
+
+def finish():
+    """The last thing: Qt's engine goes now, and every window that was closed. deleteLater() alone waits for an event loop, and
+    none comes any more: Qt would do it while the process ends, and sometimes crash."""
+    global _engine, _window
+    engine, _engine, _window = _engine, None, None
+    _components.clear()
+    engine.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.DeferredDelete.value)
 
 
 def take_over(host):
@@ -70,9 +81,20 @@ def desk():
     return _desk
 
 
-def _screen():
-    """The part of the hub's screen that windows can use."""
-    return _window.screen().availableGeometry()
+def _host(widget=None):
+    """The Qt window a widget is in. For what a page without widgets opens: the page in use, in the hub or in its own window."""
+    top = widget.winfo_toplevel() if widget is not None else None
+    if isinstance(top, Toplevel) and not top._tip and top._popup is not None:
+        return top._popup
+    if top is not None and top._item is not None and top._item.window() is not None:
+        return top._item.window()
+    used = QGuiApplication.focusWindow()
+    return used if used is not None and used.property("isPage") else _window
+
+
+def _screen(widget=None):
+    """The part of the screen it is on that windows can use."""
+    return _host(widget).screen().availableGeometry()
 
 
 def _on_screen(x, y, w, h):
@@ -94,6 +116,13 @@ def front():
     return next((t._popup for t in reversed(_shown) if t._popup is not None and t._popup.isVisible()), _window)
 
 
+def to_front(window):
+    if window.windowStates() & Qt.WindowMinimized:
+        window.setWindowStates(window.windowStates() & ~Qt.WindowMinimized)     # maximized again if it was
+    window.raise_()
+    window.requestActivate()
+
+
 def close_all():
     """The hub closes: so do these, and whoever waits for one goes on."""
     for top in list(_shown):
@@ -107,6 +136,8 @@ def _create(kind, **properties):
     item = component.createWithInitialProperties(properties)
     if item is None:
         raise RuntimeError(component.errorString())
+    if "w" in properties:
+        properties["w"].setParent(item)     # the item may still call it until it's gone itself
     return item
 
 
@@ -148,23 +179,47 @@ def _font(value):
         family = value[0]
         size = value[1] if len(value) > 1 else size
         style = " ".join(str(v) for v in value[2:])
-    if family in ("Arial", "Helvetica", "TkDefaultFont", ""):
-        family = "Segoe UI"
     size = abs(int(size)) or 10
-    return family, round(size * SCALE), "bold" in style, "italic" in style, "overstrike" in style
+    return system.family(family), round(size * SCALE), "bold" in style, "italic" in style, "overstrike" in style
 
 
 _metrics = {}
 
 
+def _qt_font(value):
+    family, size, bold, _italic, _struck = _font(value)
+    font = QFont(family)
+    font.setPixelSize(size)
+    font.setBold(bold)
+    return font
+
+
 def _measure(value):
     key = _font(value)
     if key not in _metrics:
-        font = QFont(key[0])
-        font.setPixelSize(key[1])
-        font.setBold(key[2])
-        _metrics[key] = QFontMetricsF(font)
+        _metrics[key] = QFontMetricsF(_qt_font(value))
     return _metrics[key]
+
+
+def _folds(text):
+    """A path is one long word. Let it break between its folders, but not after the letter of the drive."""
+    return re.sub(r"(?<=[^\\])\\(?=[^\\\s])", "\\\\\u200b", text).replace(":\\", ":\u2060\\")
+
+
+def _folded(value, text, width):
+    """The room this text takes in TkLabel.qml, which breaks a word that is longer than a line anywhere."""
+    box = _measure(value).boundingRect(QRectF(0, 0, width, 100000), int(Qt.TextWordWrap), text)
+    if box.width() <= width:
+        return box.width(), box.height()
+    layout, option, w, h = QTextLayout(text.replace("\n", "\u2028"), _qt_font(value)), QTextOption(), 0, 0
+    option.setWrapMode(QTextOption.WrapAtWordBoundaryOrAnywhere)
+    layout.setTextOption(option)
+    layout.beginLayout()
+    while (line := layout.createLine()).isValid():
+        line.setLineWidth(width)
+        w, h = max(w, line.naturalTextWidth()), h + line.height()
+    layout.endLayout()
+    return w, h
 
 
 class Font:
@@ -486,7 +541,7 @@ class Misc:
 
     def cget(self, key):
         key = _ALIAS.get(key, key)
-        value = self._o.get(key, "")
+        value = self._o.get(key, "normal" if key == "state" else "")
         if key == "font" and isinstance(value, tuple):
             return _FontValue(value)
         return value
@@ -590,16 +645,14 @@ class Misc:
     def event_generate(self, name, **_o):
         self._fire(name)
 
-    def invoke(self):
-        pass
-
     # ----- scheduling, clipboard, focus
 
     def after(self, ms, fn=None, *args):
-        return _loop.after(ms, fn, *args) if fn else None
+        """As in Tk, what a widget planned doesn't happen any more once it's gone."""
+        return _loop.after(ms, lambda: self._alive and fn(*args)) if fn else None
 
     def after_idle(self, fn, *args):
-        return _loop.after_idle(fn, *args)
+        return _loop.after_idle(lambda: self._alive and fn(*args))
 
     def after_cancel(self, job):
         _loop.after_cancel(job)
@@ -639,6 +692,10 @@ class Misc:
         self.update_idletasks()
         if _tool is not None and _on_main():
             _tool.app.processEvents()
+            for _ in range(500):            # also what those events planned for now
+                if not _loop.due():
+                    break
+                _tool.app.processEvents()
 
     def register(self, fn, *_a):
         return fn
@@ -710,13 +767,14 @@ class Misc:
         return self._req()[1]
 
     def winfo_screenwidth(self):
-        return _screen().width()
+        return _screen(self).width()
 
     def winfo_screenheight(self):
-        return _screen().height()
+        return _screen(self).height()
 
     def winfo_class(self):
-        return type(self).__name__
+        name = next(c.__name__ for c in type(self).__mro__ if c.__module__ == __name__)
+        return f"T{name}" if isinstance(self, (_Themed, Combobox, Notebook, Progressbar, Separator)) else name
 
     def winfo_manager(self):
         return self._geom[0] if self._geom else ""
@@ -1186,8 +1244,7 @@ class Toplevel(Window):
     def transient(self, master=None):
         """Stays above its master, and closes to it."""
         if isinstance(master, Misc) and not self._tip:
-            top = master.winfo_toplevel()
-            self._popup.setTransientParent(top._popup if isinstance(top, Toplevel) and top._popup is not None else _window)
+            self._popup.setTransientParent(_host(master))
 
     wm_transient = transient
 
@@ -1202,17 +1259,17 @@ class Toplevel(Window):
         if shown:                       # Qt takes a new modality only when a window is shown
             self._popup.setVisible(False)
         if self._popup.transientParent() is None:
-            self._popup.setTransientParent(front() if front() is not self._popup else _window)
+            over = _host(self.master)
+            if over is _window:
+                over = front()
+            self._popup.setTransientParent(over if over is not self._popup else _window)
         self._popup.setProperty("blocking", True)
         if shown:
             self._popup.setVisible(True)
 
     def lift(self, *_a):
         if not self._tip and self._popup.isVisible():
-            if self._popup.windowStates() & Qt.WindowMinimized:
-                self._popup.showNormal()
-            self._popup.raise_()
-            self._popup.requestActivate()
+            to_front(self._popup)
 
     tkraise = lift
 
@@ -1254,7 +1311,8 @@ class Toplevel(Window):
             self._arrange_slaves()
             self._popup.setProperty("visible", True)
             return
-        room = _screen().adjusted(8, 40, -8, -8)
+        over = self._popup.transientParent() or _host(self.master)
+        room = over.screen().availableGeometry().adjusted(8, 40, -8, -8)
         fits = self._size is None or _tool is not None and self._popup.property("fixed")      # else nobody could make it bigger
         w, h = max(w, rw, self._min[0]), max(h, self._min[1], rh if fits else 0)
         w, h = self._user_size or (min(w, room.width()), min(h, room.height()))
@@ -1270,7 +1328,6 @@ class Toplevel(Window):
         window.resize(w, h)
         if not self._placed:
             self._placed = True
-            over = window.transientParent() or _window
             x, y = self._at or (over.x() + (over.width() - w) // 2, over.y() + (over.height() - h) // 2)
             if window.property("bare"):
                 window.setPosition(*_on_screen(x, y, w, h))
@@ -1428,18 +1485,19 @@ class Label(Misc):
         justify = o.get("justify") or "left"
         x, y = _pair(o.get("padx")), _pair(o.get("pady"))
         inset = self._inset() if o.get("padding") or self._status_bar() else (x[0], y[0], x[1], y[1])
-        return {**super()._look(), **self._text_look(), "text": self._text(), "justify": justify,
+        wrap, text = bool(int(o.get("wraplength") or 0)), self._text()
+        return {**super()._look(), **self._text_look(), "text": _folds(text) if wrap else text, "justify": justify,
                 "ink": (o.get("disabledforeground") or "#6e7681") if off else o.get("fg") or "#f0f6fc",
                 "across": "left" if "w" in anchor else "right" if "e" in anchor else "center",
                 "down": "top" if "n" in anchor else "bottom" if "s" in anchor else "center",
-                "padL": inset[0], "padR": inset[2], "wrap": bool(int(o.get("wraplength") or 0)), "many": "\n" in self._text()}
+                "padL": inset[0], "padR": inset[2], "wrap": wrap, "many": "\n" in text,
+                "icon": _font(o.get("font"))[0] == system.EMOJI}
 
     def _own(self):
         m, text = _measure(self._o.get("font")), self._text()
         wrap = int(self._o.get("wraplength") or 0)
         if wrap:
-            box = m.boundingRect(QRectF(0, 0, wrap, 100000), int(Qt.TextWordWrap), text)
-            w, h = box.width(), box.height()
+            w, h = _folded(self._o.get("font"), _folds(text), wrap)
         else:
             lines = text.split("\n")
             w, h = max(m.horizontalAdvance(line) for line in lines), m.height() * len(lines)
@@ -1476,6 +1534,13 @@ class Button(Misc):
             except Exception as exc:
                 logger.exception("A button's command failed")
                 messagebox.showerror("Error", str(exc))
+
+    def _fire(self, name, **o):
+        fill = self._o.get("bg")
+        fired = super()._fire(name, **o)
+        if fired and name == "<Enter>" and self._alive:
+            self.configure(bg=fill)         # it lights up by itself, so not a second time by its handler
+        return fired
 
     def flash(self):
         pass
@@ -1558,7 +1623,7 @@ class Entry(Misc):
     def _look(self):
         return {"value": self._text(), "off": self._o.get("state") == "disabled",
                 "locked": self._o.get("state") == "readonly", "secret": bool(self._o.get("show")),
-                "mono": _font(self._o.get("font"))[0] == "Consolas"}
+                "family": _font(self._o.get("font"))[0]}
 
     def _own(self):
         return int(int(self._o.get("width") or 20) * 7.4) + 20, 30
@@ -1902,7 +1967,14 @@ class Canvas(Misc):
     def _nothing(self, *_a, **_o):
         return None
 
-    itemconfig = itemconfigure = coords = tag_bind = delete = yview = xview = yview_scroll = xview_moveto = _nothing
+    itemconfig = itemconfigure = coords = tag_bind = delete = xview = yview_scroll = xview_moveto = _nothing
+
+    def yview(self, *to):
+        """Which part shows, or what a scrollbar asks for (it has its own)."""
+        if to or self._item is None:
+            return None
+        top, seen, whole = (self._item.property(p) for p in ("contentY", "height", "contentHeight"))
+        return top / max(whole, seen, 1), min(1.0, (top + seen) / max(whole, seen, 1))
 
     def yview_moveto(self, fraction):
         if self._item is not None:

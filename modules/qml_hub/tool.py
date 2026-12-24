@@ -1,6 +1,6 @@
 """Runs a FastRack tool in the look of the QML hub: its own Tk code, unchanged, on the widgets of tkqt.py.
 
-    .venv-qml/Scripts/python modules/qml_hub/tool.py <script> [args...]
+    python modules/qml_hub/tool.py <script> [args...]
 
 The script runs as __main__ in this process. Qt only starts once it imports tkinter, so a tool without a window costs
 nothing extra. The QML hub starts its tools through here (shared_tool_command.py); from the Tk hub they are Tk windows.
@@ -68,6 +68,9 @@ def main():
         return 2
     here = str(Path(__file__).resolve().parent)
     sys.path[:] = [p for p in sys.path if os.path.abspath(p or ".") != here]     # its modules are imported as qml_hub.*
+    sys.path.insert(0, str(MODULES))
+    import qt_setup
+    qt_setup.add_path()
     return run(sys.argv[1], sys.argv[2:])
 
 

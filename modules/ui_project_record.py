@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Dict, Optional
 
 from shared_logging import get_logger
+from shared_open_path import open_path
 from pipeline_categories import category_emoji, project_type_info
 from ui_theme import make_flat_button
 
@@ -310,13 +311,8 @@ class ProjectRecordWindow(tk.Toplevel):
         open_roles(self, project_id=self.project_id)
 
     def _open_file(self, path):
-        if not os.path.exists(path):
+        if not open_path(path):
             raise FileNotFoundError(f"Not found: {path}")
-        if hasattr(os, "startfile"):
-            os.startfile(path)  # noqa: S606 - the user's own invoice PDF
-        else:
-            import subprocess
-            subprocess.Popen(["xdg-open", path])
 
     def _order(self, project):
         meta = project.get("metadata") or {}

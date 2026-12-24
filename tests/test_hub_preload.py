@@ -11,7 +11,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "modules"))
 
-from fastrack_hub import ProfessionalPipelineGUI  # noqa: E402
+from fastrack_hub_tk import ProfessionalPipelineGUI  # noqa: E402
 
 
 class FakeRoot:
@@ -138,7 +138,7 @@ def test_a_tools_page_closed_part_way_destroys_its_frame():
         def destroy(self):
             destroyed.append(1)
 
-    import fastrack_hub
+    import fastrack_hub_tk
     hub = object.__new__(ProfessionalPipelineGUI)
     hub.tools_container = None
     hub.tool_buttons = ["visible"]
@@ -149,8 +149,8 @@ def test_a_tools_page_closed_part_way_destroys_its_frame():
             yield
 
     hub._fill_tools_page_steps = fill
-    orig = fastrack_hub.tk.Frame
-    fastrack_hub.tk.Frame = FakeFrame
+    orig = fastrack_hub_tk.tk.Frame
+    fastrack_hub_tk.tk.Frame = FakeFrame
     try:
         gen = hub._tools_page_builder(["VISUAL"])
         next(gen)
@@ -160,7 +160,7 @@ def test_a_tools_page_closed_part_way_destroys_its_frame():
         page = ProfessionalPipelineGUI._run_to_end(hub._tools_page_builder(["VISUAL"]))
         assert page["tools"] == [0, 1, 2] and destroyed == [1]
     finally:
-        fastrack_hub.tk.Frame = orig
+        fastrack_hub_tk.tk.Frame = orig
 
 
 def test_opening_the_incoming_scanner_does_not_import_invoice2data():

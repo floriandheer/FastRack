@@ -190,18 +190,6 @@ class HubSidebarMixin:
     # Sidebar layout (Rack Settings > Pipeline)
     # ------------------------------------------------------------------
 
-    CATEGORY_SHORTCUTS = {
-        "VISUAL": "Shift+V",
-        "REALTIME": "Shift+R",
-        "AUDIO": "Shift+A",
-        "PHYSICAL": "Shift+P",
-        "PHOTO": "Shift+H",
-        "WEB": "Shift+W",
-        "BUSINESS": "Shift+B",
-        "DATA": "Shift+D",
-        "OVERVIEW": "Shift+O",
-    }
-
     def _load_sidebar_layout(self):
         """Take the section order and button styles from the current
         pipeline layout (menu keys are the UPPER-cased category keys)."""

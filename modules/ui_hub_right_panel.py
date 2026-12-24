@@ -3,21 +3,15 @@ UI Hub Right Panel - what the right-hand area shows: tracker, overview, invoices
 """
 
 import tkinter as tk
-from tkinter import messagebox
 from typing import Dict, Optional
-import threading
 
 from rack_settings import get_rack_settings, join_native_path
 from ui_theme import COLORS, CATEGORY_COLORS
 from ui_pipeline_categories import CREATIVE_CATEGORIES, resolve_tool_ref, all_tool_refs
-from pipeline_categories import archive_category as archive_category_for
 from ui_project_overview import ProjectOverviewPanel
 from ui_sandbox_browser import SandboxBrowserPanel
 from ui_data_map_panel import DataMapPanel
-from workstation_apps import (
-    app_folders as workstation_app_folders, launch_app as launch_workstation_app,
-    load_apps as load_workstation_apps,
-)
+from workstation_apps import app_folders as workstation_app_folders, load_apps as load_workstation_apps
 from shared_logging import get_logger
 
 logger = get_logger("pipeline")
@@ -157,24 +151,6 @@ class HubRightPanelMixin:
         panel.on_details_changed = self._refresh_details_focus
         self.data_apps = panel
 
-    def _launch_data_app(self, name):
-        """Start a catalog app from the data map. Locating the exe can hit
-        the registry, so it runs off the UI thread."""
-        self.update_status(f"Launching {name}...")
-
-        def work():
-            try:
-                error = launch_workstation_app(name)
-            except Exception as e:
-                logger.exception(f"Could not launch {name}")
-                error = f"Could not launch {name}: {e}"
-            if error:
-                self.root.after(0, lambda: self.update_status(error, "error"))
-            else:
-                self.root.after(0, lambda: self.update_status(f"{name} launched.", "success"))
-
-        threading.Thread(target=work, daemon=True).start()
-
     def _make_data_app_tool_row(self, parent, category_key, script_key, subcat_key, script_data):
         """A sidebar-style tool row for an app card. Kept out of the
         sidebar's keyboard-navigation list (self.tool_buttons)."""
@@ -309,36 +285,6 @@ class HubRightPanelMixin:
         self._update_business_context()
 
     # ---- the project you came from ----------------------------------------
-
-    def _update_business_context(self):
-        """Business shows the current project (the one last selected in the
-        tracker) with what applies to it: a new invoice for it, its record,
-        and the way back to it."""
-        manager = self.invoice_manager
-        if manager is None or not hasattr(manager, "set_project_context"):
-            return
-        project = self.session.project
-        if not project:
-            manager.set_project_context(None)
-            return
-        pid = project["id"]
-        tracker = self.project_tracker
-        on_invoice = None
-        if project.get("client_work"):
-            def on_invoice():
-                row = tracker.db.get_project_by_id(pid)
-                if row is not None and not tracker._open_project_invoice(row, state=manager.state):
-                    messagebox.showinfo("Invoice", "This project can't be invoiced from here.",
-                                        parent=self.root)
-        manager.set_project_context(
-            project, on_invoice=on_invoice,
-            on_record=lambda: tracker.open_project_record(pid),
-            on_back=lambda: self._back_to_project(pid))
-
-    def _project_category_key(self, project: Dict) -> Optional[str]:
-        category = archive_category_for(project.get("project_type", "")) or project.get("category")
-        key = (category or "").upper()
-        return key if key in CREATIVE_CATEGORIES else None
 
     def _back_to_project(self, project_id: str):
         """Leave Business for the project's category, with it selected."""

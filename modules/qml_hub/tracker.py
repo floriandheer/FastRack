@@ -1,56 +1,32 @@
 """The project list and the Selected Project panel, which the Overview has too.
 
-What happens to projects is ProjectTrackerApp's own code (see _BORROWED); this class holds the state those methods
-expect and turns it into models for Projects.qml and Details.qml.
+What happens to projects is in project_commands.py; this class holds the state those methods expect and turns it into
+models for Projects.qml and Details.qml.
 """
-import inspect
 import os
 import threading
 import time
+from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 
-import fastrack_project_explorer as fpe
 import project_focus
 import project_listing
 import project_workflow
+import shared_receipt_printer as receipt_printer
+from invoice_manager.order_project_linker import get_website_url, resolve_or_migrate_project_details
 from pipeline_categories import archive_category, category_color, category_display_name, category_emoji, project_type_info
+from project_commands import ProjectCommands, TrackerSettings, _read_project_details
+from project_paths import existing_folder
 from project_reads import SelectionReader
 from shared_logging import get_logger
 from shared_project_db import ProjectDatabase
-from ui_pipeline_categories import PIPELINE_CATEGORIES
-from ui_project_details import ProjectDetailsMixin, ensure_project_details, project_details_exists
 from ui_session_state import CHANGE_SCOPES
 
-from . import bridge, cards, covers, tkqt
+from . import cards, covers, tkqt
 from .runtime import RowsModel, Var
 
 logger = get_logger("project_tracker")
-
-_BORROWED = (
-    # the project you were on
-    "_memory_key", "_remember_project", "_save_remembered", "_session_project", "focus_project", "_stay_on",
-    # filters
-    "_get_active_statuses", "_statuses_show", "_status_key", "_is_personal_project", "_show_view_of", "_VIEW_LABELS",
-    "set_scopes", "_on_filter_changed",
-    # folders and tools
-    "_rack_settings", "_folder_candidates", "_resolve_project_folder", "_matching_actions", "_run_project_action_for",
-    "_run_project_action", "_open_folder", "_open_project_folder", "_open_in_file_manager", "_find_project_script",
-    "_project_paths", "_can_invoice_project",
-    # changes to a project
-    "toggle_star", "_rename_project", "archive_project", "_archive_project", "_unarchive_project", "_promote_project",
-    "_log_to_category_notes", "_open_website", "_edit_website_url", "_open_document", "_open_project_details",
-    "_fetch_and_open_document", "_open_order_details", "_invoice_clicked", "_open_invoice",
-    # workflow
-    "_assess_workflow", "_set_step_ticked", "_run_workflow_step", "_run_next_step", "_recheck_step_for_launch",
-    "_workflow_signature", "_has_next_step", "refresh_and_import", "sync_projects",
-)
-
-
-def _borrow(cls):
-    for name in _BORROWED:
-        setattr(cls, name, inspect.getattr_static(fpe.ProjectTrackerApp, name))
-    return cls
 
 
 class _Shown:
@@ -60,12 +36,11 @@ class _Shown:
         return "qml"
 
 
-STEP_LOOK = ProjectDetailsMixin._STEP_LOOK
 CHANGING = {"rename", "archive", "restore", "promote", "nextStep"}      # what the Overview's rows also show
 
 
 def step_row(step):
-    glyph, color, name_color = STEP_LOOK[step.state]
+    glyph, color, name_color = cards.STEP_LOOK[step.state]
     note = step.reason or step.note or ""
     waiting = step.state in (project_workflow.NEXT, project_workflow.TODO)
     if step.optional and waiting:
@@ -75,8 +50,7 @@ def step_row(step):
             "tickable": bool(step.allow_tick and (step.ticked or waiting))}
 
 
-@_borrow
-class Tracker(QObject):
+class Tracker(ProjectCommands, QObject):
     listChanged = Signal()
     selectionChanged = Signal()
     detailsChanged = Signal()
@@ -90,10 +64,10 @@ class Tracker(QObject):
         super().__init__()
         self.root, self.session = root, session
         self.status_callback, self.hint_callback = status, hint
-        self.db, self.settings = ProjectDatabase(), fpe.TrackerSettings()
+        self.db, self.settings = ProjectDatabase(), TrackerSettings()
         self.creation = None                        # set by the hub
         self.on_star_changed = self.open_invoice_manager = self.on_show_project = None
-        self._record_windows = {}
+        self._record_windows, self._receipt = {}, None
         self._statusbar = status
         self.selected_project, self.selected_ids, self._anchor = None, [], None
         self.listing = True                         # the list is in front. Elsewhere it doesn't say what is selected
@@ -114,14 +88,14 @@ class Tracker(QObject):
         self._extras, self._look = {}, 0            # what looking in the projects' folders found, by project
         self._workflow = self._detail_data = None
         self.details_sections = _Shown()
-        self._reader = SelectionReader(root, fpe._read_project_details, self._accept_details)
+        self._reader = SelectionReader(root, _read_project_details, self._accept_details)
         self._views = {name: RowsModel(("heading", "count", "cells"), self, id_key=None) for name in ("grid", "list")}
         self._found.connect(self._accept_found)
         self._look_soon = QTimer(self, singleShot=True, interval=150)       # not while the list is being drawn
         self._look_soon.timeout.connect(self._start_looking)
         session.add_listener(self._session_changed)
 
-    # ----- what the borrowed methods call back
+    # ----- what ProjectCommands calls back
 
     def _update_status(self, message, kind="info"):
         if message:
@@ -278,9 +252,9 @@ class Tracker(QObject):
                 return
             try:
                 if archive_category(project["project_type"]) == "Web":
-                    found[project["id"]] = {"about": "WordPress" if fpe.ProjectTrackerApp._check_wordpress(paths) else "Static"}
+                    found[project["id"]] = {"about": "WordPress" if self._check_wordpress(paths) else "Static"}
                 else:
-                    found[project["id"]] = {"picture": covers.find(project, fpe._existing_folder(paths))}
+                    found[project["id"]] = {"picture": covers.find(project, existing_folder(paths))}
             except Exception as exc:
                 logger.debug(f"Could not look in {paths}: {exc}")
             if time.monotonic() - told > 0.2:       # a first cover takes a while: show them as they come
@@ -476,7 +450,7 @@ class Tracker(QObject):
             "restore": self._unarchive_project, "promote": self._promote_project, "log": self._log_to_category_notes,
             "website": self._open_website, "editWebsite": self._edit_website_url, "document": self._open_project_details,
             "order": self._open_order_details, "invoice": self._invoice_clicked, "nextStep": self._run_next_step,
-            "record": self.open_project_record, "print": lambda: self._window("print", project["id"]),
+            "record": self.open_project_record, "print": self._print_project_details,
             "deck": lambda: self.deckRequested.emit(project["id"]), "star": self.toggle_star,
         }
         commands[command]()
@@ -517,10 +491,7 @@ class Tracker(QObject):
         if project:
             self._open_project_folder(project)
 
-    # ----- windows: the record and the invoice draw through tkqt, the print preview is still Tk in its own process
-
-    def _window(self, name, *args):
-        bridge.open_window(self.root, name, *args, status=self._update_status, done=self.reload)
+    # ----- windows, drawn through tkqt
 
     @Slot(str)
     def openRecord(self, pid):
@@ -529,11 +500,30 @@ class Tracker(QObject):
     def open_project_record(self, project_id=None):
         tkqt.load("ui_project_record")
         tkqt.load("ui_contact_roles")       # its Contacts button
-        return fpe.ProjectTrackerApp.open_project_record(self, project_id)
+        return super().open_project_record(project_id)
 
     def _open_project_invoice(self, project, state=None, after=None):
         tkqt.load("ui_contact_roles")
-        return fpe.ProjectTrackerApp._open_project_invoice(self, project, state, after)
+        return super()._open_project_invoice(project, state, after)
+
+    def _print_project_details(self):
+        """The selected project as a receipt, to look at and print: what the panel says about it, its document and its notes."""
+        project, shown = self.selected_project, {f["label"]: f["value"] for f in self.details["facts"]}
+        text = ""
+        try:
+            path = resolve_or_migrate_project_details(project)
+            if path:
+                text = Path(path).read_text(encoding="utf-8", errors="replace")
+        except Exception as exc:
+            logger.warning(f"Could not read project details for printing: {exc}")
+        active, stored = self._project_paths(project)
+        facts = [(label, shown.get(label, "")) for label in ("Type", "Date", "Status", "Order", "Location")]
+        facts += [("Website", get_website_url(project)), ("Path", active or stored)]
+        if self._receipt is not None and self._receipt.winfo_exists():
+            self._receipt.destroy()             # one at a time, and this one is up to date
+        self._receipt = tkqt.load("ui_receipt_preview").ReceiptPrintDialog(
+            tkqt.desk(), lambda columns: receipt_printer.project_receipt(project, text, columns, facts),
+            title=f"Print - {project.get('project_name', 'Project')}")
 
     def reload(self):
         """Another process may have saved projects: read the store again."""

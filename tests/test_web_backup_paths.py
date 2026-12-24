@@ -12,7 +12,7 @@ sys.path[:0] = [str(ROOT), str(ROOT / "modules"), str(ROOT / "tools/migrations")
 import relocate_web_backups as move
 import PipelineScript_Web_DevBackup as dev
 import PipelineScript_Web_PublishStatic as publish
-import fastrack_project_explorer as explorer
+import project_commands
 from rack_settings import RackSettings
 
 
@@ -41,7 +41,7 @@ def web(tmp_path, monkeypatch):
         get_active_path=lambda cat: str(active), get_archive_path=lambda cat: str(archive),
         convert_to_work_drive_path=lambda p: p)
     settings.get_web_backup_root = lambda: RackSettings.get_web_backup_root(settings)
-    for mod in (dev, publish, explorer):
+    for mod in (dev, publish, project_commands):
         monkeypatch.setattr(mod, "get_rack_settings", lambda: settings)
         monkeypatch.setattr(mod, "get_appdata_path", lambda: tmp_path)
     return tmp_path, active, archive
@@ -60,8 +60,8 @@ def test_move_and_backup_tools(web):
     assert Path(conf.get_site_backup_dir("hobi")) == Path(pub.get_site_backup_dir("hobi")) == personal
     assert Path(pub.get_site_backup_dir("client")) == expected / "client"
     assert "_Backups" not in pub.get_site_keys()
-    assert explorer.ArchiveManager._get_archive_dir("Web", True) == archive / "_Personal"
-    assert not any("_Backups" in item["path"] for item in explorer.ProjectImporter.collect_folders()[0])
+    assert project_commands.ArchiveManager._get_archive_dir("Web", True) == archive / "_Personal"
+    assert not any("_Backups" in item["path"] for item in project_commands.ProjectImporter.collect_folders()[0])
 
     pub.config["backup_max_per_project"] = 1
     worker = publish.PublishWorkflow(pub, None, "hobi", None, {})

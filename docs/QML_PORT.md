@@ -1,18 +1,23 @@
 # QML hub: port plan and progress
 
 Working file for the `qml-hub` branch. Reread it before continuing. Tick an item only after its check passed.
+How everything has to look and work is in [UI.md](UI.md).
 
 ## Decisions
-- Entry point `fastrack_hub_qml.py`; code in `modules/qml_hub/` (Python controllers + `qml/`). `fastrack_hub.py` stays the default.
+- Entry point `fastrack_hub.py`; code in `modules/qml_hub/` (Python controllers + `qml/`). The Tk hub is `fastrack_hub_tk.py`:
+  Settings > General opens it, and so does the setup window (`qt_setup.py`) when this one can't start. The taskbar icon, Startup
+  Apps and `Fastrack.app` start `fastrack_hub.py`, so they came along by themselves.
 - Runs from `.venv-qml` (made with `--system-site-packages`), so `sys.executable` can also run the Tk tools. Nothing is
   installed into the system Python.
-- Reuse FastRack's own logic (`project_*`, `ui_script_runner`, static helpers of `ProjectTrackerApp`). Importing a Tk module is
-  fine; creating a Tk root in the hub process is not, and neither is calling `messagebox`.
+- Reuse FastRack's own logic (`project_*`, `ui_script_runner`). What both hubs do the same way is in files of its own, without
+  widgets: `project_commands.py`, `hub_commands.py`, `data_map_commands.py` and `sandbox_listing.py`. This hub uses nothing of the
+  Tk hub itself (`test_hubs_apart.py` checks that), so the Tk hub can go. Never create a Tk root in the hub process, and never call
+  the real `messagebox`.
 - `runtime.py` replaces the functions of `tkinter.messagebox/simpledialog/filedialog` with QML popups and gives a `Loop` with
-  Tk's `after/after_cancel`. So controllers borrow methods straight from the Tk classes (`ProjectTrackerApp.__dict__[...]`,
-  `GenericFolderStructureCreator` with headless vars) instead of reimplementing them. Prefer this for every area.
+  Tk's `after/after_cancel`. So controllers inherit the shared commands (`class Tracker(ProjectCommands, QObject)`) and use
+  `GenericFolderStructureCreator` with headless vars, instead of reimplementing them. Prefer this for every area.
 - Questions to the user go through `Dialogs.ask()` (QML popup + nested event loop), so confirm callbacks stay synchronous.
-- Business, Settings, the project record and the project invoice are FastRack's own window code, unchanged, run on
+- Business, Settings, the project record, the project invoice and the print preview are FastRack's own window code, unchanged, run on
   `tkqt.py`: a stand-in for tkinter where every widget is a Qt Quick item. A change to those windows shows up in both hubs.
   A widget option `tkqt` lacks raises or is ignored there, so look at both hubs after changing one of these windows.
 - The tools (`PipelineScript_*.py`) are Tk scripts, unchanged, and look like this hub when it starts them: `tool.py` runs the
@@ -20,16 +25,21 @@ Working file for the `qml-hub` branch. Reread it before continuing. Tick an item
   `tones.py` turns the colours a tool picked itself (flat blue bars, white fields, black text) into the hub's. The bar with a
   tool's name, group boxes and status bars get the hub's shape in `tkqt.py`; everything only for tools is behind `_tool is not None`.
   `shared_tool_command.tool_command()` makes the command line for all places that start a tool. It only adds `tool.py` when
-  `FASTRACK_UI=qml` is set, which `fastrack_hub_qml.py` does and what it starts inherits. From the Tk hub they stay Tk windows.
+  `FASTRACK_UI=qml` is set, which `fastrack_hub.py` does and what it starts inherits. From the Tk hub they stay Tk windows.
 - Every pop-out is a real window with Windows' title bar (`TkWindow.qml`, `Deck.qml`); a question asked by one shows over it
   (`QuestionWindow.qml`), the hub's own questions stay inside the hub.
-- The hub starts maximized with a title bar. F11 is fullscreen and is remembered (`qml_fullscreen`); "Start in fullscreen" and
-  "stick to background" in Settings only apply to the Tk hub. An F11 posted by the Startup Apps watcher is ignored.
-- Only the print preview is still a Tk window, in its own process (`bridge.py`).
+- The hub starts maximized with a title bar. F11 is fullscreen and is remembered (`qml_fullscreen`); "Start in fullscreen" in
+  Settings only applies to the Tk hub. An F11 posted by the Startup Apps watcher is ignored.
+- In fullscreen a click doesn't bring the hub in front of other windows; Alt+Tab, the taskbar and F11 do (`behind.py`, only on
+  Windows, a checkbox in Settings > General). As long as another program's window is over it, Windows shows the taskbar there.
+  The Tk hub doesn't do this any more.
+- Business can have a window of its own: "Pop out" in its top bar, or Ctrl+D, moves the one Invoice Manager to `BusinessWindow.qml`
+  and back, with whatever is being typed in it. Its place is remembered (`business_window`). What is opened from a window with
+  `isPage` belongs to that window and opens on its screen (`_host` in `tkqt.py`).
 - Light mode: the button in the header, remembered as `qml_light`. Every colour of the pages is in `Theme.qml`, once per mode; don't
   write one anywhere else. Colours from Python (categories, the windows on `tkqt.py`) are always the dark ones, and QML converts
   them where it draws them: `Theme.surface` (backgrounds), `ink` (text), `tint` (icons), `over` (text on a background from Python).
-  The tools read the mode from `config.json` and follow a switch while they are open. The Tk hub and the print preview stay dark.
+  The tools read the mode from `config.json` and follow a switch while they are open. The Tk hub stays dark.
 - Same files as the Tk hub (`config.json`, `tracker_settings.json`, project store). `--copy` runs on a throwaway copy.
 - The project browser has one layout for every category (not Overview and Sandbox): `cards.py` says what a project shows,
   `ProjectCard.qml` draws it in the grid and `ProjectRow.qml` in the timeline, both under a heading per year or client. A
@@ -77,6 +87,7 @@ Shell
 - [x] F1, Ctrl+L, Ctrl+, · tools (run, console run, gear) · out/in mode switch · Photo settings
 - [x] folder sync, also when it starts with background work on; backup and reopen watch are started (stubbed in the test)
 - [x] title bars, minimize/maximize/close, F11, closing with other windows open
+- [x] staying behind other windows in fullscreen, also on the real screen: clicks, Alt+Tab, Settings, records, minimizing
 - [x] light and dark mode, switched while windows are open
 - [x] keyboard: WASD panels, arrows, Enter, scopes, search, Ctrl+N, Esc
 Projects
@@ -94,41 +105,56 @@ Settings
 Business
 - [x] all sections by keyboard, Outgoing list, search and PDF opening, void, delete only the last number, line items and totals,
       customer lookup, line-item and client-contacts windows; one made-up invoice generated as PDF and filed
+- [x] in a window of its own and back, also on the real screen beside the fullscreen hub
 Tools
 - [x] every tool with a window opens in light and dark mode without QML warnings or cut-off buttons; what the others ask
 - [x] their own settings windows, ticking rows, keys, worker threads that write or ask, one-click runs without a window
 - [x] on the real screen: Traktor Music Sync, Print Notes, Display Profiles with Identify on two monitors
+- [x] their work, on made-up files, with stand-ins for rclone, WinSCP, npm and MySQL (`test_qml_work.py`); the older tests of
+      their windows, Settings and Business pass on these windows too (`test_qml_twice.py`)
+The whole program
+- [x] a real start with the folder sync, the profile backup and the WooCommerce monitor on, up to closing it, with a made-up shop:
+      orders get their folders and numbers, status and number go back, a quarter is filed, Outgoing by year and company, invoices in
+      the shop and by hand, debug mode leaves nothing, a scanned document gets its name (`test_qml_live.py`)
+- [x] on a copy of the real profile, reading the real work folders: every project, every page, no warnings
+- [x] the first start installs PySide6; a start that fails says why (`test_qt_setup.py`, and by hand on copies of this folder)
+- [x] as on a Mac, as far as that goes on Windows (`test_qml_mac.py`)
 Finish
-- [x] launcher (started with `--copy`), README, full suite with system Python, timings on a locked screen
+- [x] README, full suite with system Python, timings on a locked screen
 
 Not checked yet
-- [ ] a real start on the real profile with background work on (sync, backup, WooCommerce monitor)
-- [ ] anything that talks to WooCommerce, mail or the portfolio; debug mode; filing incoming documents; year/company filter
-- [ ] real printing (the preview opens; nothing was printed)
-- [ ] the tools' real work from here (syncing, backups, publishing, installing): only Traktor Music Sync ran, on made-up music
-- [ ] first-time setup in `FastRack QML.bat` (it makes `.venv-qml`)
+- [ ] on a Mac: the first start, the fonts and icons, the windows, the ⌘ keys, the Dock
+- [ ] with the real thing on the other side: the shop, mail, the portfolio, OneDrive, publishing, a printed receipt
 - [ ] at merge: raise the version and add the changelog entry together (`tests/test_version.py`)
 - [ ] timings and resizing on an unlocked screen: `prototypes/qml_hub/bench_hub.py`
 
 ## Notes
 - The tests must be started from `tests/`: its `conftest.py` puts them on a temporary profile. A test file kept anywhere else would
   run on the real one, so the `env` fixture refuses to start without it.
-- Run the tests, one file at a time (they need the keyboard focus): `.venv-qml/Scripts/python -X utf8 -m pytest tests/test_qml_hub.py`,
-  then `test_qml_hub_more.py`, `test_qml_windows.py` and `test_qml_projects.py` (80 tests, ~45 s; skipped without PySide6). With
-  `QT_QPA_PLATFORM=offscreen` and `QT_QPA_FONTDIR=C:/Windows/Fonts` they need no focus and can run at the same time (~15 s); then
-  `test_closing_the_hub_closes_what_is_open` fails, because offscreen windows can't be raised, and so do `test_list_in_a_small_window`,
-  `test_log_fills_and_unfolds` and `test_plus_button_starts_a_project`, on font warnings: run those four on the screen.
-- `test_qml_tools.py` needs no screen and can run next to the others (73 tests, ~15 s). It starts every `PipelineScript_*.py` by
-  itself, so a new tool is covered without a new test, through `qml_tool_driver.py`: a temporary profile and home folder, and no
-  writing elsewhere, no programs, no network. Add what a tool does as a test with `@steps`. `FASTRACK_SHOTS=<empty folder>` keeps
-  a picture of every tool in both modes.
+- Run the tests one file per run, because the program never has two hubs in one process:
+  `.venv-qml/Scripts/python -X utf8 -m pytest tests/test_qml_hub.py`, and so on for each `test_qml_*.py` (skipped without PySide6).
+  Those of the hub need the keyboard focus, except with `QT_QPA_PLATFORM=offscreen` and `QT_QPA_FONTDIR=C:/Windows/Fonts`: then the
+  runs can go at the same time.
+- Press a key that may close its window with `tap()` from `test_qml_hub.py`. `QTest.keyClick` sends the release to the window that
+  is gone, and Qt crashes on that. A real keyboard sends it to the window in front.
+- `test_qml_tools.py` needs no screen and can run next to the others. It starts every `PipelineScript_*.py` by itself, so a new
+  tool is covered without a new test, through `qml_tool_driver.py`: a temporary profile and home folder, and no writing elsewhere,
+  no programs, no network. Add how its window behaves as a test with `@steps`, and what it is for with `@work` in
+  `test_qml_work.py`: there `programs(answer)` stands in for the programs it starts. `FASTRACK_SHOTS=<empty folder>` keeps a
+  picture of every tool in both modes.
+- `FASTRACK_QT=1` before any other test file runs it on these windows instead of Tk's (see `conftest.py`). `test_qml_twice.py`
+  does that for all files that use `tk_window`, except the Tk hub's own.
 - A tool with a new Tk widget or option: `tkqt.py` raises on a method it lacks, and the test shows it.
 - Controllers: `runtime.py` (Loop, Dialogs, Var, RowsModel), `forms.py` (Forms.ask(spec) + FormDialog.qml), `tracker.py`,
-  `overview.py`, `creation.py`, `sandbox.py`, `datamap.py`, `hub.py`. QML pages expose `move/activate/search/refresh/side`.
+  `overview.py`, `creation.py`, `sandbox.py`, `datamap.py`, `business.py`, `hub.py`. QML pages expose `move/activate/search/refresh/side`.
 - The grid and the timeline are ListViews of lines, each with its own model; `tracker._draw` fills the one that shows and empties
   the other. Keep their `model` fixed: given another one, a view that reuses its items brings old lines back unchanged.
 - Pages load by `hub.view` in Main.qml's `extra` Loader (Business, Sandbox, Data).
 - Differences from Tk, on purpose: a renamed project stays selected; the photo card import shows its progress on the status line.
 - `tkqt.load(name)` imports a window module with the stand-ins; `WINDOWS` lists which. `test_layout_matches_tk` compares its
-  pack/grid with real Tk. Never start the WooCommerce monitor in tests (`live=False`).
+  pack/grid with real Tk. Never start the WooCommerce monitor in tests (`live=False`), except in `test_qml_live.py`: that can only
+  reach its own shop on this computer, on a temporary profile, with `FASTRACK_SECRETS=memory`.
 - A dialog that waits runs a nested event loop: tests act on it from timers (`during()` in `test_qml_windows.py`).
+- The hub and every tool end with `tkqt.finish()`. What still waits for its `deleteLater()` then would otherwise be deleted while
+  the process ends, and now and then Qt crashes on that: after the work is done, and only the event log of Windows tells. The tests
+  look at what is still there (`still_there` in `qml_tool_driver.py`).

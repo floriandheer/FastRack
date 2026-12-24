@@ -20,6 +20,7 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "modules"))
 
 import fastrack_project_explorer as fpe  # noqa: E402
+import project_commands  # noqa: E402
 import shared_project_db  # noqa: E402
 
 PROJECTS = 12
@@ -36,9 +37,9 @@ def app(tk_window, tmp_path, monkeypatch):
         get_work_drive=lambda: str(active), convert_to_work_drive_path=lambda p: p,
         get_work_path=lambda category: str(active / category), get_archive_path=lambda c: str(archive / c),
     )
-    monkeypatch.setattr(fpe, "get_rack_settings", lambda: settings)
+    monkeypatch.setattr(project_commands, "get_rack_settings", lambda: settings)
     monkeypatch.setattr(shared_project_db, "get_rack_settings", lambda: settings)
-    monkeypatch.setattr(fpe, "get_appdata_path", lambda: tmp_path)
+    monkeypatch.setattr(project_commands, "get_appdata_path", lambda: tmp_path)
     real_db = shared_project_db.ProjectDatabase
     monkeypatch.setattr(fpe, "ProjectDatabase", lambda *a, **k: real_db(db_path=str(tmp_path / "db.json")))
 
@@ -289,7 +290,7 @@ def test_web_probe_never_paints_an_old_result_on_a_new_row(app, tk_window, monke
             return True
         return False
 
-    monkeypatch.setattr(fpe, "is_wordpress_project", probe)
+    monkeypatch.setattr(project_commands, "is_wordpress_project", probe)
     row = dict(app.grid_projects[0], project_type="Web", path="old")
     app.tree_item_to_project = {"one": row}
     app._populate_grid_now()
@@ -375,7 +376,7 @@ def test_large_grid_scroll_selection_and_return(app, tk_window, monkeypatch):
 
 def test_web_grid_checks_only_drawn_paths_and_restores_labels(app, tk_window, monkeypatch):
     checked = []
-    monkeypatch.setattr(fpe, "is_wordpress_project", lambda path: checked.append(path) or True)
+    monkeypatch.setattr(project_commands, "is_wordpress_project", lambda path: checked.append(path) or True)
     row = app.grid_projects[0]
     app.tree_item_to_project = {
         str(i): dict(row, id=str(i), project_type="Web", path=str(i)) for i in range(500)

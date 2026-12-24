@@ -259,6 +259,7 @@ _ROOTS_WITHOUT_TK_CONTENT = {
     "modules/PipelineScript_Business_InvoiceManager.py",  # InvoiceManager -> apply_category_icon
     "modules/PipelineScript_Data_OpenSyncthing.py",
     "modules/PipelineScript_Photo_EditInAffinity.py",
+    "modules/qt_setup.py",                                # a few lines and a bar: nothing in it scrolls
     "modules/shared_message.py",
 }
 

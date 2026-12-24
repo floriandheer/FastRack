@@ -29,6 +29,7 @@ from workstation_apps import load_apps, resolve_exe_path
 
 logger = get_logger("data_open_syncthing")
 
+MAC = sys.platform == "darwin"
 CREATE_NO_WINDOW = 0x08000000
 CREATE_NEW_PROCESS_GROUP = 0x00000200
 SETTINGS_FILE = os.path.join(str(get_appdata_path()), "syncthing_launcher.json")
@@ -56,7 +57,8 @@ def _save_exe(exe: str) -> None:
 def gui_url() -> str:
     """Web UI address from Syncthing's own config.xml (default 127.0.0.1:8384)."""
     address, tls = "127.0.0.1:8384", False
-    config = os.path.expandvars(r"%LOCALAPPDATA%\Syncthing\config.xml")
+    config = (os.path.expanduser("~/Library/Application Support/Syncthing/config.xml") if MAC
+              else os.path.expandvars(r"%LOCALAPPDATA%\Syncthing\config.xml"))
     try:
         gui = ET.parse(config).getroot().find("gui")
         if gui is not None:
@@ -128,24 +130,30 @@ def main() -> int:
     url = gui_url()
 
     if is_running(url):
-        find_exe()  # learn the exe path while it's running, for next time
+        if not MAC:
+            find_exe()  # learn the exe path while it's running, for next time
         webbrowser.open(url)
         print(f"Syncthing is running - opened {url}")
         return 0
 
-    exe = find_exe() or ask_for_exe()
-    if not exe:
-        print("Couldn't find syncthing.exe. Install it via Software Launcher / winget, "
-              "or pick the exe when asked.", file=sys.stderr)
-        return 1
-
-    subprocess.Popen(
-        [exe, "serve", "--no-browser"],
-        cwd=os.path.dirname(exe),
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        creationflags=CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, close_fds=True,
-    )
-    print(f"Starting Syncthing ({exe})...")
+    if MAC:
+        if subprocess.call(["open", "-g", "-a", "Syncthing"]):
+            print("Syncthing isn't in Applications. Get it from https://syncthing.net/downloads/", file=sys.stderr)
+            return 1
+        print("Starting Syncthing...")
+    else:
+        exe = find_exe() or ask_for_exe()
+        if not exe:
+            print("Couldn't find syncthing.exe. Install it via Software Launcher / winget, "
+                  "or pick the exe when asked.", file=sys.stderr)
+            return 1
+        subprocess.Popen(
+            [exe, "serve", "--no-browser"],
+            cwd=os.path.dirname(exe),
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            creationflags=CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, close_fds=True,
+        )
+        print(f"Starting Syncthing ({exe})...")
 
     deadline = time.time() + START_TIMEOUT
     while time.time() < deadline:

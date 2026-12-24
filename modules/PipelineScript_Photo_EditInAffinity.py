@@ -36,6 +36,7 @@ from rack_settings import get_rack_settings
 from shared_affinity_doc import AffinityFormatError, relink_document
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_message import show_message
+from shared_open_path import open_path
 
 logger = get_logger("photo_edit_affinity")
 
@@ -111,7 +112,7 @@ def open_in_affinity(docs: List[Path]):
         if exe:
             subprocess.Popen([exe, str(doc)])
         else:
-            os.startfile(str(doc))  # .af file association
+            open_path(str(doc))  # .af file association
         logger.info(f"Opened {doc} in Affinity")
 
 

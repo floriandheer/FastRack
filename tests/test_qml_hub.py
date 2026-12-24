@@ -3,6 +3,7 @@
 Needs PySide6, so it runs from its own environment and is skipped elsewhere:
     .venv-qml/Scripts/python -m pytest tests/test_qml_hub.py
 """
+import ctypes
 import os
 import sys
 import time
@@ -16,7 +17,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "modules")]
 
 from PySide6.QtCore import Qt, qInstallMessageHandler
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
+
+
+NOT_OURS = ("This plugin does not support raise()",)     # without a screen (QT_QPA_PLATFORM=offscreen) no window can
+if sys.platform == "win32":
+    ctypes.CDLL("ucrtbase")._setmaxstdio(4096)          # and Qt opens the font files itself: more than the usual 512 at once
 
 
 def until(check, ms=6000):
@@ -57,9 +64,9 @@ def env(tmp_path_factory):
     patch = pytest.MonkeyPatch()
     patch.setattr(os, "startfile", lambda p, *a: opened.append(str(p)), raising=False)
     warnings = []
-    previous = qInstallMessageHandler(lambda _kind, _context, text: warnings.append(text))
-    import fastrack_hub_qml
-    app, engine, window, hub = fastrack_hub_qml.create(live=False)
+    previous = qInstallMessageHandler(lambda _kind, _context, text: text in NOT_OURS or warnings.append(text))
+    import fastrack_hub
+    app, engine, window, hub = fastrack_hub.create(live=False)
     window.setTitle("Hub under test")       # the Startup Apps watcher places a window titled FastRack, and sends it F11
     window.resize(1500, 900)
     window.show()
@@ -68,7 +75,8 @@ def env(tmp_path_factory):
                                tracker=hub.tracker, answers=hub.answers, engine=engine))
     yield env
     window.close()
-    del env.engine, engine
+    from qml_hub import tkqt
+    tkqt.finish()
     qInstallMessageHandler(previous)
     patch.undo()
     settings.config["drives"].update(old)
@@ -97,9 +105,20 @@ def activate(window):
             print("NOT ACTIVE: keys may not arrive")        # shown with a failure
 
 
+def tap(window, k, modifiers=Qt.NoModifier):
+    """A key as the keyboard sends it: once the press has closed its window, the rest goes to the window in front.
+
+    QTest.keyClick() sends all of it to the same window, and Qt crashes on one that is gone."""
+    QTest.keyPress(window, k, modifiers)
+    for up in (k, Qt.Key_Control) if modifiers & Qt.ControlModifier else (k,):
+        there = window if window in QGuiApplication.topLevelWindows() else QGuiApplication.focusWindow()
+        if there is not None:
+            QTest.keyRelease(there, up)
+
+
 def key(env, k, modifier=Qt.NoModifier):
     activate(env.window)
-    QTest.keyClick(env.window, k, modifier)
+    tap(env.window, k, modifier)
     QTest.qWait(20)
 
 
@@ -338,9 +357,9 @@ def test_sandbox_versions_tags_and_notes(env):
 
 def test_running_a_tool_uses_the_script_runner(env, monkeypatch):
     runs = []
-    import fastrack_hub as tk_hub
+    import ui_script_runner
     for name in ("run_script", "run_in_console"):
-        monkeypatch.setattr(tk_hub.ScriptRunner, name, staticmethod(lambda path, *a, _n=name, **k: runs.append((_n, path)) or True))
+        monkeypatch.setattr(ui_script_runner.ScriptRunner, name, staticmethod(lambda path, *a, _n=name, **k: runs.append((_n, path)) or True))
     env.hub.select("AUDIO", False)
     names = [t["name"] for t in env.hub.tools]
     index = next(i for i, t in enumerate(env.hub.tools) if t["direct"])

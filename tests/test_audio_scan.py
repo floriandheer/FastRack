@@ -8,8 +8,9 @@ sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "modules"))
 
 import fastrack_project_explorer as fpe  # noqa: E402
+import project_commands  # noqa: E402
 
-parse = fpe.ProjectImporter._parse_folder_name
+parse = project_commands.ProjectImporter._parse_folder_name
 
 
 def test_pr_folder_without_client():
@@ -53,7 +54,7 @@ def test_audio_types_belong_to_the_audio_category():
 
 
 def test_scan_folders_for_audio():
-    active, archive = fpe.ProjectImporter._build_scan_directories()
+    active, archive = project_commands.ProjectImporter._build_scan_directories()
     assert {"Audio", "Audio_Personal", "Audio_Sandbox"} <= set(active)
     assert {"Audio", "Audio_Personal", "Audio_Sandbox"} <= set(archive)
     assert active["Audio_Sandbox"].name == "_Sandbox" and active["Audio_Sandbox"].parent.name == "Audio"

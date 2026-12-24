@@ -8,12 +8,12 @@ Field {
     property bool off: false
     property bool locked: false
     property bool secret: false
-    property bool mono: false
+    property string family
     enabled: !off
     opacity: off ? 0.55 : 1
     readOnly: locked
     echoMode: secret ? TextInput.Password : TextInput.Normal
-    font.family: mono ? "Consolas" : "Segoe UI"
+    font.family: family
     onValueChanged: if (text !== value) text = value
     onTextEdited: w.typed(text)
     onActiveFocusChanged: w.event_(activeFocus ? "<FocusIn>" : "<FocusOut>")

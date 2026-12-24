@@ -15,10 +15,10 @@ sys.path[:0] = [str(ROOT), str(ROOT / "modules"), str(ROOT / "tests")]
 from qml_hub.snapshot import use_snapshot  # noqa: E402
 copy = use_snapshot()
 from qml_business_demo import seed  # noqa: E402
-import fastrack_hub_qml  # noqa: E402
+import fastrack_hub  # noqa: E402
 
 seed(copy / "books")
-app, engine, window, hub = fastrack_hub_qml.create(live=False)
+app, engine, window, hub = fastrack_hub.create(live=False)
 
 from PySide6.QtCore import QCoreApplication, QEventLoop  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402

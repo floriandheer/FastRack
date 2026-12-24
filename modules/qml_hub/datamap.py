@@ -1,5 +1,4 @@
-"""The Data Manager's map: DataMapPanel's own rules with DataPage.qml in place of its widgets."""
-import inspect
+"""The Data Manager's map. Its rules are in data_map_commands.py; DataPage.qml shows it, and forms edit it."""
 import json
 import threading
 
@@ -8,7 +7,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 import shared_data_map as dm
 import shared_hardware as hw
 import shared_pipeline_files as pf
-import ui_data_map_panel as tk_map
+from data_map_commands import ROLE_COLORS, DataMapCommands
 from shared_logging import get_logger
 from ui_pipeline_categories import resolve_tool_ref
 
@@ -16,24 +15,12 @@ from .forms import choices
 
 logger = get_logger("pipeline")
 
-_BORROWED = ("reload", "_save", "_edit_place", "_new_dataset", "_edit_dataset", "_edit_groups", "_edit_locations",
-             "_edit_transports", "_edit_list", "_root_path", "_hardware_path", "_is_hardware", "_folder_root",
-             "_app_dirs", "_pipeline_hint", "rescan_pipeline", "_apply_scan", "_create_pipeline_folder",
-             "_add_pipeline_files", "_row_link_targets", "_link_slots", "_open")
-
-
-def _borrow(cls):
-    for name in _BORROWED:
-        setattr(cls, name, inspect.getattr_static(tk_map.DataMapPanel, name))
-    return cls
-
 
 def _tool(ref):
     return json.dumps(list(ref)) if ref else ""
 
 
-@_borrow
-class DataMap(QObject):
+class DataMap(DataMapCommands, QObject):
     changed = Signal()
     selectionChanged = Signal()
 
@@ -50,10 +37,10 @@ class DataMap(QObject):
         self._built, self._refreshing, self._pipeline_busy = True, False, False
         self._pipeline_state = self._hardware_state = "idle"
         self._pipeline, self._hardware, self._folders = {}, {}, {}
-        # The borrowed methods open these by name; here they are forms.
-        tk_map.PlaceDialog = lambda *a, **k: self._Form(self._place_form, *a, **k)
-        tk_map.DatasetDialog = lambda *a, **k: self._Form(self._dataset_form, *a, **k)
-        tk_map.ListManagerDialog = lambda *a, **k: self._Form(self._list_form, *a, **k)
+        # The editors DataMapCommands opens are forms here.
+        self.PlaceDialog = lambda *a, **k: self._Form(self._place_form, *a, **k)
+        self.DatasetDialog = lambda *a, **k: self._Form(self._dataset_form, *a, **k)
+        self.ListManagerDialog = lambda *a, **k: self._Form(self._list_form, *a, **k)
         self._scanned = not scan
 
     class _Form:
@@ -72,7 +59,7 @@ class DataMap(QObject):
             self._scanned = True
             self.rescan_pipeline()
 
-    # ----- what the borrowed methods call back
+    # ----- what DataMapCommands calls back
 
     def refresh(self):
         if dm.find(self.data["datasets"], self.selected or "") is None:
@@ -260,7 +247,7 @@ class DataMap(QObject):
         transport = dm.find(self.data["transports"], place["transport"])
         hint = f"{ds['name']} on {location['name']}: {role}" + (f" via {transport['name']}" if transport else "")
         hint += "".join(f"  \u00b7  {place[k]}" for k in ("path", "notes") if place[k])
-        return {"location": location["key"], "glyph": glyph, "color": tk_map.ROLE_COLORS.get(place["role"], "#a5b1c2"),
+        return {"location": location["key"], "glyph": glyph, "color": ROLE_COLORS.get(place["role"], "#a5b1c2"),
                 "text": transport["name"] if transport else role, "hint": hint.replace("\n", " ")}
 
     @Property("QVariantList", notify=changed)
@@ -268,7 +255,7 @@ class DataMap(QObject):
         out = []
         for group, datasets in dm.grouped_datasets(self.data):
             if group is not None:
-                out.append({"group": group["key"], "name": f"{group['icon']}  {group['name'].upper()}".strip(),
+                out.append({"group": group["key"], "groupIcon": group["icon"], "name": group["name"].upper(),
                             "sub": group.get("description", ""), "empty": not datasets})
             for ds in datasets:
                 warnings = self._warnings(ds)
@@ -287,13 +274,13 @@ class DataMap(QObject):
     @Property("QVariantList", notify=changed)
     def transports(self):
         used = [p["transport"] for d in self.data["datasets"] for p in d["places"]]
-        return [{"key": t["key"], "text": f"{t['icon']} {t['name']}".strip()
+        return [{"key": t["key"], "icon": t["icon"], "text": t["name"]
                  + (f"  \u00b7 {used.count(t['key'])}" if t["key"] in used else ""), "hint": t.get("notes", "")}
                 for t in self.data["transports"]]
 
     @Property("QVariantList", constant=True)
     def legend(self):
-        return [{"glyph": g, "label": l, "hint": h, "color": tk_map.ROLE_COLORS.get(k, "#a5b1c2")}
+        return [{"glyph": g, "label": l, "hint": h, "color": ROLE_COLORS.get(k, "#a5b1c2")}
                 for k, (g, l, h) in dm.ROLES.items()]
 
     def _files(self, ds):
@@ -336,11 +323,10 @@ class DataMap(QObject):
             place = dm.place_at(ds, location["key"])
             if place:
                 transport = dm.find(self.data["transports"], place["transport"])
-                glyph, role, _ = dm.ROLES[place["role"]]
-                places.append({"key": location["key"], "name": f"{location['icon']} {location['name']}".strip(),
-                               "glyph": glyph, "color": tk_map.ROLE_COLORS.get(place["role"], "#a5b1c2"), "path": place["path"],
+                role = dm.ROLES[place["role"]][1]
+                places.append({"key": location["key"], "icon": location["icon"], "name": location["name"], "color": ROLE_COLORS.get(place["role"], "#a5b1c2"), "path": place["path"],
                                "role": role + (f" via {transport['name']}" if transport else ""), "notes": place["notes"]})
-        return {"key": ds["key"], "name": f"{ds['icon']}  {ds['name']}".strip(), "sub": ds.get("description", ""),
+        return {"key": ds["key"], "icon": ds["icon"], "name": ds["name"], "sub": ds.get("description", ""),
                 "app": ds.get("app", ""), "notes": ds.get("notes", ""), "gaps": self._warnings(ds), "places": places,
                 "tools": [{"ref": _tool(r), "name": t[3]["name"], "icon": t[3].get("icon", ""),
                            "gear": bool(t[3].get("direct_run"))} for r, t in tools if t],

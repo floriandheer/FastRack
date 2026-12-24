@@ -16,7 +16,8 @@ from shared_appdata import get_appdata_path
 
 EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 SIZE = QSize(960, 960)
-CLOUD_ONLY = 0x1000 | 0x40000 | 0x400000      # Windows' file attributes: opening it would download it
+# Opening it would download it: Windows' file attributes, a Mac's file flag
+CLOUD_ONLY, CLOUD_ONLY_MAC = 0x1000 | 0x40000 | 0x400000, 0x40000000
 CANDIDATES = 6              # spread over the project's pictures, to choose from
 
 
@@ -57,7 +58,7 @@ def find(project, root):
     if not root:
         return ""
     found = [(p, s) for p in pictures(project, root) for s in (p.stat(),)
-             if not getattr(s, "st_file_attributes", 0) & CLOUD_ONLY]
+             if not (getattr(s, "st_file_attributes", 0) & CLOUD_ONLY or getattr(s, "st_flags", 0) & CLOUD_ONLY_MAC)]
     options = found[::max(1, -(-len(found) // CANDIDATES))]
     if not options:
         return ""

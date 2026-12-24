@@ -4,6 +4,7 @@ UI Settings Dialog - Multi-tab settings window for FastRack.
 
 import os
 import queue
+import sys
 import threading
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog, font
@@ -30,7 +31,7 @@ class SettingsDialog(
 ):
     """Settings dialog for configuring pipeline paths and preferences."""
 
-    def __init__(self, parent, settings: RackSettings, on_pipeline_saved=None):
+    def __init__(self, parent, settings: RackSettings, on_pipeline_saved=None, on_open_old=None):
         """
         Initialize the settings dialog.
 
@@ -39,10 +40,13 @@ class SettingsDialog(
             settings: RackSettings instance
             on_pipeline_saved: called after Save wrote a changed pipeline
                 layout (the hub rebuilds its sidebar)
+            on_open_old: opens the Tk hub instead (the Qt hub has this until
+                the Tk one is removed)
         """
         self.parent = parent
         self.settings = settings
         self._on_pipeline_saved = on_pipeline_saved
+        self._on_open_old = on_open_old
         self.result = False  # True if saved
 
         # Create dialog window
@@ -91,6 +95,19 @@ class SettingsDialog(
 
         # Validate on open
         self._validate_paths()
+
+    def _scrolling(self, parent):
+        """The inside of a tab that scrolls when it doesn't fit."""
+        canvas = tk.Canvas(parent, bg=COLORS["bg_primary"], highlightthickness=0)
+        scrollbar = ttk.Scrollbar(parent, orient="vertical", command=canvas.yview)
+        inside = tk.Frame(canvas, bg=COLORS["bg_primary"])
+        inside.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        window = canvas.create_window((0, 0), window=inside, anchor="nw")
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.bind("<Configure>", lambda e: canvas.itemconfig(window, width=e.width))
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, pady=10)
+        scrollbar.pack(side=tk.RIGHT, fill=tk.Y, pady=10)
+        return inside
 
     # ------------------------------------------------------------------
     # Background work
@@ -250,7 +267,8 @@ class SettingsDialog(
 
         # === STARTUP APPS TAB ===
         startup_tab = tk.Frame(self.notebook, bg=COLORS["bg_primary"])
-        self.notebook.add(startup_tab, text="Startup Apps")
+        if sys.platform == "win32":     # it's about Windows' own start; elsewhere there is nothing to set
+            self.notebook.add(startup_tab, text="Startup Apps")
         self._build_startup_apps_tab(startup_tab)
 
         # === WORKSTATION APPS TAB ===

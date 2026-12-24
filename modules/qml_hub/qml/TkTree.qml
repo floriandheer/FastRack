@@ -56,7 +56,7 @@ FocusScope {
                 required property int index
                 width: item.widths[index] ?? 0; height: 28
                 Text { anchors { fill: parent; leftMargin: 6; rightMargin: 6 } text: head.modelData.text; color: Theme.muted; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
-                       horizontalAlignment: item.side(head.modelData.side); font { family: "Segoe UI"; pixelSize: 12; bold: true } }
+                       horizontalAlignment: item.side(head.modelData.side); font { pixelSize: 12; bold: true } }
                 MouseArea { anchors.fill: parent; enabled: head.modelData.sorts; cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor; onClicked: item.w.header(head.index) }
             }
         }
@@ -106,13 +106,20 @@ FocusScope {
                         required property string modelData
                         required property int index
                         readonly property int indent: item.tree && index === 0 ? row.depth * 16 + 16 : 0
+                        readonly property real room: {      // a long text runs on over the empty cells after it
+                            let w = width
+                            for (let i = index + 1; i < row.cells.length && !row.cells[i]; i++) w += item.widths[i] ?? 0
+                            return w
+                        }
                         width: item.widths[index] ?? 0; height: 27
                         Text { x: cell.indent - 12; anchors.verticalCenter: parent.verticalCenter; visible: item.tree && cell.index === 0 && row.branch
                                text: row.opened ? "\u25be" : "\u25b8"; color: Theme.muted; font.pixelSize: 13
                                MouseArea { anchors { fill: parent; margins: -6 } onClicked: item.w.rowToggle(row.index) } }
-                        Text { anchors { fill: parent; leftMargin: 6 + cell.indent; rightMargin: 6 } text: cell.modelData.replace(/\n/g, " "); textFormat: Text.PlainText; color: Theme.ink(row.ink); elide: Text.ElideRight
-                               verticalAlignment: Text.AlignVCenter; horizontalAlignment: item.side((item.columns[cell.index] || {}).side)
-                               font { family: "Segoe UI"; pixelSize: 13; bold: row.strong; italic: row.slanted } }
+                        Text { readonly property bool runs: implicitWidth > cell.width - x - 6 && cell.room > cell.width
+                               x: 6 + cell.indent; width: (runs ? cell.room : cell.width) - x - 6; height: 27
+                               text: cell.modelData.replace(/\n/g, " "); textFormat: Text.PlainText; color: Theme.ink(row.ink); elide: Text.ElideRight
+                               verticalAlignment: Text.AlignVCenter; horizontalAlignment: runs ? Text.AlignLeft : item.side((item.columns[cell.index] || {}).side)
+                               font { pixelSize: 13; bold: row.strong; italic: row.slanted } }
                     }
                 }
             }

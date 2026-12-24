@@ -31,9 +31,12 @@ from tkinter import font as tkfont, ttk
 from typing import Callable, Dict, List, Optional
 
 import project_focus
+from project_focus import (ALL, FEW_CHOICES, RECENT_CHOICES, SCAN_MAX_AGE_S, SETTING_AUTO, SETTING_FEW,
+                           SETTING_RECENT)
 from project_reads import SelectionReader
 from project_paths import existing_folder
 import project_workflow
+from qml_hub.cards import _needs_repair, next_step_line, when_text      # shared with the Qt hub
 from pipeline_categories import category_display_name
 from shared_colors import (ACCENT, BG_DARKEST, BG_HOVER, BG_RAISED_1, BORDER,
                            SUCCESS, TEXT_PRIMARY, WARNING)
@@ -48,17 +51,9 @@ STAR_ON, STAR_OFF = "\u2605", "\u2606"   # ★ ☆
 STAR_FG = "#e3b341"
 FOLD_OPEN, FOLD_CLOSED = "\u25be", "\u25b8"   # ▾ ▸
 
-RECENT_CHOICES = (3, 7, 14, 30, 60, 90)
-FEW_CHOICES = (0, 3, 5, 8, 10, 15)
-
 # Settings (tracker_settings.json).
-SETTING_AUTO = "overview_auto"
-SETTING_RECENT = "overview_recent_days"
-SETTING_FEW = "overview_few"
 SETTING_FILTER = "overview_category"
 SETTING_PATHS_OPEN = "overview_paths_open"
-
-ALL = "*"                       # the "All categories" filter
 
 LIST_BG = BG_DARKEST
 FILTER_BG = SIDE_PANEL_BG = BG_RAISED_1
@@ -79,37 +74,6 @@ STEP_LOOK = {
 }
 
 
-def _needs_repair(step):
-    note = (step.note or "").lower()
-    return step.state == project_workflow.NEXT and ("needs repair" in note or "broken link" in note)
-
-
-def next_step_line(state: Optional[project_workflow.WorkflowState], project: Dict):
-    """(text, colour) of the list's NEXT STEP column: the next step; "Ready
-    to archive" once every step is done; a step that is stuck, in amber; a
-    saved invoice draft in green. ("", ...) without a workflow."""
-    if state is None or not state.steps:
-        return "", TEXT_SECONDARY
-    step = state.next_step
-    if step is not None:
-        note = (step.note or "").lower()
-        if step.action == "invoice" and "draft" in note:
-            return "Invoice: draft saved", SUCCESS
-        if _needs_repair(step):
-            return "Repair link", WARNING
-        return step.name, ACCENT
-    if state.complete:
-        if project.get("status") == "active":
-            return "Ready to archive", ACCENT
-        return "All steps done", SUCCESS
-    stuck = next((s for s in state.steps
-                  if s.state in (project_workflow.BLOCKED, project_workflow.UNKNOWN)), None)
-    if stuck is not None:
-        why = stuck.reason or stuck.note
-        return (f"{stuck.name}: {why}" if why else stuck.name), WARNING
-    return "", TEXT_SECONDARY
-
-
 def _read_overview_selection(project, paths):
     folder = existing_folder(paths)
     try:
@@ -124,7 +88,7 @@ class ProjectOverviewPanel(tk.Frame):
     settings, session and project helpers (folder, record, steps, archive)
     are shared."""
 
-    SCAN_MAX_AGE_S = 10 * 60
+    SCAN_MAX_AGE_S = SCAN_MAX_AGE_S
 
     def __init__(self, parent, tracker, *, on_show_project: Callable[[str], None],
                  categories: Optional[Callable[[], List[str]]] = None,
@@ -806,14 +770,7 @@ class ProjectOverviewPanel(tk.Frame):
         parts.append(self._when_text(pick))
         return " \u00b7 ".join(p for p in parts if p)
 
-    @staticmethod
-    def _when_text(pick) -> str:
-        if pick.when is None:
-            return ""
-        when = project_focus.describe_when(pick.when)
-        if pick.what == "Project date":
-            return f"dated {when}"
-        return f"{pick.what} {when}"
+    _when_text = staticmethod(when_text)
 
     def _queue_wrap(self, _event=None):
         if self._wrap_job is not None:

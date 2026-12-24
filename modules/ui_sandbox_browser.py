@@ -7,7 +7,7 @@ view (cards, one folder at a time), each with its own size slider. Files get
 free-form tags and sibling-file versioning (name_v002.ext: only the latest
 version is shown, the side panel lists the rest and can version a document
 up; tags apply to every version). Fills the same right-hand panel slot
-fastrack_hub.py otherwise gives to ProjectTrackerApp (creative categories) or
+fastrack_hub_tk.py otherwise gives to ProjectTrackerApp (creative categories) or
 InvoiceManager (Business).
 """
 
@@ -17,8 +17,6 @@ from datetime import datetime
 from tkinter import ttk, font
 from typing import Dict, List, Optional, Tuple
 
-from shared_appdata import get_appdata_path
-from shared_json_store import read_json, write_json
 from shared_logging import get_logger
 from shared_selection_style import (
     ITEM_BG, ITEM_BG_SELECTED, paint_widget_card, style_treeview_selection,
@@ -31,6 +29,9 @@ from ui_theme import COLORS
 from sandbox_tag_store import SandboxTagStore
 import sandbox_versioning as versioning
 import sandbox_notes as notes
+from sandbox_listing import (      # shared with the Qt hub
+    GRID_MAX_CARDS as _GRID_MAX_CARDS, SandboxListing, SandboxViewSettings, kind_style as _kind_style,
+)
 from shared_open_path import open_path, reveal_path
 from shared_color_button import make_button, make_toggle_button
 from shared_wheel_scroll import install_wheel_scrolling
@@ -54,74 +55,11 @@ _MUTED = "#8b949e"
 
 _GRID_BASE_CARD = 120
 _GRID_CARD_PAD = 16
-_GRID_MAX_CARDS = 400
 _LIST_BASE_ROW = 32
 _LIST_BASE_FONT = 10
 
-# (glyph, accent colour) per kind of file; folders get their own.
-_FOLDER_STYLE = ("\U0001F4C1", "#d29922")
-_KIND_STYLES = {
-    "image": ("\U0001F5BC", "#3fb950"),
-    "video": ("\U0001F3AC", "#a371f7"),
-    "audio": ("\U0001F3B5", "#f778ba"),
-    "3d": ("\U0001F9CA", "#f0883e"),
-    "document": ("\U0001F4C4", "#58a6ff"),
-    "code": ("\U0001F9E9", "#39c5cf"),
-    "archive": ("\U0001F5DC", "#8b949e"),
-    "other": ("\U0001F4C4", "#6e7681"),
-}
-_EXT_KINDS = {
-    "image": {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".psd",
-              ".svg", ".exr", ".hdr", ".raw", ".cr2", ".nef", ".arw", ".ai", ".xcf"},
-    "video": {".mp4", ".mov", ".avi", ".mkv", ".webm", ".wmv", ".prproj"},
-    "audio": {".wav", ".mp3", ".flac", ".aif", ".aiff", ".ogg", ".m4a", ".als", ".flp"},
-    "3d": {".blend", ".fbx", ".obj", ".stl", ".ma", ".mb", ".c4d", ".max", ".usd", ".usdz",
-           ".glb", ".gltf", ".abc", ".hip", ".hipnc", ".spp"},
-    "document": {".doc", ".docx", ".pdf", ".txt", ".md", ".rtf", ".odt", ".xls", ".xlsx",
-                 ".csv", ".ppt", ".pptx"},
-    "code": {".py", ".js", ".ts", ".html", ".css", ".json", ".ps1", ".bat", ".sh", ".lua",
-             ".glsl", ".cs", ".cpp", ".h", ".td", ".toe"},
-    "archive": {".zip", ".rar", ".7z", ".tar", ".gz"},
-}
 
-
-def _kind_style(path: str, is_dir: bool) -> Tuple[str, str]:
-    if is_dir:
-        return _FOLDER_STYLE
-    ext = os.path.splitext(path)[1].lower()
-    for kind, exts in _EXT_KINDS.items():
-        if ext in exts:
-            return _KIND_STYLES[kind]
-    return _KIND_STYLES["other"]
-
-
-class SandboxViewSettings:
-    """Remembers view mode and the two size sliders between sessions."""
-
-    DEFAULTS = {"view_mode": "list", "list_scale": 100, "grid_scale": 100,
-                "details_collapsed": False}
-
-    def __init__(self):
-        self.path = get_appdata_path() / "sandbox_settings.json"
-        self.data = dict(self.DEFAULTS)
-        try:
-            loaded = read_json(self.path, default=dict, valid=lambda d: isinstance(d, dict))
-            self.data.update({k: v for k, v in loaded.items() if k in self.DEFAULTS})
-        except Exception as e:
-            logger.warning(f"Failed to load sandbox view settings: {e}")
-
-    def get(self, key):
-        return self.data.get(key, self.DEFAULTS[key])
-
-    def set(self, key, value):
-        self.data[key] = value
-        try:
-            write_json(self.path, self.data, indent=2)
-        except Exception as e:
-            logger.warning(f"Failed to save sandbox view settings: {e}")
-
-
-class SandboxBrowserPanel(tk.Frame):
+class SandboxBrowserPanel(SandboxListing, tk.Frame):
     def __init__(self, parent, root_path: str, status_callback=None, hint_callback=None,
                  details_collapsed=None, on_details_collapsed=None):
         """``details_collapsed`` / ``on_details_collapsed`` let the hub share
@@ -773,11 +711,6 @@ class SandboxBrowserPanel(tk.Frame):
             if not initial:
                 self.grid_canvas.focus_set()
 
-    def _is_inside_root(self, path: str) -> bool:
-        root = os.path.normcase(os.path.abspath(self.root_path))
-        p = os.path.normcase(os.path.abspath(path))
-        return p == root or p.startswith(root + os.sep)
-
     # ------------------------------------------------------------------
     # Tree population (list view)
     # ------------------------------------------------------------------
@@ -921,27 +854,6 @@ class SandboxBrowserPanel(tk.Frame):
             except Exception:
                 pass
         self._filter_after_id = self.after(delay, self.refresh)
-
-    def _find_matches(self, filter_text: str) -> List[Tuple[str, int]]:
-        """Documents matching the filter as (latest_path, version_count).
-        A document matches if any of its versions does by name, tag or note;
-        it is reported once, as its latest version."""
-        needle = filter_text.lower()
-        matches = []
-        for dirpath, _dirs, filenames in os.walk(self.root_path):
-            fulls = notes.hide_notes(os.path.join(dirpath, n) for n in filenames)
-            for latest, count in versioning.collapse_to_latest(fulls):
-                family = [f for f in fulls
-                          if versioning.group_key(f) == versioning.group_key(latest)]
-                hit = any(
-                    needle in os.path.basename(f).lower()
-                    or any(needle in t.lower() for t in self.tag_store.get_tags(f))
-                    or needle in notes.read_note(f).lower()
-                    for f in family
-                )
-                if hit:
-                    matches.append((latest, count))
-        return sorted(matches)
 
     def _render_filtered(self, filter_text: str):
         """Fill the tree with the matches; returns how many there are."""
@@ -1395,14 +1307,6 @@ class SandboxBrowserPanel(tk.Frame):
     # ------------------------------------------------------------------
     # Versions
     # ------------------------------------------------------------------
-
-    @staticmethod
-    def _fmt_size(size: int) -> str:
-        value = float(size)
-        for unit in ("B", "KB", "MB", "GB"):
-            if value < 1024 or unit == "GB":
-                return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
-            value /= 1024
 
     def _refresh_versions(self):
         """Fill the Versions panel for the selected file (newest first)."""

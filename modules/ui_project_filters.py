@@ -1,9 +1,6 @@
 """Project Explorer filter bar: search, Personal/Work, Active/Archive/Sandbox
 and the Physical type pills."""
 import tkinter as tk
-from typing import Dict, List
-
-import project_listing
 
 
 def event_has_shift(event) -> bool:
@@ -313,18 +310,6 @@ class ProjectFiltersMixin:
         """Handle search query change."""
         self.refresh_project_list()
 
-    def _on_filter_changed(self, event=None):
-        """Handle filter status change."""
-        # Save filter preference
-        self.settings.set("filter_statuses", list(self._get_active_statuses()))
-        # Update button styles
-        self._update_filter_button_styles()
-        self.refresh_project_list()
-
-    def _get_active_statuses(self) -> set:
-        """Get the set of currently enabled status filters."""
-        return {k for k, v in self.filter_toggles.items() if v.get()}
-
     def _update_filter_button_styles(self):
         """Update filter button visual states based on current toggles.
 
@@ -376,20 +361,6 @@ class ProjectFiltersMixin:
                 self.filter_physical_subtype.set("all")
                 self._update_physical_subtype_styles()
 
-    def set_scopes(self, scopes):
-        """Set the scope filter set (called from external UI like pipeline).
-
-        When wired to a session, writes through the session (which then
-        notifies the listener and updates our cached filter_scopes). Without
-        a session, updates the cache directly.
-        """
-        new_scopes = {s for s in scopes if s in ("personal", "client")}
-        if self.session is not None:
-            self.session.set_scopes(new_scopes)
-        else:
-            self.filter_scopes = new_scopes
-            self._on_scope_changed()
-
     def _on_session_change(self, change):
         """Listener for the shared SessionState. Only scopes flow in via
         session today; categories are pushed from the hub through
@@ -421,47 +392,3 @@ class ProjectFiltersMixin:
             else:
                 # Unselected state
                 btn.configure(bg="#1c2128", fg="white")
-
-    # ---- going to a project shows it, whatever the filters were ----------
-
-    _is_personal_project = staticmethod(project_listing.is_personal)
-
-    @staticmethod
-    def _status_key(project: Dict) -> str:
-        """The status toggle that is the project's own: sandbox (a flag, any
-        status), else active or archived."""
-        if (project.get("metadata") or {}).get("is_sandbox"):
-            return "sandbox"
-        return "archived" if project.get("status") == "archived" else "active"
-
-    def _statuses_show(self, project: Dict) -> bool:
-        """Do the status toggles list this project (as refresh_project_list)?"""
-        enabled = self._get_active_statuses()
-        if (project.get("metadata") or {}).get("is_sandbox") and "sandbox" in enabled:
-            return True
-        if project.get("status") == "archived":
-            return "archived" in enabled
-        return self._status_key(project) in enabled
-
-    _VIEW_LABELS = {"personal": "Personal", "client": "Work", "active": "Active",
-                    "sandbox": "Sandbox", "archived": "Archive"}
-
-    def _show_view_of(self, project: Dict) -> List[str]:
-        """Going to a project (from the Overview, or back from Business): when
-        the filters hide it, switch them to the project's own: Personal or
-        Work, and Active, Sandbox or Archive. Filters that already show it
-        stay as they are. Returns the labels switched to."""
-        switched = []
-        scope = "personal" if self._is_personal_project(project) else "client"
-        if scope not in self.filter_scopes:
-            self.set_scopes({scope})
-            switched.append(self._VIEW_LABELS[scope])
-        if not self._statuses_show(project):
-            status = self._status_key(project)
-            for key, var in self.filter_toggles.items():
-                var.set(key == status)
-            self._on_filter_changed()
-            switched.append(self._VIEW_LABELS[status])
-        if switched:
-            self._update_status(f"Showing {' '.join(switched)} projects")
-        return switched

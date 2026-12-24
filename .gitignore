@@ -107,7 +107,6 @@ setup_config.json
 # Per-machine state for workstation apps (skip-list, etc.)
 setup_apps_state.json
 Fastrack.lnk
-Fastrack QML.lnk
 
 # AI assistant
 .claude/

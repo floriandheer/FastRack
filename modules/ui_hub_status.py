@@ -2,7 +2,6 @@
 UI Hub Status - the status log and the startup checks that report to it.
 """
 
-import sys
 import tkinter as tk
 from tkinter import ttk, font
 import datetime
@@ -95,70 +94,6 @@ class HubStatusMixin:
         if not self.status_expanded:
             self.status_text_container.pack_forget()
             self.toggle_button.config(text="▶ Status Log")
-
-    def _check_configured_paths(self):
-        """Validate configured drives/paths; warn in the status log if any are unreachable."""
-        checks = [
-            ("Active Drive", self.settings.get_work_drive()),
-            ("Active Base", self.settings.get_active_base()),
-            ("Archive Base", self.settings.get_archive_base()),
-            ("Software (NAS)", self.settings.get_mapped_software_path()),
-            ("Launchers Path", self.settings.get_launchers_base_path()),
-        ]
-
-        missing = []
-        for label, value in checks:
-            if not value:
-                missing.append((label, "(not set)"))
-                continue
-            ok, msg = self.settings.validate_drive(value)
-            if not ok:
-                missing.append((label, f"{value} — {msg}"))
-
-        if not missing:
-            return
-
-        self.update_status(
-            f"{len(missing)} configured path(s) unreachable — open Settings (Ctrl+,) > Paths to fix",
-            "warning",
-        )
-        for label, detail in missing:
-            self.update_status(f"  - {label}: {detail}", "warning")
-            logger.warning("Configured path unreachable: %s -> %s", label, detail)
-
-    def _check_optional_dependencies(self):
-        """Probe optional third-party deps; warn in the status log for any missing."""
-        deps = [
-            ("PIL", "Pillow", "logo and image processing"),
-            ("requests", "requests", "WooCommerce order monitoring"),
-            ("yaml", "PyYAML", "invoice template parsing"),
-        ]
-        if sys.platform == "win32":
-            deps.append(("win32com", "pywin32", "Outlook integration, shortcut creation"))
-
-        # find_spec answers "is it installed?" without importing the package
-        # (importing requests/win32com just to check costs startup time).
-        import importlib.util
-        missing = []
-        for module_name, pip_name, purpose in deps:
-            try:
-                found = importlib.util.find_spec(module_name) is not None
-            except (ImportError, ValueError):
-                found = False
-            if not found:
-                missing.append((pip_name, purpose))
-
-        if not missing:
-            return
-
-        pip_names = " ".join(p for p, _ in missing)
-        self.update_status(
-            f"Missing optional dependencies — run: pip install {pip_names}",
-            "warning",
-        )
-        for pip_name, purpose in missing:
-            self.update_status(f"  - {pip_name}: needed for {purpose}", "warning")
-            logger.warning("Missing optional dependency: %s (%s)", pip_name, purpose)
 
     def toggle_status(self, event=None):
         """Toggle status area visibility."""

@@ -41,6 +41,15 @@ STARRED_AT_KEY = "starred_at"
 # Defaults for the automatic rules (the board lets you change them).
 DEFAULT_RECENT_DAYS = 14
 DEFAULT_FEW = 5
+# What it offers instead, and where that is kept (tracker_settings.json).
+RECENT_CHOICES = (3, 7, 14, 30, 60, 90)
+FEW_CHOICES = (0, 3, 5, 8, 10, 15)
+SETTING_AUTO = "overview_auto"
+SETTING_RECENT = "overview_recent_days"
+SETTING_FEW = "overview_few"
+
+ALL = "*"                       # the board's "All categories" filter
+SCAN_MAX_AGE_S = 10 * 60        # how long the last read of a project's folder stays good
 
 # Why a project is on the board.
 STARRED, RECENT, SETTLED = "starred", "recent", "settled"

@@ -134,11 +134,15 @@ python fastrack_hub.py
 
 A `Fastrack.lnk` shortcut launches the hub through `pythonw.exe` (no console window) and can be pinned to the taskbar/Start menu like a native app. The running window groups under the same taskbar slot as the pinned icon thanks to the `AppUserModelID` set inside `fastrack_hub.py`.
 
-#### The Qt Quick hub (to try)
+**On a Mac**, `python3 make_shortcut.py` makes `Fastrack.app`, to double-click or drag to the Dock. It needs macOS 13 or newer.
 
-`FastRack QML.bat` opens the hub drawn by Qt Quick, on the same settings and projects. The first start installs PySide6 into
-`.venv-qml`. Add `--copy` to work on a throwaway copy. The tools it starts look like it, in light and dark mode.
-`python make_shortcut.py --qml` makes `Fastrack QML.lnk`, to double-click or pin. Details and open points: [docs/QML_PORT.md](docs/QML_PORT.md).
+#### The first start, and the hub from before
+
+FastRack's windows are drawn by Qt Quick. The first start installs that (PySide6, about 100 MB) into the folder `.venv-qml`, once.
+`python fastrack_hub.py --copy` works on a throwaway copy of your settings.
+
+The tkinter hub from before is `fastrack_hub_tk.py`, with the same settings and projects. Settings > General > **Open the old
+FastRack** closes the new one and opens it. It will be removed. How FastRack looks and works now: [docs/UI.md](docs/UI.md).
 
 ### Creating the Windows Shortcut
 

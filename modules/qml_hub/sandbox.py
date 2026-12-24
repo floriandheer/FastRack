@@ -6,10 +6,10 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 import sandbox_notes as notes
 import sandbox_versioning as versioning
+from sandbox_listing import GRID_MAX_CARDS, SandboxListing, SandboxViewSettings, kind_style
 from sandbox_tag_store import SandboxTagStore
 from shared_open_path import open_path, reveal_path
 from shared_logging import get_logger
-from ui_sandbox_browser import _GRID_MAX_CARDS, SandboxBrowserPanel, SandboxViewSettings, _kind_style
 
 from .runtime import RowsModel
 
@@ -20,14 +20,10 @@ def same(a, b):
     return os.path.normcase(a) == os.path.normcase(b)
 
 
-class Sandbox(QObject):
+class Sandbox(SandboxListing, QObject):
     changed = Signal()          # list, folder or view
     selectionChanged = Signal()
     _found = Signal(int, object)
-
-    # The search itself is the Tk browser's.
-    _find_matches = SandboxBrowserPanel._find_matches
-    _is_inside_root = SandboxBrowserPanel._is_inside_root
 
     def __init__(self, root_path, status, loop):
         super().__init__()
@@ -43,7 +39,7 @@ class Sandbox(QObject):
     # ----- rows
 
     def _row(self, path, is_dir, count=1, depth=0, sub=""):
-        icon, tint = _kind_style(path, is_dir)
+        icon, tint = kind_style(path, is_dir)
         number = versioning.split_version(os.path.basename(path))[1] if not is_dir else 0
         return {"path": path, "name": os.path.basename(path), "folder": is_dir, "depth": depth,
                 "open": path in self._open, "version": f"v{number:03d}" if count > 1 else "",
@@ -84,7 +80,7 @@ class Sandbox(QObject):
             rows = list(self._tree(self.root_path))
         self._total = len(rows)
         if self.view.get("view_mode") == "grid":
-            rows = rows[:_GRID_MAX_CARDS]
+            rows = rows[:GRID_MAX_CARDS]
         self._rows.set_rows(rows, force)
         if self._selected and (not os.path.exists(self._selected)
                                or (self._filter and self._rows.find(self._selected) < 0)):
@@ -266,7 +262,7 @@ class Sandbox(QObject):
         return {"path": path, "name": os.path.basename(path), "folder": os.path.isdir(path),
                 "tags": ", ".join(self.tag_store.get_tags(path)),
                 "versions": [{"path": v.path, "label": v.label + ("  (latest)" if v.is_latest else ""),
-                              "when": v.modified.strftime("%Y-%m-%d %H:%M"), "size": SandboxBrowserPanel._fmt_size(v.size),
+                              "when": v.modified.strftime("%Y-%m-%d %H:%M"), "size": self._fmt_size(v.size),
                               "note": notes.has_note(v.path), "current": same(v.path, target)} for v in versions],
                 "next": f"v{versions[0].number + 1 if versions else 2:03d}", "target": target,
                 "noteTitle": f"Note for v{versioning.split_version(os.path.basename(target))[1]:03d}" if target else "",

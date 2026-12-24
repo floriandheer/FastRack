@@ -4,13 +4,17 @@
 
 It may write only below the temporary folder, and may start no program and reach no other computer. steps.py runs once the
 tool's window is up, with `root` (its tkqt window), `find(text)`, `app(class name)`, `click(widget)`, `pop(open, name)`,
-`shot(name)`, `wait(ms)` and `report` (a dict).
+`shot(name)`, `wait(ms)`, `until(check, what)`, `programs(answer)`, `folder` (its own) and `report` (a dict).
 """
 import gc
+import io
 import json
 import os
+import re
+import subprocess
 import sys
 import tempfile
+import time
 import traceback
 from pathlib import Path
 
@@ -22,6 +26,13 @@ blocked = []
 def inside(path):
     path = os.path.normcase(os.path.realpath(os.fsdecode(path)))
     return any(path.startswith(t + os.sep) or path == t for t in TEMP)
+
+
+def harmless(command):
+    """A copy or a link from Windows itself, within the temporary folder."""
+    command = command if isinstance(command, str) else subprocess.list2cmdline(command or ())
+    paths = [a or b for a, b in re.findall(r'"([A-Za-z]:[^"]*)"|(?<!\S)([A-Za-z]:\S+)', command)]
+    return command.startswith(("robocopy ", "cmd /c mklink /J ")) and len(paths) == 2 and all(map(inside, paths))
 
 
 def wall(event, args):
@@ -42,10 +53,50 @@ def wall(event, args):
     elif event == "sqlite3.connect":
         if args[0] != ":memory:" and not str(args[0]).startswith("file:") and not inside(args[0]):
             stop(PermissionError, args[0])
-    elif event in ("subprocess.Popen", "os.startfile", "os.system"):
+    elif event == "subprocess.Popen":
+        if not harmless(args[1]):
+            stop(FileNotFoundError, args[1])
+    elif event in ("os.startfile", "os.system"):
         stop(FileNotFoundError, args[0])
     elif event in ("socket.connect", "socket.getaddrinfo"):
         stop(ConnectionRefusedError, args[-1] if event == "socket.connect" else args[0])
+
+
+def pretend_mac():
+    """From here on FastRack's code sees what it sees on a Mac, as far as that goes on Windows: another sys.platform, and
+    nothing that only Windows has. os.name and the paths stay Windows'."""
+    import asyncio, ctypes, multiprocessing, shutil, socket, subprocess, urllib.request, webbrowser     # noqa: E401, F401
+    import PIL.Image, requests          # noqa: E401, F401  these and the ones above chose Windows when they were imported
+    from PySide6 import QtGui
+    for name in ("msvcrt", "winreg", "winsound", "_winapi", "win32api", "win32com", "win32com.client", "win32gui", "win32print", "pythoncom"):
+        sys.modules[name] = None        # importing it fails
+    for owner, names in ((ctypes, ("windll", "oledll", "WinDLL", "OleDLL", "WinError", "WINFUNCTYPE", "FormatError", "GetLastError")),
+                         (os, ("startfile",)),
+                         (subprocess, [n for n in dir(subprocess) if n.startswith(("CREATE_", "STARTUPINFO", "STARTF_", "SW_", "DETACHED_"))])):
+        for name in names:
+            if hasattr(owner, name):
+                delattr(owner, name)
+    for name in ("APPDATA", "LOCALAPPDATA", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMDATA", "SYSTEMDRIVE", "WINDIR"):
+        os.environ.pop(name, None)
+
+    def refuse(_self, args, *_rest, creationflags=0, startupinfo=None, **_options):
+        if creationflags or startupinfo is not None:
+            raise ValueError("creationflags is only supported on Windows platforms")
+        blocked.append(f"subprocess.Popen: {args}")
+        raise FileNotFoundError(f"The test does not allow this: {args}")
+    subprocess.Popen.__init__ = refuse
+    QtGui.QFontDatabase.systemFont = staticmethod(lambda _which: QtGui.QFont("Verdana"))     # any font but Windows' own
+    sys.platform = "darwin"
+
+
+def still_there():
+    """The engine and windows Qt still has at the end. What it deletes while the process ends can crash it."""
+    if "PySide6.QtQml" not in sys.modules:
+        return []
+    from PySide6.QtGui import QGuiApplication
+    from shiboken6 import isValid
+    return ["engine" for o in gc.get_objects() if type(o).__name__ == "QQmlApplicationEngine" and isValid(o)] \
+        + [f"window {w.objectName() or w.title()}" for w in QGuiApplication.allWindows()]
 
 
 def main():
@@ -57,6 +108,8 @@ def main():
     sys.dont_write_bytecode = True
     from PySide6.QtCore import QPoint, QPointF, Qt, QTimer, qInstallMessageHandler
     from PySide6.QtTest import QTest
+    if os.environ.get("PRETEND_MAC"):
+        pretend_mac()
     from qml_hub import tool        # not tkqt: the tool's own "import tkinter" has to bring it in
     warnings = report["warnings"] = []
     qInstallMessageHandler(lambda _kind, _context, text: warnings.append(text))
@@ -130,9 +183,42 @@ def main():
         if failed:
             raise failed[0]
 
+    def until(check, what, seconds=10):
+        end = time.monotonic() + seconds
+        while not check():
+            assert time.monotonic() < end, f"waited {seconds} s for: {what}"
+            QTest.qWait(15)
+            time.sleep(0.005)       # the tool's threads want Python too
+
+    def programs(answer):
+        """From here on no program starts: answer(its arguments) is what it says and its exit code, None if there's no such program."""
+        class Program:
+            def __init__(self, args, stdout=None, text=None, encoding=None, universal_newlines=None, **_options):
+                self.args = [args] if isinstance(args, str) else [str(a) for a in args]
+                said = answer(self.args)
+                if said is None:
+                    raise FileNotFoundError(self.args[0])
+                report.setdefault("ran", []).append(self.args)
+                said, self.returncode = said
+                if hasattr(stdout, "write"):
+                    stdout.write(said.encode())
+                kind = io.StringIO if text or encoding or universal_newlines else lambda s="": io.BytesIO(s.encode())
+                self.stdin, self.stdout, self.stderr = io.BytesIO(), kind(said), kind()
+
+            def communicate(self, *_a, **_o):
+                return self.stdout.read(), self.stderr.read()
+
+            def poll(self, *_a, **_o):
+                return self.returncode
+
+            wait = poll
+            kill = terminate = lambda self: None
+            __enter__, __exit__ = lambda self: self, lambda self, *_a: None
+        subprocess.Popen = Program
+
     def drive(root):
         names = dict(root=root, tkqt=tkqt, QTest=QTest, wait=QTest.qWait, find=find, every=every, shot=shot, report=report,
-                     app=app, click=click, pop=pop, Qt=Qt, QTimer=QTimer,
+                     app=app, click=click, pop=pop, Qt=Qt, QTimer=QTimer, until=until, programs=programs, folder=Path.cwd(), Path=Path,
                      host=tool.host, dialogs=tool.host.dialogs)
         try:
             QTest.qWait(400)
@@ -184,6 +270,7 @@ def main():
     except BaseException:
         report["error"] = traceback.format_exc()
     report["code"] = code
+    report["still_there"] = still_there()
     report.pop("timer", None)
     Path(out).write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
     sys.stdout.flush()

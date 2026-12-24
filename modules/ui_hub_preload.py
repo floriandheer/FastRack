@@ -3,7 +3,6 @@ UI Hub Preload - automatic project sync and building panels ahead of use.
 """
 
 import time
-import threading
 
 from ui_pipeline_categories import PIPELINE_CATEGORIES
 from ui_hub_right_panel import _invoice_manager_class
@@ -17,17 +16,6 @@ class HubPreloadMixin:
 
     AUTO_SYNC_DELAY_MS = 1000
     REOPEN_WATCH_DELAY_MS = 4000
-
-    def _start_reopen_watch(self):
-        def work():
-            try:
-                import startup_apps_manager as sam
-                ok, detail = sam.start_reopen_watch()
-                logger.info("Reopen watch: %s", detail)
-            except Exception:
-                logger.exception("Could not start the reopen watch")
-
-        threading.Thread(target=work, daemon=True).start()
 
     AUTO_SYNC_MIN_GAP_S = 5.0
 

@@ -25,16 +25,17 @@ ApplicationWindow {
         : hub.view === "overview" ? "Arrows: project and category  \u00b7  Enter: show in its category  \u00b7  G: its folder  \u00b7  F: star  \u00b7  " + usual
         : hub.view === "sandbox" ? "Arrows + Enter: select and open  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual
         : hub.view === "data" ? "Arrows + Enter: select and edit  \u00b7  " + usual
-        : "Left / Right: section  \u00b7  Down: into it, Esc: back  \u00b7  / : search  \u00b7  Q: fold the sidebar  \u00b7  F1: help")
+        : hub.business.apart ? "Enter: show Business  \u00b7  Ctrl+D: put it back here  \u00b7  " + usual
+        : "Left / Right: section  \u00b7  Down: into it, Esc: back  \u00b7  / : search  \u00b7  Ctrl+D: pop out  \u00b7  Q: fold the sidebar  \u00b7  F1: help")
 
     width: 1400; height: 900
     minimumWidth: 900; minimumHeight: 600
     title: "FastRack"
     flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint
     color: Theme.bg
-    font.family: "Segoe UI"
     onClosing: hub.closing()
-    onVisibilityChanged: if (root.visibility === Window.FullScreen || root.visibility === Window.Maximized) hub.rememberFullscreen(root.visibility === Window.FullScreen)
+    // A Mac's green button goes from fullscreen to a normal window.
+    onVisibilityChanged: if (root.visibility === Window.FullScreen || root.visibility === Window.Maximized || Theme.mac && root.visibility === Window.Windowed) hub.rememberFullscreen(root.visibility === Window.FullScreen)
     onActiveChanged: if (active && !hub.dialogs.current.kind) hub.activated()
 
     function home() { keys.forceActiveFocus() }
@@ -69,10 +70,12 @@ ApplicationWindow {
     function back() { if (hub.backLabel) { hub.goBack(); enter("content") } }
 
     Binding { target: Theme; property: "light"; value: root.hub.light }
+    Binding { target: Theme; property: "mac"; value: root.hub.mac }
     Component { id: deckType; Deck {} }
     DialogHost { dialogs: root.hub.dialogs; onAnswered: Qt.callLater(root.home) }
     // Made anew each time: Windows destroys it along with the window it was over.
     Loader { active: root.hub.dialogs.over !== null; sourceComponent: QuestionWindow { dialogs: root.hub.dialogs } }
+    Loader { active: root.hub.business.apart; sourceComponent: BusinessWindow { hub: root.hub } }
     FormDialog { forms: root.hub.forms; onClosedAgain: Qt.callLater(root.home) }
     Connections { target: root.hub.tracker; function onDeckRequested(pid) { root.openDeck(pid) } }
     Connections {
@@ -135,13 +138,13 @@ ApplicationWindow {
     }
     component Hot: Shortcut { enabled: !root.hub.dialogs.current.kind && !root.hub.forms.spec.title }
     Hot { sequence: "F1"; onActivated: root.hub.openHelp() }
-    Hot { sequence: "F5"; onActivated: root.hub.refresh() }
-    Hot { sequence: "F11"; onActivated: if (root.hub.f11Pressed()) root.visibility = root.visibility === Window.FullScreen ? Window.Maximized : Window.FullScreen }
+    Hot { sequences: Theme.mac ? ["F5", "Ctrl+R"] : ["F5"]; onActivated: root.hub.refresh() }
+    Hot { sequence: Theme.mac ? "Meta+Ctrl+F" : "F11"; onActivated: if (root.hub.f11Pressed()) root.visibility = root.visibility === Window.FullScreen ? Window.Maximized : Window.FullScreen }
     Hot { sequence: "Ctrl+N"; onActivated: root.hub.newProject() }
     Hot { sequence: "Ctrl+,"; onActivated: root.hub.openSettings("") }
     Hot { sequence: "Ctrl+L"; onActivated: root.hub.openLogs() }
     Hot { sequence: "Ctrl+F"; onActivated: if (root.page && root.page.search) root.page.search() }
-    Hot { sequence: "Ctrl+D"; onActivated: root.selectedAction("deck") }
+    Hot { sequence: "Ctrl+D"; onActivated: root.hub.view === "business" ? root.hub.business.popOut() : root.selectedAction("deck") }
     Hot { sequence: "Ctrl+I"; onActivated: root.selectedAction("record") }
 
     header: Rectangle {
@@ -186,7 +189,7 @@ ApplicationWindow {
             anchors { left: logs.right; leftMargin: 40; right: parent.right; rightMargin: 20 }
             height: 36; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight
             elide: Text.ElideRight; textFormat: Text.PlainText
-            text: root.hub.hint || !root.hub.logOpen && root.hub.lastLine || root.keysHere
+            text: Theme.keys(root.hub.hint || !root.hub.logOpen && root.hub.lastLine || root.keysHere)
             color: Theme.muted; font.pixelSize: 12
         }
         Rectangle { anchors { fill: logView; leftMargin: -10; topMargin: -8; bottomMargin: -8 } color: Theme.bg; visible: logView.visible }
@@ -208,9 +211,9 @@ ApplicationWindow {
                 Text {
                     id: message
                     x: 78; width: parent.width - 78; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                    text: entry.line
+                    text: Theme.keys(entry.line)
                     color: ({success: Theme.good, warning: Theme.warning, error: Theme.error})[entry.kind] || Theme.fg
-                    font { family: "Consolas"; pixelSize: 12 }
+                    font { family: Theme.mono; pixelSize: 12 }
                 }
             }
         }

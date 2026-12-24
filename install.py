@@ -8,7 +8,7 @@ It walks you through seven small steps, asks before touching anything, and
 prints a clear "all green" report at the end:
 
   1. Prerequisites      - Python version, pip, optional git
-  2. Python packages    - pip install -r requirements.txt
+  2. Python packages    - pip install -r requirements.txt, and PySide6 for the windows
   3. External tools     - FFmpeg / FLAC / rclone, with winget offers (Windows)
   4. Environment        - folders, subst drive mappings, Synology checks, config
   5. Workstation apps   - KeePassXC, Synology Drive, Visual Subst (winget)
@@ -262,9 +262,50 @@ def step_prereq(opts) -> bool:
 # Step 2: Python dependencies
 # ============================================================
 
+def _qt_setup():
+    modules_dir = str(SCRIPT_DIR / "modules")
+    if modules_dir not in sys.path:
+        sys.path.insert(0, modules_dir)
+    import qt_setup  # type: ignore[import-not-found]
+    return qt_setup
+
+
 def step_deps(opts) -> bool:
     step_header(2, TOTAL_STEPS, "Python packages")
+    packages = _install_requirements(opts)
+    return _install_pyside(opts) and packages
 
+
+def _install_pyside(opts) -> bool:
+    """PySide6, which draws FastRack's windows. It gets a folder of its own (.venv-qml); FastRack also does this by itself
+    when it starts without it."""
+    qt = _qt_setup()
+    if qt.ready():
+        print(f"  {CHECK} PySide6 already present.")
+        return True
+    if not confirm("Install PySide6 (about 100 MB), which draws FastRack's windows?", opts.yes):
+        print(f"  {dim('Skipped.')}")
+        return False
+    if opts.dry_run:
+        print(f"  {dim('[dry-run] would run: pip install -r requirements-qml.txt, into .venv-qml')}")
+        return True
+    said = set()
+
+    def say(text, _part):
+        if text not in said:
+            said.add(text)
+            print(f"  {DOTS} {text}")
+    try:
+        qt.install(say)
+    except qt.Failed as why:
+        print(f"  {CROSS} {why.args[0]}")
+        print(f"  {dim(why.args[1])}")
+        return False
+    print(f"  {CHECK} PySide6 installed.")
+    return True
+
+
+def _install_requirements(opts) -> bool:
     req = SCRIPT_DIR / "requirements.txt"
     if not req.exists():
         status("requirements.txt", False, "not found - skipping")
@@ -1096,6 +1137,8 @@ def step_doctor(opts) -> bool:
                else f"{len(missing_py)} missing: {', '.join(m.split('>=')[0] for m in missing_py[:3])}")
         if missing_py:
             all_ok = False
+
+    status("PySide6", _qt_setup().ready(), "draws FastRack's windows")
 
     # fastrack_hub.py imports cleanly?
     hub = SCRIPT_DIR / "fastrack_hub.py"

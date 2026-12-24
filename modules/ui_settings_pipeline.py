@@ -8,6 +8,7 @@ from tkinter import ttk, messagebox, font
 
 from ui_theme import COLORS
 from shared_color_button import make_button
+from shared_open_path import open_path
 
 
 class PipelineSettingsMixin:
@@ -50,16 +51,12 @@ class PipelineSettingsMixin:
         if not os.path.isfile(path):
             messagebox.showerror("Template missing", f"File not found:\n{path}", parent=self.dialog)
             return
-        try:
-            os.startfile(path)
-        except OSError as e:
-            messagebox.showerror("Open failed", f"Could not open {fname}:\n{e}", parent=self.dialog)
+        if not open_path(path):
+            messagebox.showerror("Open failed", f"Could not open {fname}", parent=self.dialog)
 
     def _open_templates_dir(self):
-        try:
-            os.startfile(self._templates_dir())
-        except OSError as e:
-            messagebox.showerror("Open failed", str(e), parent=self.dialog)
+        if not open_path(self._templates_dir()):
+            messagebox.showerror("Open failed", f"Could not open {self._templates_dir()}", parent=self.dialog)
 
     def _new_template(self):
         import re

@@ -22,6 +22,9 @@ to know about a category and its subtypes:
       project_types        — optional list of project_type values to restrict a
                              project-context tool further. Empty/missing means
                              "any project under this category".
+      platforms            — optional list of sys.platform values: the tool
+                             only shows on those (e.g. ["win32"] when it
+                             needs a Windows program). Omit for everywhere.
       show_in_tools        — False keeps a tool out of the sidebar Tools
                              panel (it's reached elsewhere, e.g. from a
                              Data Manager app card). Defaults to True.
@@ -208,6 +211,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
         "category_scripts": [
             {
                 "key": "resolume_sync",
+                "platforms": ["win32"],
                 "name": "Resolume Sync",
                 "module": "PipelineScript_RealTime_ResolumeSync",
                 "description": "Push/pull Resolume Avenue folder between local PC and NAS",
@@ -551,6 +555,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
             },
             {
                 "key": "open_export_irfanview",
+                "platforms": ["win32"],
                 "name": "Open export in IrfanView",
                 "module": "PipelineScript_Photo_OpenExportIrfanView",
                 "description": "Open the first picture of the project's _export folder in IrfanView",
@@ -619,6 +624,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
         "category_scripts": [
             {
                 "key": "backup_laragon",
+                "platforms": ["win32"],
                 "name": "Laragon Workspace Manager",
                 "module": "PipelineScript_Web_LaragonWorkspace",
                 "description": "Manage Laragon project junctions to work drive",
@@ -661,6 +667,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
             },
             {
                 "key": "devbackup_wordpress",
+                "platforms": ["win32"],
                 "name": "WP Backup",
                 "module": "PipelineScript_Web_DevBackup",
                 "description": "Backup/restore WordPress dev sites (files + DB) and Laragon environment",
@@ -827,6 +834,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
             },
             {
                 "key": "print_notes",
+                "platforms": ["win32"],
                 "show_in_tools": False,
                 "name": "Print Notes",
                 "module": "PipelineScript_Data_PrintNotes",
@@ -858,6 +866,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
             },
             {
                 "key": "software_sync",
+                "platforms": ["win32"],
                 "name": "Software Config Sync",
                 "module": "PipelineScript_Global_SoftwareSync",
                 "description": "Auto-detect software versions, back up/restore configs to NAS, and migrate configs to new versions",
@@ -865,6 +874,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
             },
             {
                 "key": "software_launcher",
+                "platforms": ["win32"],
                 "name": "Software Launcher",
                 "module": "PipelineScript_Global_SoftwareLauncher",
                 "description": "Download, update, and launch portable software tools from GitHub releases",
@@ -872,6 +882,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
             },
             {
                 "key": "display_profiles",
+                "platforms": ["win32"],
                 "name": "Display Profiles",
                 "module": "PipelineScript_Global_DisplayProfiles",
                 "description": "See each monitor's calibration profile and age, save new Spyder calibrations under dated names, and switch back to older ones",
@@ -983,6 +994,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
             },
             {
                 "key": "receipts",
+                "platforms": ["win32"],
                 "name": "Receipts",
                 "module": "PipelineScript_Sandbox_Receipts",
                 "description": "Print fun receipts on the Epson ticket printer (Grondwet, Drankenhandel Bontinck, ...)",
