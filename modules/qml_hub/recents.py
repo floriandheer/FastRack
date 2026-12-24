@@ -3,7 +3,7 @@ import time
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
-from pipeline_categories import CATEGORIES
+from pipeline_categories import CATEGORIES, current_tool_ref
 from project_focus import describe_when
 from ui_pipeline_categories import PIPELINE_CATEGORIES, resolve_tool_ref
 
@@ -22,7 +22,7 @@ class Recents(QObject):
     @property
     def _saved(self):
         saved = self._config.config.get(SAVED_AS)
-        return [r for r in saved if isinstance(r, dict)] if isinstance(saved, list) else []
+        return [{**r, "tool": current_tool_ref(r.get("tool"))} for r in saved if isinstance(r, dict)] if isinstance(saved, list) else []
 
     def note(self, ref, project_id="", window=False):
         """This tool was used, for this project. ref: [CATEGORY, SUBTYPE or None, key], as all_tool_refs() has them."""

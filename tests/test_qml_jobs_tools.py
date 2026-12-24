@@ -269,6 +269,40 @@ def test_traktor_music_sync(bar, tmp_path):
         settings.unlink()
 
 
+def test_poweramp_sync(bar, tmp_path):
+    """To a folder: a phone would need adb, see test_poweramp_sync.py."""
+    music, phone, settings = tmp_path / "Music", tmp_path / "phone", PROFILE / "poweramp_sync_config.json"
+
+    def collection(n):
+        (music / "Album").mkdir(parents=True, exist_ok=True)
+        (music / "Album" / "cover.jpg").write_bytes(b"x")       # without one it looks in every track, with ffprobe
+        tracks = {i: (music / "Album" / f"{i}.mp3", f"Track {i}", "House") for i in range(1, n + 1)}
+        for path, _title, _genre in tracks.values():
+            path.write_bytes(b"x")
+        _xml(tmp_path / "iTunes.xml", tracks, {"1 Set": list(tracks)})
+    collection(12)
+    settings.write_text(json.dumps({"itunes_xml_path": str(tmp_path / "iTunes.xml"), "source_music_prefix": f"{music}\\",
+                                    "sync_target": "local", "music_destination_path": str(phone), "destination_path": str(phone / "Playlists"),
+                                    "convert_to_opus": False, "playlist_doctor_enabled": False, "audiobooks_source_path": str(tmp_path / "none")}))
+    try:
+        job = bar.run("Audio_PowerAmpSync", "--auto-run")
+        assert (job.state_, job.words) == ("done", "12 copied \u00b7 1 playlist"), lines(job)
+        assert (phone / "Playlists" / "1 Set.m3u").is_file()
+        collection(11)
+        assert bar.run("Audio_PowerAmpSync", "--auto-run").words == "11 unchanged, 1 removed \u00b7 1 playlist"
+        collection(3000)
+        job = bar.start("Audio_PowerAmpSync", "--auto-run")
+        until(lambda: job.part_ > 0, job)
+        bar.stop(job)
+        until(lambda: not job.running, job)
+        assert job.state_ == "stopped" and job.words.startswith("Stopped at ") and job.words.endswith(" of 3000")
+        assert (phone / "Playlists" / "1 Set.m3u").read_text(encoding="utf-8-sig").count("#EXTINF") == 11
+        settings.write_text(json.dumps({**json.loads(settings.read_text()), "music_destination_path": ""}))
+        assert bar.run("Audio_PowerAmpSync", "--auto-run").state_ == "stopped" and bar.windows == [[]]
+    finally:
+        settings.unlink()
+
+
 def test_a_tool_that_is_not_set_up_opens_its_window(bar):
     """Never do this with Music Sync: without a library in its settings it looks for one in the usual places, also on M:, and
     would find that of whoever runs the tests."""

@@ -257,6 +257,15 @@ def test_run_again_on_the_overview(env, projects):
     assert [s["tool"][2] for s in saved] == ["vitepress_build", "sync_playlists", "global_cleanup"]
 
 
+def test_a_tool_that_moved_is_still_there_once(env):
+    env.hub.config_manager.config["recent_tools"] = [{"tool": ["DATA", None, "poweramp_sync"], "project": "", "window": True, "when": 1.0}]
+    env.hub.recents.refresh()
+    assert [(r["name"], r["category"], r["sub"], r["window"]) for r in env.hub.recents.rows] == [("Sync to PowerAmp", "AUDIO", "DJ", True)]
+    env.hub.run_script("AUDIO", "poweramp_sync", "DJ", direct_run=True)
+    assert [r["name"] for r in env.hub.recents.rows] == ["Sync to PowerAmp"] and not env.hub.recents.rows[0]["window"]
+    assert Program.started[-1].command[-1] == "--auto-run"
+
+
 def test_what_is_gone_is_not_offered(env):
     pid = make(env, "WEB", client="Acme", name="Short")["id"]
     env.hub.config_manager.config["recent_tools"] = [

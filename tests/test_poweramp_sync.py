@@ -1,0 +1,195 @@
+"""The one-click run of Sync to PowerAmp (--auto-run), on a made-up phone: no adb and no ffmpeg is started."""
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modules"))
+
+import PipelineScript_Audio_PowerAmpSync as pa  # noqa: E402
+from test_traktor_tags import _xml  # noqa: E402
+
+MUSIC = "/storage/emulated/0/Music"
+
+
+@pytest.fixture
+def phone(tmp_path, monkeypatch, tk_window, _tk_session_root):
+    """.files is what is on it, .run() is one click. .said has what the hub's bar hears."""
+    music = tmp_path / "Music"
+    music.mkdir()
+    tracks = {}
+    for i in range(1, 4):
+        (music / f"{i}.mp3").write_bytes(b"x")
+        tracks[i] = (music / f"{i}.mp3", f"Track {i}", "House")
+    _xml(tmp_path / "iTunes.xml", tracks, {"1 Mix": [1, 2], "2 Other/Mix": [2, 3], "Not this one": [1]})
+    config = tmp_path / "config.json"                                     # never the real settings file
+    monkeypatch.setattr(pa.ConfigManager.__init__, "__defaults__", (str(config),))
+    pa.ConfigManager().update_settings(
+        itunes_xml_path=str(tmp_path / "iTunes.xml"), source_music_prefix=f"{music}\\", sync_target="adb",
+        audiobooks_source_path=str(tmp_path / "no books"), playlist_doctor_enabled=False)
+    phone = SimpleNamespace(files={}, devices=[("PHONE", "device")], said=[], pushes=[], broken=False, stop_at=None, config=config)
+
+    def push(app, local, remote):
+        assert app.adb_device_id == "PHONE"
+        phone.pushes.append(remote)
+        if phone.stop_at == len(phone.pushes):
+            pa.shared_job.stopping.set()                                  # what on_stop does in a job
+            app.syncing = False
+        if phone.broken:
+            return False, "no space left"
+        phone.files[remote] = Path(local).read_bytes()
+        return True, ""
+
+    App = pa.PowerAmpSyncApp
+    monkeypatch.setattr(App, "_find_adb", lambda self: setattr(self, "adb_path", "no such adb"))
+    monkeypatch.setattr(App, "_list_adb_devices", lambda self: list(phone.devices))
+    monkeypatch.setattr(App, "_get_adb_device_name", lambda self, device: "Pixel")
+    monkeypatch.setattr(App, "_adb_push", push)
+    monkeypatch.setattr(App, "_adb_list_files", lambda self, folder: [f[len(folder.rstrip("/")) + 1:] for f in phone.files])
+    monkeypatch.setattr(App, "_adb_delete", lambda self, path: phone.files.pop(path, None) is not None)
+    monkeypatch.setattr(App, "_adb_rmdir_empty", lambda self, path: True)
+    monkeypatch.setattr(App, "_check_ffmpeg", lambda self: True)
+    monkeypatch.setattr(App, "_convert_to_opus", lambda self, source, dest: bool(Path(dest).write_bytes(b"opus")))
+    monkeypatch.setattr(App, "_ensure_cover_art_adb", lambda self, *a: False)
+    for name in ("showinfo", "showerror", "showwarning", "askyesno"):     # run_headless replaces some: put back afterwards
+        monkeypatch.setattr(pa.messagebox, name, lambda *a, _n=name, **k: pytest.fail(f"{_n}: {a}"))
+    for name in ("result", "problem", "needs_window"):
+        monkeypatch.setattr(pa.shared_job, name, lambda *a, _n=name, **k: phone.said.append((_n, a[0], *k.values())))
+
+    def root():
+        """One Tk per run (conftest.py): a window of it, with its main loop."""
+        window = pa.tk.Toplevel(tk_window)
+        window.mainloop, window.quit = _tk_session_root.mainloop, _tk_session_root.quit
+        return window
+    monkeypatch.setattr(pa.tk, "Tk", root)
+    pa.shared_job.stopping.clear()
+
+    def run():
+        phone.said.clear()
+        phone.pushes.clear()
+        return pa.run_headless()
+    phone.run = run
+    yield phone
+    pa.shared_job.stopping.clear()
+
+
+def test_one_click_syncs_the_music_and_the_playlists(phone):
+    assert phone.run() is True
+    assert phone.said == [("result", "3 copied \u00b7 2 playlists", False)]
+    assert sorted(phone.files) == [f"{MUSIC}/{f}" for f in ("1.opus", "2.opus", "3.opus", "Playlists/1 Mix.m3u", "Playlists/2 Other_Mix.m3u")]
+    assert f"{MUSIC}/1.opus" in phone.files[f"{MUSIC}/Playlists/1 Mix.m3u"].decode("utf-8-sig")
+    phone.files[f"{MUSIC}/gone.opus"] = b""
+    phone.files[f"{MUSIC}/Playlists/gone.m3u"] = b""
+    assert phone.run() is True
+    assert phone.said == [("result", "3 unchanged, 2 removed \u00b7 2 playlists", False)]
+    assert not any("gone" in f for f in phone.files)
+
+
+def test_it_syncs_the_playlists_of_the_last_preset(phone):
+    pa.ConfigManager().update_settings(active_preset="Phone", playlist_presets={"Phone": {"playlists": ["Not this one"], "mode": "include"}})
+    assert phone.run() is True
+    assert phone.said == [("result", "1 copied \u00b7 1 playlist", False)]
+
+
+def test_the_playlists_stay_when_it_is_stopped_after_the_clean_up(phone, monkeypatch):
+    assert phone.run() is True
+    before = dict(phone.files)
+    phone.files[f"{MUSIC}/gone.opus"] = b""
+
+    def stop_now(app, path):
+        app.syncing = False
+        pa.shared_job.stopping.set()
+        return phone.files.pop(path, None) is not None
+    monkeypatch.setattr(pa.PowerAmpSyncApp, "_adb_delete", stop_now)
+    assert phone.run() is False
+    assert phone.files == before and phone.said == []
+
+
+def test_stop_ends_after_the_file_it_is_on(phone):
+    phone.stop_at = 1
+    phone.files[f"{MUSIC}/gone.opus"] = b""
+    assert phone.run() is False
+    assert len(phone.pushes) == 1 and f"{MUSIC}/gone.opus" in phone.files and phone.said == []
+
+
+def test_stop_before_it_began(phone, monkeypatch):
+    monkeypatch.setattr(pa, "run_doctor_preflight", lambda *a, **k: pa.shared_job.stopping.set() or {})
+    assert phone.run() is False
+    assert phone.pushes == [] and phone.said == []
+
+
+def test_what_went_wrong_asks_for_attention(phone, tmp_path):
+    (tmp_path / "Music" / "3.mp3").unlink()
+    assert phone.run() is True
+    assert phone.said == [("result", "2 copied, 1 failed \u00b7 2 playlists", True)]
+    phone.files.update({f"{MUSIC}/old {i}.opus": b"" for i in range(40)})
+    phone.run()
+    assert phone.said == [("result", "2 unchanged, 1 failed \u00b7 2 playlists \u00b7 40 extra files not removed", True)]
+
+
+@pytest.mark.parametrize("devices, says", [
+    ([], "No Android device connected. Plug in the phone and enable USB debugging."),
+    ([("PHONE", "unauthorized")], "accept the USB-debugging prompt on the phone"),
+])
+def test_without_a_phone_it_says_what_to_do(phone, devices, says):
+    phone.devices = devices
+    assert phone.run() is False
+    [(kind, text)] = phone.said
+    assert kind == "problem" and says in text and "\n" not in text and phone.pushes == []
+
+
+def test_what_is_not_filled_in_opens_the_window(phone, tmp_path):
+    pa.ConfigManager().update_settings(active_preset="Empty", playlist_presets={"Empty": {"playlists": [], "mode": "include"}})
+    assert phone.run() is False
+    assert [kind for kind, _text in phone.said] == ["needs_window"] and phone.pushes == []
+
+
+def test_a_phone_that_is_unplugged_ends_the_sync(phone, monkeypatch):
+    """Not a line per track, each after its conversion."""
+    monkeypatch.undo()                                                    # the real _adb_push, on a made-up adb
+    app = SimpleNamespace(adb_device_id="PHONE", adb_path="no such adb", _require_adb_device=lambda: (True, ""), _adb_cmd=lambda *a: list(a))
+    monkeypatch.setattr(pa.subprocess, "run", lambda *a, **k: SimpleNamespace(returncode=1, stderr=b"device 'PHONE' not found"))
+    app._list_adb_devices = lambda: [("PHONE", "device")]
+    assert pa.PowerAmpSyncApp._adb_push(app, "a", "/b/a") == (False, "device 'PHONE' not found")
+    app._list_adb_devices = lambda: []
+    with pytest.raises(pa.PhoneGone):
+        pa.PowerAmpSyncApp._adb_push(app, "a", "/b/a")
+
+
+def test_an_error_during_the_sync_ends_it(phone, monkeypatch):
+    def gone(*_):
+        raise pa.PhoneGone
+    monkeypatch.setattr(pa.PowerAmpSyncApp, "_adb_push", gone)
+    assert phone.run() is False
+    [(kind, text)] = phone.said
+    assert kind == "problem" and text.startswith("The phone is no longer connected.")
+
+
+def test_a_sync_in_the_window_is_remembered_for_the_next_click(phone, tk_window, monkeypatch):
+    shown = []
+    for name in ("showinfo", "askyesno"):
+        monkeypatch.setattr(pa.messagebox, name, lambda *a, **k: shown.append(a[0]) or True)
+    # Its thread runs here: Tk wants a main loop for a real one.
+    monkeypatch.setattr(pa, "threading", SimpleNamespace(Thread=lambda target, daemon: SimpleNamespace(start=lambda: None, work=target)))
+    app = pa.PowerAmpSyncApp(tk_window)
+    app._load_playlists()
+    app.bitrate_var.set("96k")
+    app._start_sync()
+    app.worker.work()
+    tk_window.update()
+    assert shown == ["Confirm Sync", "Sync Complete"] and pa.ConfigManager().settings.opus_bitrate == "96k"
+    app.bitrate_var.set("64k")
+    app._start_sync()
+    app._cancel_sync()
+    app.worker.work()
+    tk_window.update()
+    assert shown[2:] == ["Confirm Sync", "Sync Cancelled"] and pa.ConfigManager().settings.opus_bitrate == "96k"
+
+
+@pytest.mark.parametrize("folder, root, inside", [
+    (f"{MUSIC}/Playlists", MUSIC, "Playlists"), ("D:/Poweramp/Playlist", "D:\\Poweramp\\", "Playlist"), (MUSIC, MUSIC, ""),
+    ("D:/Poweramp Lists", "D:/Poweramp", None), ("/storage/emulated/0/Playlists", MUSIC, None),
+])
+def test_playlists_in_the_music_folder(folder, root, inside):
+    assert pa.PowerAmpSyncApp._path_inside(folder, root) == inside

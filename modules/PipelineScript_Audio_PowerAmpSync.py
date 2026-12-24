@@ -18,8 +18,10 @@ Features:
 - ADB direct sync: Push files directly to Android phone via USB
 - Mirror sync: Delete orphaned files no longer in any playlist
 - Cover art handling: Copies/extracts album art alongside music
+- One click in the FastRack hub (--auto-run) syncs without a window, with the saved settings
 """
 
+import argparse
 import os
 import sys
 import re
@@ -30,6 +32,7 @@ import subprocess
 import tempfile
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+import shared_job
 from shared_window_icon import apply_category_icon
 from shared_scrollable_frame import ScrollableFrame
 from shared_appdata import get_appdata_path
@@ -271,11 +274,20 @@ class ConfigManager:
 # GUI APPLICATION
 # ============================================================================
 
+class PhoneGone(Exception):
+    """The phone was disconnected during a sync."""
+
+    def __init__(self):
+        super().__init__("The phone is no longer connected. Connect it and sync again: what it already has is skipped.")
+
+
 class PowerAmpSyncApp:
     """Main application GUI."""
 
-    def __init__(self, root: tk.Tk):
+    def __init__(self, root: tk.Tk, headless: bool = False):
+        """headless: nobody sees the window (run_headless), so nothing is asked."""
         self.root = root
+        self.headless = headless
         self.root.title(APP_NAME)
         self.root.geometry("900x850")
         self.root.minsize(900, 500)
@@ -292,6 +304,8 @@ class PowerAmpSyncApp:
         self.itunes_root = None
         self.tracks_dict = {}  # Track ID -> track info
         self.syncing = False
+        self.worker: Optional[threading.Thread] = None
+        self.counts: Dict[str, int] = {}    # what the last sync did, for the hub's bar (run_headless)
         self.bitrate_radios = []
         self.adb_device_id: Optional[str] = None
         self.adb_device_name: str = ""
@@ -477,6 +491,9 @@ class PowerAmpSyncApp:
 
         Returns:
             Tuple of (success, error_message)
+
+        Raises PhoneGone when it failed because the phone isn't there any more:
+        every file after it would fail too, each after its conversion.
         """
         ok, err = self._require_adb_device()
         if not ok:
@@ -500,15 +517,16 @@ class PowerAmpSyncApp:
             )
             if result.returncode == 0:
                 return True, ""
-            else:
-                error = result.stderr.decode('utf-8', errors='replace').strip()
-                logger.error(f"ADB push failed for {remote_path}: {error}")
-                return False, error
+            error = result.stderr.decode('utf-8', errors='replace').strip()
+            logger.error(f"ADB push failed for {remote_path}: {error}")
         except subprocess.TimeoutExpired:
-            return False, "Timeout"
+            error = "Timeout"
         except (subprocess.SubprocessError, FileNotFoundError, OSError) as e:
             logger.error(f"ADB push failed: {e}")
-            return False, str(e)
+            error = str(e)
+        if (self.adb_device_id, "device") not in self._list_adb_devices():
+            raise PhoneGone
+        return False, error
 
     def _adb_list_files(self, remote_dir: str) -> List[str]:
         """List all files recursively in a directory on the device.
@@ -1388,7 +1406,7 @@ class PowerAmpSyncApp:
             self.universal_adb_frame.grid()
             # Auto-populate the device picker when the panel becomes visible
             # so the user sees what's attached without clicking Refresh first.
-            if not self._device_entries:
+            if not self._device_entries and not self.headless:
                 self.root.after_idle(self._detect_adb_device)
         else:
             self.universal_adb_frame.grid_remove()
@@ -1625,7 +1643,14 @@ TROUBLESHOOTING
             self.ffmpeg_status_var.set("Error")
 
     def _save_settings(self) -> None:
-        """Save current UI settings to config."""
+        """Save current UI settings to config (button handler - shows a confirmation)."""
+        self._save_settings_silent()
+        self.status_var.set("Settings saved")
+        messagebox.showinfo("Settings Saved", "Configuration saved successfully!")
+
+    def _save_settings_silent(self) -> None:
+        """Save current UI settings to config. Also after each sync in the window: one click in the hub
+        does it again with these."""
         selected = [
             self.playlist_tree.item(item, "text")
             for item in self.playlist_tree.selection()
@@ -1665,8 +1690,6 @@ TROUBLESHOOTING
             audiobooks_selected=(sorted(rel for rel, on in self.audiobook_checked.items() if on)
                                  if self.audiobooks else self.config_manager.settings.audiobooks_selected),
         )
-        self.status_var.set("Settings saved")
-        messagebox.showinfo("Settings Saved", "Configuration saved successfully!")
 
     def _load_playlists(self, silent: bool = False) -> None:
         """Load playlists from iTunes XML into the treeview.
@@ -2513,6 +2536,16 @@ TROUBLESHOOTING
 
         return self._apply_opus_extension(path)
 
+    @staticmethod
+    def _playlist_filename(playlist_name: str) -> str:
+        return re.sub(r'[<>:"/\\|?*]', '_', f"{playlist_name}.m3u")
+
+    @staticmethod
+    def _path_inside(folder: str, root: str) -> Optional[str]:
+        """Where folder is in root ("Playlists"), with forward slashes. None when it isn't in there."""
+        folder, root = (p.replace('\\', '/').rstrip('/') + '/' for p in (folder, root))
+        return folder[len(root):].rstrip('/') if folder.lower().startswith(root.lower()) else None
+
     def _write_m3u8_playlist(self, playlist_name: str, track_ids: List[str], output_path: str,
                               path_mapping: Optional[Dict[str, str]] = None) -> Tuple[bool, int]:
         """Write a playlist to M3U/M3U8 format optimized for PowerAmp.
@@ -2586,7 +2619,7 @@ TROUBLESHOOTING
         # Dead playlist entries are invisible in the iTunes XML; let the doctor resolve them for this run.
         doctor_extras = run_doctor_preflight(
             self.root, self.itunes_root, self.itunes_xml_var.get(), selected_playlists,
-            self.config_manager.settings)
+            self.config_manager.settings, interactive=not self.headless)
         if doctor_extras is None:
             return
         apply_extra_ids(self.playlist_data, doctor_extras)
@@ -2665,11 +2698,15 @@ TROUBLESHOOTING
         msg_parts.append("\n\nMirror sync: orphaned files will be deleted")
         msg_parts.append("\n\nProceed?")
 
-        if not messagebox.askyesno("Confirm Sync", "".join(msg_parts)):
+        if not self.headless and not messagebox.askyesno("Confirm Sync", "".join(msg_parts)):
             return
 
         # Start sync in thread
+        self.counts = {}
         self.syncing = True
+        if shared_job.stopping.is_set():        # Stop in the hub's bar, before it began
+            self.syncing = False
+            return
         self._set_sync_buttons_state(tk.DISABLED, tk.NORMAL)
 
         self.sync_text.delete(1.0, tk.END)
@@ -2717,6 +2754,13 @@ TROUBLESHOOTING
                             relative_path = os.path.splitext(relative_path)[0] + '.opus'
                     expected_files.add(relative_path.replace('\\', '/'))
 
+                # The playlists can be in the music folder. They are written last: a sync that is stopped
+                # after the clean-up would leave none.
+                playlists_in = self._path_inside(playlist_dest, music_dest)
+                if playlists_in is not None:
+                    expected_files.update(f"{playlists_in}/{self._playlist_filename(name)}".lstrip('/')
+                                          for name in selected_playlists)
+
                 copied_count = 0
                 converted_count = 0
                 pushed_count = 0
@@ -2730,6 +2774,7 @@ TROUBLESHOOTING
                 # Avoids one subprocess (or stat) per track during the sync loop.
                 self._append_sync_text("Scanning destination for existing files...\n")
                 self.root.after(0, lambda: self.status_var.set("Scanning destination..."))
+                shared_job.progress(0, 0, "Reading what is on the phone" if is_adb_mode else "Reading what is in the folder")
                 if is_adb_mode:
                     existing_set = set(self._adb_list_files(music_dest))
                 else:
@@ -2744,6 +2789,7 @@ TROUBLESHOOTING
                     # Update status
                     self.root.after(0, lambda n=i+1, t=total_tracks:
                                     self.status_var.set(f"Syncing music {n}/{t}"))
+                    shared_job.progress(i + 1, total_tracks)
 
                     file_ext = os.path.splitext(source_path)[1].lower()
                     needs_conversion = convert_to_opus and file_ext in CONVERTIBLE_EXTENSIONS
@@ -2874,6 +2920,8 @@ TROUBLESHOOTING
                 if error_count > 0:
                     self._append_sync_text(f"  Errors: {error_count}\n")
                 self._append_sync_text("\n" + "=" * 50 + "\n\n")
+                self.counts.update(copied=pushed_count if is_adb_mode else copied_count + converted_count,
+                                   unchanged=skipped_count, removed=0, failed=error_count)
 
                 if not self.syncing:
                     self.root.after(0, self._sync_complete)
@@ -2883,6 +2931,7 @@ TROUBLESHOOTING
             if mirror_sync and sync_music and self.syncing:
                 phase_num = "2"
                 self._append_sync_text(f"PHASE {phase_num}: Cleaning up orphaned files...\n")
+                shared_job.progress(0, 0, "Removing what is in none of the playlists")
 
                 deleted_count = 0
                 deleted_dirs = 0
@@ -2910,6 +2959,7 @@ TROUBLESHOOTING
                     if orphaned and not safe:
                         self._append_sync_text(f"⚠ SKIPPING DELETION: {guard_reason}\n")
                         logger.warning(guard_reason)
+                        self.counts["left"] = len(orphaned)
                         orphaned = []
 
                     if orphaned:
@@ -2968,6 +3018,7 @@ TROUBLESHOOTING
                     if orphaned and not safe:
                         self._append_sync_text(f"⚠ SKIPPING DELETION: {guard_reason}\n")
                         logger.warning(guard_reason)
+                        self.counts["left"] = len(orphaned)
                         orphaned = []
 
                     if orphaned:
@@ -3003,6 +3054,7 @@ TROUBLESHOOTING
                     else:
                         self._append_sync_text("No orphaned files found\n")
 
+                self.counts["removed"] = deleted_count
                 self._append_sync_text(f"\nCleanup complete: {deleted_count} files deleted, {deleted_dirs} empty directories removed\n")
                 self._append_sync_text("=" * 50 + "\n\n")
 
@@ -3017,13 +3069,13 @@ TROUBLESHOOTING
 
                 self.root.after(0, lambda n=i+1, t=len(selected_playlists), p=playlist_name:
                                 self.status_var.set(f"Writing playlist {n}/{t}: {p}"))
+                shared_job.progress(i + 1, len(selected_playlists), f"Writing playlist {i + 1} of {len(selected_playlists)}")
 
                 playlist_info = self.playlist_data.get(playlist_name, {})
                 track_ids = playlist_info.get('track_ids', [])
 
                 # Create output filename
-                output_filename = f"{playlist_name}.m3u"
-                output_filename = re.sub(r'[<>:"/\\|?*]', '_', output_filename)
+                output_filename = self._playlist_filename(playlist_name)
 
                 if is_adb_mode:
                     # Write to temp file then push
@@ -3064,6 +3116,8 @@ TROUBLESHOOTING
                         self._append_sync_text(f"✗ {playlist_name} - Failed to write\n")
 
             # Final summary
+            self.counts["playlists"] = playlist_success
+            self.counts["failed"] = self.counts.get("failed", 0) + playlist_error
             self._append_sync_text("\n" + "=" * 50 + "\n")
             self._append_sync_text(f"Sync complete!\n")
             self._append_sync_text(f"  Playlists written: {playlist_success}\n")
@@ -3072,7 +3126,7 @@ TROUBLESHOOTING
 
             self.root.after(0, self._sync_complete)
 
-        threading.Thread(target=sync_thread, daemon=True).start()
+        self._run_sync(sync_thread)
 
     def _start_sync_audiobooks(self) -> None:
         """Sync the ticked audiobooks - plain file copy, no conversion."""
@@ -3256,7 +3310,20 @@ TROUBLESHOOTING
             self._append_sync_text("\n" + "=" * 50 + "\n\nSync complete!\n")
             self.root.after(0, lambda: self._sync_complete(f"{label} sync complete!"))
 
-        threading.Thread(target=sync_thread, daemon=True).start()
+        self._run_sync(sync_thread)
+
+    def _run_sync(self, work) -> None:
+        """Run work() on a thread. An error in it ends the sync and is shown."""
+        def run():
+            try:
+                work()
+            except Exception as e:
+                if not isinstance(e, PhoneGone):
+                    logger.exception("Sync failed")
+                self._append_sync_text(f"\n{e}\n")
+                self.root.after(0, lambda message=str(e): self._sync_failed(message))
+        self.worker = threading.Thread(target=run, daemon=True)
+        self.worker.start()
 
     def _append_sync_text(self, text: str) -> None:
         """Append text to sync output (thread-safe).
@@ -3290,12 +3357,29 @@ TROUBLESHOOTING
         self.podcasts_cancel_btn.config(state=cancel_state)
 
     def _sync_complete(self, message: str = "Playlists have been synced to PowerAmp format!") -> None:
-        """Handle sync completion."""
+        """Handle sync completion, also of one that was cancelled."""
+        cancelled = not self.syncing
+        self._sync_ended()
+        if self.headless:
+            return
+        if cancelled:
+            self.status_var.set("Sync cancelled")
+            messagebox.showinfo("Sync Cancelled", "What was copied stays. Sync again to do the rest.")
+            return
+        self._save_settings_silent()
+        self.status_var.set("Sync complete")
+        messagebox.showinfo("Sync Complete", message)
+
+    def _sync_failed(self, message: str) -> None:
+        self._sync_ended()
+        self.status_var.set("Sync failed")
+        messagebox.showerror("Sync Failed", message)
+
+    def _sync_ended(self) -> None:
         self.syncing = False
         self._set_sync_buttons_state(tk.NORMAL, tk.DISABLED)
-        self.status_var.set("Sync complete")
-
-        messagebox.showinfo("Sync Complete", message)
+        if self.headless:
+            self.root.quit()
 
     def _cancel_sync(self) -> None:
         """Cancel the current sync operation."""
@@ -3316,9 +3400,62 @@ TROUBLESHOOTING
 # MAIN ENTRY POINT
 # ============================================================================
 
+def run_headless() -> bool:
+    """One click in the FastRack hub: sync the music and playlists with no window, as "Start Sync" would right after
+    the window opens (the saved settings, and the playlists of the last preset). True when it went well."""
+    problems = []
+
+    def _showerror(title="", message="", *a, **kw):
+        logger.error(f"{title}: {message}")
+        shared_job.problem(" ".join(message.split()))
+        problems.append(title)
+
+    def _showwarning(title="", message="", *a, **kw):       # something isn't filled in
+        logger.warning(f"{title}: {message}")
+        shared_job.needs_window(message)
+        problems.append(title)
+
+    messagebox.showerror, messagebox.showwarning = _showerror, _showwarning
+
+    root = tk.Tk()
+    root.withdraw()
+    try:
+        app = PowerAmpSyncApp(root, headless=True)
+        if not os.path.exists(app.itunes_xml_var.get()):
+            logger.error("The iTunes XML isn't there - open the tool to choose it.")
+            shared_job.needs_window("choose the iTunes XML first")
+            return False
+        # Like Cancel in the window: after the file it is on, which can be one to convert and copy to the phone.
+        shared_job.on_stop(lambda: setattr(app, "syncing", False), seconds=60)
+        shared_job.progress(0, 0, "Reading the iTunes library")
+        app._load_playlists()
+        if not problems:
+            app._start_sync()
+            if app.worker is not None:      # it started: until _sync_ended()
+                root.mainloop()
+    finally:
+        root.destroy()
+    if problems or shared_job.stopping.is_set():
+        return False
+    counts = dict(app.counts)
+    playlists, left = counts.pop("playlists", 0), counts.pop("left", 0)
+    shared_job.result(f"{shared_job.numbers(**counts)} \u00b7 {shared_job.many(playlists, 'playlist')}"
+                      + (f" \u00b7 {shared_job.many(left, 'extra file')} not removed" if left else ""),
+                      attention=bool(left or counts.get("failed")))
+    return True
+
+
 def main():
     """Main application entry point."""
     setup_shared_logging("poweramp_sync")
+    parser = argparse.ArgumentParser(description=APP_NAME)
+    parser.add_argument("--auto-run", action="store_true", help="Sync the music and playlists now with the saved settings, no window")
+    if parser.parse_args().auto_run:
+        try:
+            return 0 if run_headless() else 1
+        except Exception:
+            logger.exception("Unhandled error during headless run")
+            return 1
 
     root = tk.Tk()
     apply_category_icon(root)

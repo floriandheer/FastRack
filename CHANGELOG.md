@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   click it away. A click on a job, or J, shows everything it said, with Run again. A right-click on
   Publish opens its window. It opens by itself when something has to be filled in first.
 - **Closing FastRack asks first** when a job is still running. A Dev Server just stops.
+- **Sync to PowerAmp is beside the Traktor syncs**, in the Tools of Audio, and still in the Data Manager
+  under MusicBee. It runs in the bar too: a click on its name syncs the music and the playlists of
+  the last preset to the phone, with the settings of the last sync in its window. The button next to
+  it opens the window. The result stays until you click it away when tracks failed, or when the
+  clean-up was skipped because it would remove too much.
 
 ### Changed
 - **Starting FastRack while it is open** brings it to the front, from the taskbar icon, the desktop
@@ -37,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Stop during a Publish** also ends WinSCP or the build. They went on in the background.
 - **Traktor Music Sync: an import can be cancelled.** Files already copied stay, the XML is not
   changed.
+- **Sync to PowerAmp ends when the phone is unplugged** - it went on to convert every other track. A
+  sync that is cancelled no longer says that it is complete, and no longer leaves the phone without
+  its playlists when that is during the clean-up.
 
 ## [0.8.0] - 2026-12-24
 

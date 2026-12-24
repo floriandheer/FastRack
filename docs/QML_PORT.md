@@ -149,6 +149,7 @@ Not checked yet
 - [ ] with the real thing on the other side: the shop, mail, the portfolio, OneDrive, publishing, a printed receipt
 - [x] at merge: raise the version and add the changelog entry together (`tests/test_version.py`)
 - [ ] timings and resizing on an unlocked screen: `prototypes/qml_hub/bench_hub.py`
+- [ ] Sync to PowerAmp as a job, with a real phone: also its Stop, and unplugging it halfway
 - [ ] phase 1 on a Mac: a job and its Stop, ⌘K, a second `python3 fastrack_hub.py` while FastRack is open
 
 ## On the Mac
