@@ -106,8 +106,7 @@ from qml_hub import system
 report["fonts"] = [system.TEXT, system.MONO, system.EMOJI, app.font().family()]
 report["done"] = True
 out.write_text(json.dumps(report, default=str), encoding="utf-8")
-sys.stdout.flush()
-os._exit(0)
+driver.leave()
 '''
 
 

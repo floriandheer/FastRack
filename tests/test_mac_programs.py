@@ -19,7 +19,7 @@ import PipelineScript_Web_DevServer as dev  # noqa: E402
 
 
 @pytest.fixture
-def mac(monkeypatch):
+def mac(monkeypatch, tmp_path):     # tmp_path: pytest has to make that folder before this pretends, or it fails on Windows
     """As on a Mac. mac.terminals: the scripts that got a Terminal window."""
     terminals = []
 

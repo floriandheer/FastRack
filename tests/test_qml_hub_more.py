@@ -339,10 +339,10 @@ def test_it_starts_where_it_was(env, saved, starts):
     config["last_selected_categories"] = saved
     env.hub.config_manager._save_config()
     try:
-        code = ("import sys; sys.path[:0] = [r'%s', r'%s']\n"
-                "import fastrack_hub, os\n"
+        code = ("import sys; sys.path[:0] = [r'%s', r'%s', r'%s']\n"
+                "import fastrack_hub, qml_tool_driver\n"
                 "hub = fastrack_hub.create(live=False)[-1]\n"
-                "print('starts', hub.session.categories, flush=True); os._exit(0)" % (ROOT, ROOT / "modules"))
+                "print('starts', hub.session.categories, flush=True); qml_tool_driver.leave()" % (ROOT, ROOT / "modules", ROOT / "tests"))
         out = subprocess.run([sys.executable, "-X", "utf8", "-c", code], capture_output=True, text=True, timeout=30)
         assert f"starts {starts}" in out.stdout, out.stderr[-600:]
     finally:

@@ -278,8 +278,8 @@ def test_the_view_always_shows_the_lines_there_are(env, grid):
 
 
 START = """
-import sys; sys.path[:0] = [r'%s', r'%s']
-import fastrack_hub, os
+import sys; sys.path[:0] = [r'%s', r'%s', r'%s']
+import fastrack_hub, qml_tool_driver
 from PySide6.QtQml import QQmlExpression, qmlContext
 from PySide6.QtQuick import QQuickItem
 from PySide6.QtTest import QTest
@@ -292,8 +292,8 @@ window.grabWindow()         # lays everything out, also on a locked screen
 view = window.findChild(QQuickItem, sys.argv[1])
 shown = [i for i in range(view.property("count")) if QQmlExpression(qmlContext(view), view, f"itemAtIndex({i})").evaluate()[0]]
 print("shows", hub.tracker._columns, hub.tracker.selectedLine(), shown, flush=True)
-os._exit(0)
-""" % (ROOT, ROOT / "modules")
+qml_tool_driver.leave()
+""" % (ROOT, ROOT / "modules", ROOT / "tests")
 
 
 @pytest.mark.parametrize("view", ["grid", "rows"])

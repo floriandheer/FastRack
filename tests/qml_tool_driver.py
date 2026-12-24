@@ -6,6 +6,7 @@ It may write only below the temporary folder, and may start no program and reach
 tool's window is up, with `root` (its tkqt window), `find(text)`, `app(class name)`, `click(widget)`, `pop(open, name)`,
 `shot(name)`, `wait(ms)`, `until(check, what)`, `programs(answer)`, `folder` (its own) and `report` (a dict).
 """
+import ctypes
 import gc
 import io
 import json
@@ -21,6 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMP = [os.path.normcase(os.path.realpath(p)) for p in (tempfile.gettempdir(),)]
+TERMINATE = ctypes.WinDLL("kernel32").TerminateProcess if os.name == "nt" else None       # now: pretend_mac() takes WinDLL away
 blocked = []
 
 
@@ -123,6 +125,15 @@ def still_there():
     from shiboken6 import isValid
     return ["engine" for o in gc.get_objects() if type(o).__name__ == "QQmlApplicationEngine" and isValid(o)] \
         + [f"window {w.objectName() or w.title()}" for w in QGuiApplication.allWindows()]
+
+
+def leave(code=0):
+    """Ends this process at once. After os._exit() Windows still closes every DLL, and Qt then waits forever for the timer of an
+    animation that was running: one start in fifty on the Data Manager's page."""
+    sys.stdout.flush()
+    if TERMINATE:
+        TERMINATE(ctypes.c_void_p(-1), code)        # -1 is this process
+    os._exit(code)
 
 
 def main():
@@ -300,8 +311,7 @@ def main():
     report["still_there"] = still_there()
     report.pop("timer", None)
     Path(out).write_text(json.dumps(report, indent=1, default=str), encoding="utf-8")
-    sys.stdout.flush()
-    os._exit(0 if not report["error"] else 1)
+    leave(0 if not report["error"] else 1)
 
 
 if __name__ == "__main__":

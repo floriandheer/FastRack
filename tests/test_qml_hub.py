@@ -177,8 +177,9 @@ def test_the_next_start_selects_the_same_project(env):
 
 
 START = """
-import os, sys; sys.path[:0] = [r'%s', r'%s']
+import sys; sys.path[:0] = [r'%s', r'%s', r'%s']
 import fastrack_hub
+from qml_tool_driver import leave
 from PySide6.QtTest import QTest
 app, engine, window, hub = fastrack_hub.create(live=False)
 window.setTitle("Hub under test")
@@ -186,8 +187,8 @@ window.show()
 QTest.qWait(400)
 page = window.property("page")
 print("shows", page.metaObject().className(), int(page.width()) > 300, bool(hub.business.invoice_manager), flush=True)
-os._exit(0)
-""" % (ROOT, ROOT / "modules")
+leave()
+""" % (ROOT, ROOT / "modules", ROOT / "tests")
 
 
 def test_it_starts_on_the_page_it_was_left_on(tmp_path):
