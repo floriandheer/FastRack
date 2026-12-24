@@ -36,7 +36,7 @@ SCRIPTS_DIR = os.path.join(SCRIPT_FILE_DIR, "modules")
 # Application constants
 APP_NAME = "FastRack"
 # Raised with every change; CHANGELOG.md, "Version Numbering", says how.
-APP_VERSION = "0.8.0"
+APP_VERSION = "0.9.0"
 APP_ICON = None
 LOGO_PATH = os.path.join(SCRIPT_FILE_DIR, "assets", "Logo_FlorianDheer_LogoWhite.png")
 DEFAULT_CONFIG_PATH = str(get_appdata_path() / "config.json")
@@ -63,6 +63,7 @@ def _script_entry(spec: Dict[str, Any]) -> Dict[str, Any]:
         "icon": spec.get("icon", ""),
         "direct_run": spec.get("direct_run", False),
         "mode_switch": spec.get("mode_switch", False),
+        "job": spec.get("job", False),
     }
     if "module" in spec:
         out["path"] = os.path.join(SCRIPTS_DIR, f"{spec['module']}.py")

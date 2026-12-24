@@ -18,9 +18,12 @@ from rack_settings import get_rack_settings, join_native_path
 from shared_logging import get_logger
 from shared_open_path import open_path
 from shared_photo_import import run_import
+from shared_tool_command import tool_command
 from ui_config_manager import ConfigManager
 from workstation_apps import app_folders as workstation_app_folders, load_apps as load_workstation_apps
-from ui_pipeline_categories import APP_VERSION, CREATIVE_CATEGORIES, PIPELINE_CATEGORIES, all_tool_refs, refresh_category_labels
+from ui_pipeline_categories import (APP_VERSION, CREATIVE_CATEGORIES, PIPELINE_CATEGORIES, all_tool_refs,
+                                    refresh_category_labels, resolve_tool_ref)
+from ui_script_runner import ScriptRunner, console_python
 from ui_session_state import CHANGE_CATEGORIES, CHANGE_PROJECT, CHANGE_SCOPES, SessionState
 
 from . import system, tkqt
@@ -28,9 +31,12 @@ from .behind import StayBehind
 from .business import Business
 from .creation import Creation
 from .datamap import DataMap
+from .finder import Finder
 from .forms import Forms
+from .jobs import Jobs
 from .overview import ALL, Overview
-from .runtime import Dialogs, Loop, RowsModel
+from .recents import Recents
+from .runtime import Dialogs, LinesModel, Loop
 from .sandbox import Sandbox
 from .tracker import Tracker
 
@@ -38,7 +44,6 @@ logger = get_logger("pipeline")
 BOTH = {"personal", "client"}
 HOME = "OVERVIEW"
 ON_TOP = ("Overview", "Sandbox")        # side by side above the sections, because they are about every category
-PERSONAL_FOLDERS = {"VISUAL", "REALTIME", "WEB", "PHOTO"}      # categories with a _Personal folder
 
 
 class Hub(HubCommands, QObject):
@@ -52,28 +57,37 @@ class Hub(HubCommands, QObject):
     _line = Signal(str, str, str)
 
     LOG_LINES = 5000
+    PERSONAL_FOLDERS = {"VISUAL", "REALTIME", "WEB", "PHOTO"}      # categories with a _Personal folder
 
     def __init__(self, live=True):
         """live=False (a throwaway copy): no folder sync, profile backup or reopen watch."""
         super().__init__()
         self.root, self.live = Loop(self), live
         self.then = None                # what to start when this hub has closed
+        self._closing = False
         self._dialogs = Dialogs(self)
         self._dialogs.install()
         self._dialogs.window = self._asking_window
-        self._log = RowsModel(("id", "time", "line", "kind"), self, id_key="id")
+        self._log = LinesModel(self.LOG_LINES, self)
         self._line.connect(self._append)
-        self._log_id, self._hint = 0, ""
+        self._hint = ""
         self.config_manager, self.settings = ConfigManager(), get_rack_settings()
         self._use_color_scheme()
         config = self.config_manager.config
         self.session = SessionState(config.get("last_selected_categories") or [],
                                     config.get("filter_scopes") or sorted(BOTH))
         self._tracker = Tracker(self.root, self.session, self.update_status, self.set_hint)
+        self._jobs = self._tracker.jobs = Jobs(self.update_status, self._open_for_job, self)
+        self._jobs.ended.connect(self._job_ended)
+        self._jobs.changed.connect(self._tracker.detailsChanged)        # its buttons say what is running
+        self._recents = self._tracker.recents = Recents(
+            self.config_manager, self._tracker.db.get_project_by_id,
+            lambda t, window: self.use((t["category"], t["sub"] or None, t["key"]), t["pid"], window), self)
         self._creation = self._tracker.creation = Creation(self._tracker)
         self._creation.created.connect(self._project_created)
         self._overview = Overview(self._tracker, self._board_categories)
         self._tracker.on_star_changed = self._overview._draw
+        self._overview.boardChanged.connect(self._recents.refresh)
         self._tracker.open_invoice_manager = lambda: self._business.front() or self.select("BUSINESS", False)
         self._sandbox = Sandbox(join_native_path(self.settings.get_work_drive(), "_Sandbox"), self.update_status, self.root)
         self._forms = Forms(self)
@@ -81,8 +95,9 @@ class Hub(HubCommands, QObject):
                                  self._app_names, all_tool_refs, self.settings.get_mapped_software_path,
                                  workstation_app_folders, self.settings.get_mapped_hardware_path, scan=live)
         self._business = Business(self)
+        self._finder = Finder(self)
         self._behind = StayBehind()
-        self._last_sync, self._settings_window = 0.0, None
+        self._last_sync, self._settings_window, self._show_tab = 0.0, None, None
         self._back = None                   # where showProject came from: (category, the board's filter)
         self._load_sidebar()
         self.session.add_listener(self._session_changed)
@@ -112,16 +127,7 @@ class Hub(HubCommands, QObject):
 
     @Slot(str, str, str)
     def _append(self, stamp, text, kind):
-        model = self._log
-        if len(model.rows) >= self.LOG_LINES + 500:
-            model.beginRemoveRows(model.index(-1).parent(), 0, 499)
-            del model.rows[:500]
-            model.endRemoveRows()
-        self._log_id += 1
-        n = len(model.rows)
-        model.beginInsertRows(model.index(-1).parent(), n, n)
-        model.rows.append({"id": str(self._log_id), "time": stamp, "line": text, "kind": kind})
-        model.endInsertRows()
+        self._log.add([{"time": stamp, "line": text, "kind": kind}])
         self.statusChanged.emit()
 
     @Slot(str)
@@ -170,6 +176,21 @@ class Hub(HubCommands, QObject):
         """For what isn't drawn with Theme.qml: Windows' title bars, menus, scroll bars, the file dialogs."""
         QGuiApplication.styleHints().setColorScheme(Qt.ColorScheme.Light if self.light else Qt.ColorScheme.Dark)
 
+    @Slot(result=bool)
+    def mayClose(self):
+        """Not without asking while a job runs that isn't done yet. A server just stops."""
+        names = [job.called for job in self._jobs.unfinished]
+        if not names or self._closing:
+            return not self._closing
+        self._closing = True            # the window can be closed again while this question is up
+        verb = "is" if len(names) == 1 else "are"
+        answer = self._dialogs.ask("message", "Close FastRack?", f"{' and '.join(names)} {verb} still running, and would stop.",
+                                   buttons=("Stop and close", "Cancel"), level="question")
+        self._closing = False
+        if answer != 0:
+            self.then = None            # the old hub, if it was to open in this one's place
+        return answer == 0
+
     @Slot()
     def closing(self):
         """The main window closes: close the others too, and quit."""
@@ -184,6 +205,15 @@ class Hub(HubCommands, QObject):
     def takeKeys(self):
         """A window drawn in QML closes while it has the keys: a Mac would give them to no window at all."""
         system.keys_to(tkqt.main_window())
+
+    @Slot(result=bool)
+    def toFront(self):
+        """The hub's window. False when a window that wants an answer first is open."""
+        if QGuiApplication.modalWindow() is not None:
+            return False
+        if not tkqt.main_window().isActive():
+            tkqt.to_front(tkqt.main_window())
+        return True
 
     def _asking_window(self):
         """The window a question belongs to: the one in use, None for the hub's own."""
@@ -298,6 +328,43 @@ class Hub(HubCommands, QObject):
 
     # ----- tools
 
+    def use(self, ref, pid="", window=False):
+        """A tool, by its [CATEGORY, SUBTYPE or None, key], with the project it works on if it needs one: as a click on its name
+        does. window: its window, for one that can do without."""
+        category, key, sub, script = resolve_tool_ref(ref)
+        if not pid:
+            self.run_script(category, key, sub, direct_run=bool(script["direct_run"]) and not window)
+        elif window and script.get("job") == "window":
+            self._tracker.openAction(pid, key)
+        else:
+            self._tracker.runAction(pid, key)
+
+    def run_script(self, category_key, script_key, subcat_key=None, direct_run=False):
+        self._recents.note((category_key, subcat_key, script_key), window=not direct_run)
+        super().run_script(category_key, script_key, subcat_key, direct_run)
+
+    def _start_tool(self, ref, script, args, config, direct_run):
+        """One click on its name runs it with the last choices: a job in the bar at the bottom. Everything else has a window."""
+        if not direct_run:
+            super()._start_tool(ref, script, args, config, direct_run)
+            return
+        self._jobs.start("/".join(filter(None, ref)), script["name"], tool_command(script["path"], *args, python=console_python()),
+                         icon=script["icon"], color=CATEGORIES[PIPELINE_CATEGORIES[ref[0]]["category_key"]]["color"],
+                         env=config.get("env_vars"), again=lambda: self.run_script(*ref, direct_run=True),
+                         window=lambda _args: self.run_script(*ref))
+
+    def _open_for_job(self, path, args):
+        """A job goes on in the window of another tool."""
+        threading.Thread(target=ScriptRunner.run_script, args=(path, args), kwargs={"callback": self.update_status}, daemon=True).start()
+
+    def _job_ended(self, job):
+        window = tkqt.main_window()
+        if window is not None and not window.isActive() and (job.state_ == "failed" or job.took_ > 10):
+            window.alert(0)             # its button on the taskbar flashes until you look
+        if job.project:
+            self._tracker.worked.emit(job.project)      # a step of the project may be done now
+        self._tracker.refresh_progress()
+
     def _build_tools(self):
         """The rows of the Tools list, in the Tk hub's order: by category, headed groups last, then priority.
 
@@ -348,7 +415,7 @@ class Hub(HubCommands, QObject):
             return
         if statuses == {"archived"} and self.primary in CREATIVE_CATEGORIES:
             path = self.settings.get_archive_path(PIPELINE_CATEGORIES[self.primary]["category_key"])
-        elif self.session.scopes == {"personal"} and self.primary in PERSONAL_FOLDERS:
+        elif self.session.scopes == {"personal"} and self.primary in self.PERSONAL_FOLDERS:
             path = os.path.join(path, "_Personal")
         self.open_folder(path)
 
@@ -377,8 +444,11 @@ class Hub(HubCommands, QObject):
     # ----- settings
 
     @Slot(str)
-    def openSettings(self, category):
+    def openSettings(self, category, tab=""):
+        """Of a category, or FastRack's own ("") on this tab. One window at a time."""
         if self._settings_window is not None and self._settings_window.winfo_exists():
+            if tab and self._show_tab:
+                self._show_tab(tab)
             self._settings_window.lift()
             return
         if category:
@@ -389,7 +459,9 @@ class Hub(HubCommands, QObject):
             with tkqt.standing_in():
                 dialog = tkqt.load("ui_settings_dialog").SettingsDialog(
                     tkqt.desk(), self.settings, on_open_old=self.open_old if qt_setup.OLD_HUB.is_file() else None)
-        self._settings_window = dialog.dialog
+            if tab:
+                dialog.show_tab(tab)
+        self._settings_window, self._show_tab = dialog.dialog, None if category else dialog.show_tab
         dialog.dialog.bind("<Destroy>", lambda _e: self.root.after(0, self._settings_closed, dialog, category))
 
     def open_old(self):
@@ -454,6 +526,13 @@ class Hub(HubCommands, QObject):
         if len(creative) == 1:
             self._creation.start(CREATIVE_CATEGORIES[creative[0]]["category_key"])
             self.selectionChanged.emit()
+
+    def new_project(self, category, subtype=""):
+        """The form, in that category."""
+        self.select(category, False)
+        self.newProject()
+        if subtype:
+            self._creation.choose(subtype)
 
     def _project_created(self, _data):
         self.selectionChanged.emit()
@@ -520,7 +599,7 @@ class Hub(HubCommands, QObject):
     def folderLabel(self):
         if not PIPELINE_CATEGORIES[self.primary].get("folder_path"):
             return ""
-        personal = self.session.scopes == {"personal"} and self.primary in PERSONAL_FOLDERS
+        personal = self.session.scopes == {"personal"} and self.primary in self.PERSONAL_FOLDERS
         return self._place("personal folder" if personal else "folder")
 
     def _place(self, what):
@@ -542,6 +621,7 @@ class Hub(HubCommands, QObject):
     hint = Property(str, lambda s: s._hint, notify=hintChanged)
     log = Property(QObject, lambda s: s._log, constant=True)
     lastLine = Property(str, lambda s: s._log.rows[-1]["line"] if s._log.rows else "", notify=statusChanged)
+    lastKind = Property(str, lambda s: s._log.rows[-1]["kind"] if s._log.rows else "", notify=statusChanged)
     logOpen = Property(bool, lambda s: bool(s.config_manager.config.get("status_log_expanded", True)),
                        notify=statusChanged)
     version = Property(str, lambda s: APP_VERSION, constant=True)
@@ -550,6 +630,9 @@ class Hub(HubCommands, QObject):
     dialogs = Property(QObject, lambda s: s._dialogs, constant=True)
     tracker = Property(QObject, lambda s: s._tracker, constant=True)
     creation = Property(QObject, lambda s: s._creation, constant=True)
+    jobs = Property(QObject, lambda s: s._jobs, constant=True)
+    recents = Property(QObject, lambda s: s._recents, constant=True)
+    finder = Property(QObject, lambda s: s._finder, constant=True)
     forms = Property(QObject, lambda s: s._forms, constant=True)
     dataMap = Property(QObject, lambda s: s._data_map, constant=True)
     sandbox = Property(QObject, lambda s: s._sandbox, constant=True)

@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import deque
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
 
@@ -51,6 +52,36 @@ class Answers:
         return self.next.pop(0)
 
 
+class Program:
+    """In place of a program that runs as a job (qml_hub/process.py): the test says what it prints and when it ends."""
+    started = []
+
+    def __init__(self, command, env, came):
+        self.command, self.env, self.lines, self.code, self.asked, self._came = command, env, deque(), None, False, came
+        self.started.append(self)
+
+    def say(self, *lines, **told):
+        from shared_job import MARK
+        self.lines.extend([*lines, *([MARK + json.dumps(told)] if told else [])])
+        self._came()
+        QTest.qWait(90)
+
+    def finish(self, code=0):
+        if self.code is None:
+            self.code = code
+            self._came()
+            QTest.qWait(90)
+
+    def ask(self):
+        self.asked = True
+
+    def end(self, now=False):
+        self.finish(1)
+
+    def wait(self, _seconds):
+        return self.code is not None
+
+
 @pytest.fixture(scope="module")
 def env(tmp_path_factory):
     assert os.environ.get("FASTRACK_APPDATA"), "run this from tests/: conftest.py keeps the tests off the real profile"
@@ -68,6 +99,12 @@ def env(tmp_path_factory):
              if n.startswith(("show", "ask"))]
     patch = pytest.MonkeyPatch()
     catch_open(opened, lambda owner, name, stand_in: patch.setattr(owner, name, stand_in, raising=False))
+    from qml_hub import jobs
+    patch.setattr(jobs, "Program", Program)
+    import ui_script_runner
+    ran = []                                # and the tools with a window: never open one for real, it would stay
+    for name in ("run_script", "run_in_console"):
+        patch.setattr(ui_script_runner.ScriptRunner, name, staticmethod(lambda path, *_a, **_k: ran.append(Path(path).stem) or True))
     warnings = []
     previous = qInstallMessageHandler(lambda _kind, _context, text: text in NOT_OURS or warnings.append(text))
     import fastrack_hub
@@ -76,7 +113,7 @@ def env(tmp_path_factory):
     window.resize(1500, 900)
     window.show()
     hub.answers = hub.dialogs.auto = Answers()
-    env = type("Env", (), dict(hub=hub, window=window, work=work, archive=archive, opened=opened, warnings=warnings,
+    env = type("Env", (), dict(hub=hub, window=window, work=work, archive=archive, opened=opened, ran=ran, warnings=warnings,
                                tracker=hub.tracker, answers=hub.answers, engine=engine))
     yield env
     window.close()
@@ -94,8 +131,14 @@ def clean(env):
     env.answers.asked.clear()
     env.answers.next.clear()
     env.opened.clear()
+    env.ran.clear()
     yield
     env.hub.creation.cancel()
+    for program in Program.started:
+        program.finish()
+    Program.started.clear()
+    for job in env.hub.jobs.shown:
+        env.hub.jobs.remove(job.id)
     assert not env.answers.next, "a question that was expected never came"
 
 
@@ -420,13 +463,12 @@ def test_running_a_tool_uses_the_script_runner(env, monkeypatch):
     for name in ("run_script", "run_in_console"):
         monkeypatch.setattr(ui_script_runner.ScriptRunner, name, staticmethod(lambda path, *a, _n=name, **k: runs.append((_n, path)) or True))
     env.hub.select("AUDIO", False)
-    names = [t["name"] for t in env.hub.tools]
     index = next(i for i, t in enumerate(env.hub.tools) if t["direct"])
-    env.hub.runTool(index, False)
+    env.hub.runTool(index, True)            # its window
     until(lambda: runs)
-    env.hub.runTool(index, True)
-    until(lambda: len(runs) == 2)
-    assert names and runs[1][0] == "run_script" and Path(runs[0][1]).is_file()
+    env.hub.runTool(index, False)           # a click on its name: without one, see test_qml_jobs.py
+    assert [n for n, _path in runs] == ["run_script"] and Path(runs[0][1]).is_file()
+    assert Program.started[0].command[-2:] == [runs[0][1], "--auto-run"]
 
 
 def test_settings_changes_are_picked_up(env):

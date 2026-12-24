@@ -78,17 +78,48 @@ def build_shortcut(pythonw_exe: str) -> None:
         check=True,
     )
 
-    # Stamp the AppUserModelID onto the .lnk so the pinned shortcut groups
-    # under the same taskbar slot as the running window.
-    stamp = (
-        f'$bytes = [System.IO.File]::ReadAllBytes("{SHORTCUT_PATH}");'
-        f'[System.IO.File]::WriteAllBytes("{SHORTCUT_PATH}", $bytes);'
-        f'$shell = New-Object -ComObject Shell.Application;'
-        f'$folder = $shell.Namespace("{SCRIPT_DIR}");'
-        f'$item = $folder.ParseName("Fastrack.lnk");'
-    )
-    # The IPropertyStore stamping requires a helper; skip silently if not available.
-    # (Pinning still works without it; AppUserModelID is set inside fastrack_hub.py.)
+    set_app_id(SHORTCUT_PATH)
+
+
+def set_app_id(shortcut: str) -> None:
+    """Write FastRack's AppUserModelID in a .lnk.
+
+    fastrack_hub.py gives its window the same one. Once this shortcut is
+    pinned, its icon and the open window are one button on the taskbar, and a
+    click on it brings the window to the front. WScript.Shell has no property
+    for it.
+    """
+    import ctypes
+    import uuid
+    from ctypes import POINTER, byref, c_void_p, cast
+
+    class Key(ctypes.Structure):                # PROPERTYKEY
+        _fields_ = [("group", ctypes.c_byte * 16), ("number", ctypes.c_ulong)]
+
+    class Text(ctypes.Structure):               # a PROPVARIANT with a text in it
+        _fields_ = [("kind", ctypes.c_ushort), ("_reserved", ctypes.c_ushort * 3),
+                    ("text", ctypes.c_wchar_p), ("_rest", c_void_p)]
+
+    def guid(text):
+        return (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(text).bytes_le)
+
+    ctypes.oledll.ole32.CoInitialize(None)
+    store = c_void_p()
+    read_write = 2
+    ctypes.oledll.shell32.SHGetPropertyStoreFromParsingName(
+        ctypes.c_wchar_p(shortcut), None, read_write,
+        guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), byref(store))       # IPropertyStore
+    functions = cast(cast(store, POINTER(c_void_p))[0], POINTER(c_void_p))
+
+    def call(index, result, *args):
+        return ctypes.WINFUNCTYPE(result, c_void_p, *map(type, args))(functions[index])(store, *args)
+
+    try:
+        app_id = Key(guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5)     # System.AppUserModel.ID
+        call(6, ctypes.HRESULT, ctypes.pointer(app_id), ctypes.pointer(Text(31, text=APP_USER_MODEL_ID)))    # SetValue, VT_LPWSTR
+        call(7, ctypes.HRESULT)                                           # Commit
+    finally:
+        call(2, ctypes.c_ulong)                                           # Release
 
 
 def build_mac_icon(resources_dir: str):

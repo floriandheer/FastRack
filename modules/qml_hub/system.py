@@ -9,6 +9,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
 from shiboken6 import isValid
 
+from shared_mac import objc
+
 MAC = sys.platform == "darwin"
 TEXT, MONO, EMOJI = "Segoe UI", "Consolas", "Segoe UI Emoji"
 
@@ -26,19 +28,11 @@ def call_it(name):
     mac.CFDictionarySetValue(about, text("CFBundleName"), text(name))
 
 
-def _mac(to, what, *numbers):
-    """Calls a function of the Mac's windows by its own name. to: an object, or the name of a class."""
-    objc, ref = ctypes.CDLL("/usr/lib/libobjc.dylib"), ctypes.c_void_p
-    objc.objc_getClass.restype = objc.sel_registerName.restype = ref
-    call = ctypes.CFUNCTYPE(ref, ref, ref, *[ctypes.c_long] * len(numbers))(("objc_msgSend", objc))
-    return call(objc.objc_getClass(to) if isinstance(to, bytes) else to, objc.sel_registerName(what), *numbers)
-
-
 def dock_icon(on):
     """Whether this program has an icon in the Mac's Dock. While FastRack is fullscreen a tool has none: a Mac shows the windows
     of a program that has one on another desktop, and stays there when they close."""
     if MAC and QGuiApplication.platformName() == "cocoa":
-        _mac(_mac(b"NSApplication", b"sharedApplication"), b"setActivationPolicy:", 0 if on else 1)
+        objc(objc(b"NSApplication", b"sharedApplication"), b"setActivationPolicy:", 0 if on else 1)
 
 
 def keys_to(*windows):

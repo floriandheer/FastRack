@@ -84,6 +84,7 @@ Edit the values in `setup_config.json` and re-run `python install.py --step env`
 
 - Read the full [README.md](../README.md)
 - Explore [CONFIGURATION.md](CONFIGURATION.md) for customization
+- Press **Ctrl+K** and a few letters to find or start anything
 - Press **F1** in the app to see every keyboard shortcut
 - Press **Ctrl+,** to open Settings (paths, dependencies, shortcut)
 

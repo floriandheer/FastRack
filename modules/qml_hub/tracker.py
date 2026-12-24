@@ -21,6 +21,9 @@ from project_paths import existing_folder
 from project_reads import SelectionReader
 from shared_logging import get_logger
 from shared_project_db import ProjectDatabase
+from shared_tool_command import tool_command
+from ui_pipeline_categories import PIPELINE_CATEGORIES, all_tool_refs, resolve_tool_ref
+from ui_script_runner import console_python
 from ui_session_state import CHANGE_SCOPES
 
 from . import cards, covers, tkqt
@@ -65,7 +68,7 @@ class Tracker(ProjectCommands, QObject):
         self.root, self.session = root, session
         self.status_callback, self.hint_callback = status, hint
         self.db, self.settings = ProjectDatabase(), TrackerSettings()
-        self.creation = None                        # set by the hub
+        self.creation = self.jobs = self.recents = None     # set by the hub
         self.on_star_changed = self.open_invoice_manager = self.on_show_project = None
         self._record_windows, self._receipt = {}, None
         self._statusbar = status
@@ -86,7 +89,7 @@ class Tracker(ProjectCommands, QObject):
         self.listed = []
         self.rows, self._columns, self._column = [], 1, None
         self._extras, self._look = {}, 0            # what looking in the projects' folders found, by project
-        self._workflow = self._detail_data = None
+        self._workflow = self._detail_data = self._go_on = None
         self.details_sections = _Shown()
         self._reader = SelectionReader(root, _read_project_details, self._accept_details)
         self._views = {name: RowsModel(("heading", "count", "cells"), self, id_key=None) for name in ("grid", "list")}
@@ -388,7 +391,7 @@ class Tracker(ProjectCommands, QObject):
 
     def _show(self, project, state=None):
         self.selected_project = self._details_shown_for = project
-        self._detail_data, self._workflow = None, state
+        self._detail_data, self._workflow, self._go_on = None, state, None
         if project is None:
             self._reader.cancel()
         else:
@@ -403,6 +406,9 @@ class Tracker(ProjectCommands, QObject):
         if self.selected_project and snapshot["id"] == self.selected_project["id"]:
             self._detail_data, self._workflow = details, details.workflow
             self.detailsChanged.emit()
+            if self._go_on == snapshot["id"]:
+                self._go_on = None
+                self.next()
 
     @Property("QVariantMap", notify=detailsChanged)
     def details(self):
@@ -433,9 +439,11 @@ class Tracker(ProjectCommands, QObject):
             "nextTickable": bool(step and step.allow_tick),
             "actions": self.action_rows(p, data.actions if data else [])}
 
-    @staticmethod
-    def action_rows(_project, actions):
-        return [{"name": s.get("name", key), "icon": s.get("icon", ""), "key": key,
+    def action_rows(self, project, actions):
+        def hint(script):
+            return script.get("description", "") + ("  \u00b7  Right-click: its window" if script.get("job") == "window" else "")
+        return [{"name": s.get("name", key), "icon": s.get("icon", ""), "key": key, "hint": hint(s),
+                 "running": self.jobs is not None and self.jobs.find(self._job_key(project, key)) is not None,
                  "color": category_color(cat.capitalize()) or "#238636"} for cat, key, _sub, s in actions]
 
     @Slot(str)
@@ -458,6 +466,32 @@ class Tracker(ProjectCommands, QObject):
             self.worked.emit(project["id"])
 
     @Slot()
+    def next(self):
+        """R: the green button. The next step, or to the archive when every step is done."""
+        project, state = self.selected_project, self._workflow
+        if project is None:
+            self._update_status("Select a project first")
+            return
+        if state is None and self._detail_data is None:
+            self._go_on = project["id"]         # its folder is still being read: then
+            return
+        name, details = project.get("project_name") or "This project", self.details
+        if details["nextStep"]:
+            step = self._run_next_step()
+            if step is None:
+                self._update_status(f"{name}: look at its progress, the next step is another one now", "warning")
+            elif step.action == "confirm":
+                self._update_status(f"{name}: {step.name}, done", "success")
+            self.worked.emit(project["id"])
+        elif details["ready"]:
+            self.do("archive")
+        elif details["archived"]:
+            self._update_status(f"{name} is in the archive")
+        else:
+            stuck = [s for s in (state.steps if state else []) if s.state in (project_workflow.BLOCKED, project_workflow.UNKNOWN)]
+            self._update_status(f"{name}: {stuck[0].name}: {stuck[0].reason}" if stuck else f"{name} has no next step", "warning" if stuck else "info")
+
+    @Slot()
     def star(self):
         self.toggle_star()
 
@@ -472,6 +506,34 @@ class Tracker(ProjectCommands, QObject):
         script = self._find_project_script(project, key) if project else None
         if script:
             self._run_project_action_for(project, script)
+
+    @Slot(str, str)
+    def openAction(self, pid, key):
+        """The window of a tool that runs without one."""
+        project = self.db.get_project_by_id(pid)
+        script = self._find_project_script(project, key) if project else None
+        if script and script.get("job") == "window":
+            self._run_project_action_for(project, script, ())
+
+    @staticmethod
+    def _job_key(project, key):
+        return f"{project['id']}/{key}"
+
+    def _run_project_action_for(self, project, script, window=None):
+        """In the bar at the bottom if it can do without a window. window: arguments to open the window it also has."""
+        ref = next(ref for ref, _label in all_tool_refs() if resolve_tool_ref(ref)[3] is script)
+        self.recents.note(ref, project["id"], window=window is not None)
+        category = PIPELINE_CATEGORIES[ref[0]]["category_key"]
+        args = list(script.get("script_args") or [])
+        if not script.get("job") or window is not None:
+            super()._run_project_action_for(project, {**script, "script_args": args + (["--window", *window] if window is not None else [])})
+            return
+        self.jobs.start(self._job_key(project, ref[2]), script["name"],
+                        tool_command(script["path"], self._resolve_project_folder(project), *args, python=console_python()),
+                        about=project.get("project_name") or "", icon=script["icon"], color=category_color(category),
+                        project=project["id"], again=lambda: self.runAction(project["id"], ref[2]),
+                        window=(lambda extra: self._run_project_action_for(project, script, extra)) if script["job"] == "window" else None)
+        project_focus.note_activity(project, f"Ran {script['name']}")
 
     @Slot(str, result="QVariantMap")
     def deck(self, pid):

@@ -47,7 +47,8 @@ NavPanel {
             model: panel.p.actions || []
             FlatButton { required property var modelData; width: panel.panelWidth - 36; alignLeft: true
                          base: panel.p.nextStep || panel.p.ready ? Theme.button : Theme.soft(modelData.color)
-                         icon: modelData.icon; text: modelData.name; onClicked: panel.tracker.runAction(panel.p.pid, modelData.key) }
+                         icon: modelData.icon; text: modelData.name + (modelData.running ? "  \u00b7  running" : ""); hint: modelData.hint; onHinted: t => panel.hub.set_hint(t)
+                         onClicked: panel.tracker.runAction(panel.p.pid, modelData.key); onRightClicked: panel.tracker.openAction(panel.p.pid, modelData.key) }
         }
         FlatButton { visible: !!panel.p.web; width: parent.width; alignLeft: true; icon: "\ud83c\udf10"; text: panel.p.website || "Set the website address"
                      hint: "Click: open the website  \u00b7  Right-click: change its address"; onHinted: t => panel.hub.set_hint(t)

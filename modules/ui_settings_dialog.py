@@ -281,6 +281,11 @@ class SettingsDialog(
         self.notebook.add(pipeline_tab, text="Pipeline")
         self._build_when_first_shown(pipeline_tab, self._build_pipeline_tab)
 
+    def show_tab(self, title):
+        for tab in self.notebook.tabs():
+            if self.notebook.tab(tab, "text") == title:
+                self.notebook.select(tab)
+
     def _build_button_row(self):
         """Build the button row at the bottom of the dialog."""
         button_frame = tk.Frame(self.dialog, bg=COLORS["bg_primary"])

@@ -4,9 +4,10 @@
 PipelineScript_Web_DevServer.py
 Author: Florian Dheer
 Description: Start the VitePress dev server (or run a production build) for a
-non-WordPress web project. Spawns a new console window so the user can see
-output and stop the server with Ctrl+C; for dev mode, also opens the default
-VitePress URL in the browser.
+non-WordPress web project. In the hub it is a job in the bar at the bottom
+(shared_job.py), which shows npm's output, stops it, and opens the address the
+server gives in the browser. Started by the old hub or from a terminal it
+spawns a new console window, and opens the default VitePress URL.
 
 Usage:
     PipelineScript_Web_DevServer.py <project_folder> [--build]
@@ -16,6 +17,7 @@ The script looks for <project_folder>/02_Development/package.json and runs
 """
 
 import os
+import re
 import sys
 import json
 import time
@@ -25,6 +27,7 @@ import webbrowser
 from pathlib import Path
 from typing import Optional
 
+import shared_job
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_open_path import open_terminal
 from rack_settings import get_rack_settings
@@ -100,6 +103,45 @@ def _launch_console(dev_folder: Path, npm_script: str, keep_open: bool):
     subprocess.Popen([npm, "run", npm_script], cwd=str(dev_folder))
 
 
+LOCAL_ADDRESS = re.compile(r"https?://(?:localhost|127\.0\.0\.1|\[::1\]):\d+[^\s\"']*")
+TROUBLE = re.compile(r"error|failed|cannot find|not found|dead link", re.IGNORECASE)
+NPM_SAYS = re.compile(r"npm (?:error|ERR!) *")
+
+
+def _run_as_job(dev_folder: Path, npm_script: str) -> int:
+    """`npm run` right here: what it says is the job's output. Returns its exit code."""
+    npm = shutil.which("npm")
+    if not npm:
+        shared_job.problem("npm was not found. Install Node.js (Settings > Workstation Apps), then restart FastRack")
+        return 1
+    if not (dev_folder / "node_modules").is_dir():
+        shared_job.problem(f"Its packages are not installed yet: run npm install in {dev_folder}")
+        return 1
+    started, address, trouble, npm_trouble = time.monotonic(), "", "", ""
+    process = subprocess.Popen([npm, "run", npm_script], cwd=str(dev_folder), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                               stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace", bufsize=1,
+                               env={**os.environ, "NO_COLOR": "1", "FORCE_COLOR": "0"})
+    for line in process.stdout:
+        line = shared_job.plain(line).rstrip()
+        if not line:
+            continue
+        logger.info(line)
+        found = LOCAL_ADDRESS.search(line)
+        if found and npm_script == "docs:dev" and found.group() != address:
+            address = found.group()
+            shared_job.address(address)
+        if NPM_SAYS.match(line):
+            npm_trouble = npm_trouble or NPM_SAYS.sub("", line)
+        elif not trouble and TROUBLE.search(line) and not line.endswith(":"):       # "build error:" only announces it
+            trouble = line.strip()
+    code = process.wait()
+    if code:
+        shared_job.problem(trouble or npm_trouble or f"npm ended with code {code}")
+    elif npm_script == "docs:build":
+        shared_job.result(f"Built in {time.monotonic() - started:.0f} s")
+    return code
+
+
 def main():
     setup_shared_logging("web_devserver")
 
@@ -118,6 +160,8 @@ def main():
         )
         sys.exit(1)
 
+    if shared_job.active:
+        sys.exit(_run_as_job(dev_folder, "docs:build" if build_mode else "docs:dev"))
     if build_mode:
         logger.info(f"Building site in {dev_folder}")
         _launch_console(dev_folder, "docs:build", keep_open=True)

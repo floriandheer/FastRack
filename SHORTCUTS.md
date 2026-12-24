@@ -22,6 +22,7 @@ The FastRack keyboard navigation system is designed around these core principles
 - This mirrors gaming conventions where movement and actions are split between hands
 
 #### 2. **Direct Access Over Navigation**
+- **Ctrl+K** finds and starts anything by a few of its letters, from any page
 - **Number keys (1-7)** provide instant filter changes without navigating to filter controls
 - **Shift+Letter** provides instant category selection without grid navigation
 - Philosophy: If you know what you want, you shouldn't have to navigate to get there
@@ -35,6 +36,7 @@ The FastRack keyboard navigation system is designed around these core principles
 #### 4. **Mnemonic Shortcuts**
 - `G` = **G**o to folder (open directory)
 - `N` = **N**otes
+- `R` = **R**un the next step, `J` = **J**obs
 - `V` = **V**isual, `R` = **R**ealTime, `A` = **A**udio, etc.
 - `H` = P**h**oto (since P is taken by Physical)
 
@@ -44,7 +46,7 @@ The FastRack keyboard navigation system is designed around these core principles
 
 #### 6. **Non-Destructive by Default**
 - Moving through categories only changes what you see (arrows select straight away)
-- Running something — a tool, a folder, a project — always takes Enter or a click
+- Running something — a tool, a folder, a project, the next step — always takes Enter, R or a click
 - You can explore freely without triggering actions
 
 ---
@@ -52,6 +54,9 @@ The FastRack keyboard navigation system is designed around these core principles
 ## Shortcut Layers
 
 ```
+Layer 0: Anything (Qt Quick hub)
+└── Ctrl+K = Find a project, tool, folder or setting by a few letters, and open or run it
+
 Layer 1: Global Filters (always work; in the Qt Quick hub 1-7 and ` only on the project pages, where the filters show)
 ├── 1/2/3 = Scope (Personal/Work/All)
 ├── 4/5/6/7 = Status (Active/Sandbox/Archive/All)
@@ -67,6 +72,8 @@ Layer 3: Item Navigation (Arrows + Enter)
 └── Shift+Enter = Open a tool's window (same as the icon beside it)
 
 Layer 4: Quick Actions (context-sensitive)
+├── R = The green button of the selected project: its next step (Qt Quick hub)
+├── J = The jobs in the bar at the bottom (Qt Quick hub)
 ├── Ctrl+N = New project (requires selected category)
 ├── G or 0 = Open folder (requires selected category)
 ├── N or . = Open notes (requires selected category)
@@ -89,6 +96,9 @@ Layer 4: Quick Actions (context-sensitive)
 | Keys | Action |
 |------|--------|
 | **F1** | Open this help documentation |
+| **Ctrl+K** | Qt Quick hub: find and start anything. See [Ctrl+K](#ctrlk-qt-quick-hub) |
+| **R** | Qt Quick hub, on the Overview and the project pages: the green button of the selected project. It opens the tool or folder of the next step, or ticks a step that has nothing to open; when every step is done it archives, after asking. The bar at the bottom says what R will do |
+| **J** | Qt Quick hub: what the jobs in the bar at the bottom are doing. There: **J** the next job, **Left/Right + Enter** its buttons (Stop, Run again…), **Up/Down** scroll, **Esc** close |
 | **F5** | Refresh what's on screen: projects are synced with the folders on disk (nothing is deleted), Sandbox re-reads its folder, Business reloads the open section, Data re-reads the data map, the Overview reads every project folder again |
 | **F11** | Toggle fullscreen |
 | **Ctrl+N** | New project (requires selected category) |
@@ -103,6 +113,28 @@ Layer 4: Quick Actions (context-sensitive)
 | **Q** | Collapse / expand the left sidebar (categories, operations, tools) |
 | **E** | Collapse / expand the Selected Project panel on the right |
 | **Esc** | Close project creation panel |
+
+### Ctrl+K (Qt Quick hub)
+
+Type a few letters and press Enter. Every word you type has to be somewhere in the name or what belongs to it, in any order, and
+accents don't matter. **Ctrl+K, Enter** without typing does the last job again.
+
+| Type | You get |
+|------|---------|
+| `bakery` | the project: Enter shows it in its category, **Shift+Enter** opens its folder |
+| `dev bakery`, `publish bakery` | that tool for that project; `dev` alone: for the selected project and the last ones |
+| `drive sync` | that tool: Enter runs it with its last choices, **Shift+Enter** opens its window |
+| `new dj` | a new project of that kind |
+| `web folder`, `web notes`, `photo settings` | what the buttons of a category open |
+| `drives`, `outgoing`, `overview` | a tab of Settings, a section of Business, a page |
+| `stop` | the jobs that are running |
+
+| Keys | Action |
+|------|--------|
+| **Up/Down**, **Page Up/Down** | Choose a row |
+| **Enter** | Do it |
+| **Shift+Enter** | The other thing it can do, as a right-click: the bottom line of the box says what |
+| **Esc** or **Ctrl+K** | Close it |
 
 ### Scope Filters (affects both categories and projects)
 
@@ -208,6 +240,7 @@ The project list also syncs itself with the folders on disk shortly after startu
 
 ## Tips
 
+0. **When in doubt**: Ctrl+K and a few letters
 1. **Fast category switching**: Use Shift+Letter to jump directly to any category
 2. **Quick folder access**: Select a category, then press G to open its folder
 3. **Search shortcut**: Press / or Ctrl+F from anywhere to search projects

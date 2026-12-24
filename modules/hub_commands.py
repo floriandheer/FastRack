@@ -87,8 +87,6 @@ class HubCommands:
             self.update_status(f"Script not found: {script_key}", "error")
             return
 
-        script_path = script_data["path"]
-
         # Get script configuration
         script_config = self.config_manager.get_script_config(category_key, config_key)
 
@@ -96,14 +94,17 @@ class HubCommands:
         script_config["last_run"] = datetime.datetime.now().isoformat()
         self.config_manager.update_script_config(category_key, config_key, script_config)
 
-        # Run the script
-        self.update_status(f"Starting: {script_data['name']}", "info")
-
         # The tool's own fixed arguments (one script behind several tools,
         # e.g. Business > Channels), then any set in its settings.
         args = list(script_data.get("script_args", [])) + list(script_config.get("args", []))
         if direct_run:
             args.append("--auto-run")
+        self._start_tool((category_key, script_key, subcat_key), script_data, args, script_config, direct_run)
+
+    def _start_tool(self, _ref, script_data, args, script_config, direct_run):
+        """The Qt hub runs one-click tasks in the bar at the bottom instead (qml_hub/hub.py)."""
+        script_path = script_data["path"]
+        self.update_status(f"Starting: {script_data['name']}", "info")
 
         # One-click (direct-run) tasks get their own console window on Windows, so each task's live
         # progress stays separate; everything else keeps piping its output into the hub log.

@@ -75,6 +75,13 @@ PROJECT_ACTION_PREDICATES = {
 }
 
 
+def action_fits(project, script, holds):
+    """Is this tool one for this project (of its category)? holds(name): does that applies_when predicate hold for it?"""
+    allowed, predicate = script.get("project_types") or [], script.get("applies_when")
+    return (script.get("context") == "project" and (not allowed or project.get("project_type", "") in allowed)
+            and (not predicate or holds(predicate)))
+
+
 class TrackerSettings:
     """Manages UI settings persistence for Project Tracker."""
 
@@ -448,24 +455,13 @@ class ProjectCommands:
                         predicate_cache[name] = True
             return predicate_cache[name]
 
-        def _matches(script_data):
-            if script_data.get("context") != "project":
-                return False
-            allowed = script_data.get("project_types") or []
-            if allowed and project_type not in allowed:
-                return False
-            predicate = script_data.get("applies_when")
-            if predicate and not _check_applies_when(predicate):
-                return False
-            return True
-
         actions = []
         for script_key, script_data in cat_data.get("scripts", {}).items():
-            if _matches(script_data):
+            if action_fits(project, script_data, _check_applies_when):
                 actions.append((cat_key, script_key, None, script_data))
         for subcat_key, subcat_data in cat_data.get("subcategories", {}).items():
             for script_key, script_data in subcat_data.get("scripts", {}).items():
-                if _matches(script_data):
+                if action_fits(project, script_data, _check_applies_when):
                     actions.append((cat_key, script_key, subcat_key, script_data))
         return actions
 
@@ -1118,12 +1114,15 @@ class ProjectCommands:
         return True
 
     def _run_next_step(self):
+        """The step it did. None when there was none, or when the files say meanwhile that it is another one."""
         step = self._workflow.next_step if self._workflow else None
         if step is not None and self.selected_project:
             self._recheck_step_for_launch(self.selected_project)
             current = self._workflow.next_step if self._workflow else None
             if current is not None and current.key == step.key:
                 self._run_workflow_step(self.selected_project, current)
+                return current
+        return None
 
     def _run_workflow_step(self, project: Dict, step):
         """Do what a workflow step's action says (see project_workflow)."""

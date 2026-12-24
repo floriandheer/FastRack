@@ -132,7 +132,9 @@ python fastrack_hub.py
 
 **Method 2: Pinned Windows shortcut (recommended)**
 
-A `Fastrack.lnk` shortcut launches the hub through `pythonw.exe` (no console window) and can be pinned to the taskbar/Start menu like a native app. The running window groups under the same taskbar slot as the pinned icon thanks to the `AppUserModelID` set inside `fastrack_hub.py`.
+A `Fastrack.lnk` shortcut launches the hub through `pythonw.exe` (no console window) and can be pinned to the taskbar/Start menu like a native app. The running window groups under the same taskbar slot as the pinned icon, because `make_shortcut.py` and `fastrack_hub.py` use the same `AppUserModelID`. A shortcut made before version 0.9.0 doesn't have it yet: make it again and pin the new one.
+
+FastRack runs once. Starting it while it is open brings that window to the front.
 
 **On a Mac**, `python3 make_shortcut.py` makes `Fastrack.app`, to double-click or drag to the Dock. It needs macOS 13 or newer. Run it again after installing another Python.
 
@@ -176,7 +178,7 @@ If you'd rather configure it by hand (or the helper failed):
    - **Change Icon...** → browse to `assets\Favicon_FlorianDheer.ico` in the repo
 5. Click **OK**, then right-click → **Pin to taskbar**
 
-The icon and AppUserModelID are already wired up inside `fastrack_hub.py`, so the running window will inherit the icon and merge with the pinned shortcut on the taskbar.
+A shortcut made by hand has no `AppUserModelID`, so the running window gets a taskbar button of its own next to it. A click on the shortcut still brings the open FastRack to the front.
 
 ### Keyboard Shortcuts
 
@@ -185,8 +187,11 @@ FastRack features a comprehensive keyboard navigation system designed for effici
 **Quick Reference:**
 | Keys | Action |
 |------|--------|
+| **Ctrl+K** | Find and start anything: a project, tool, folder or setting. Then Enter: the last job again |
+| **R** | Do the next step of the selected project |
+| **J** | What is running in the bar at the bottom |
 | **1/2/3** | Scope: Personal / Work / All |
-| **4/5/6** | Status: Active / Archive / All |
+| **4/5/6/7** | Status: Active / Sandbox / Archive / All |
 | **W/S** | Navigate between panels |
 | **A/D** | Switch left panel ↔ Project Tracker |
 | **Arrows** | Navigate within current panel |

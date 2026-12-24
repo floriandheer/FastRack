@@ -17,7 +17,7 @@ CONSOLE_CLOSE_AFTER_SECONDS = 10  # console window lingers this long after a suc
 CONSOLE_RUNNER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shared_console_runner.py")
 
 
-def _console_python() -> str:
+def console_python() -> str:
     """python.exe next to the (possibly windowless pythonw.exe) interpreter, so the task has a console."""
     exe = sys.executable
     if os.path.basename(exe).lower() == "pythonw.exe":
@@ -43,7 +43,7 @@ class ScriptRunner:
             return False
 
         name = os.path.basename(script_path)
-        cmd = [_console_python(), CONSOLE_RUNNER, title or name, str(close_after), script_path] + (args or [])
+        cmd = [console_python(), CONSOLE_RUNNER, title or name, str(close_after), script_path] + (args or [])
         env = os.environ.copy()
         if env_vars:
             env.update(env_vars)

@@ -28,6 +28,15 @@ to know about a category and its subtypes:
       show_in_tools        — False keeps a tool out of the sidebar Tools
                              panel (it's reached elsewhere, e.g. from a
                              Data Manager app card). Defaults to True.
+      direct_run           — True when a click on its name runs it with the
+                             last choices (--auto-run); its window is the
+                             icon next to the name.
+      job                  — a project-context tool that runs without a
+                             window, in the bar at the bottom of the Qt hub.
+                             True, or "window" when it also has one: a
+                             right-click opens it (--window). Such a tool
+                             reports with shared_job.py. The Tk hub ignores
+                             this: there it opens its window or a console.
       applies_when         — optional predicate name (see PROJECT_ACTION_PREDICATES
                              in fastrack_project_explorer). Evaluated against the
                              resolved project folder; the action is hidden when
@@ -637,6 +646,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "description": "Run `npm run docs:dev` in 02_Development and open the site in the browser",
                 "icon": "▶️",
                 "context": "project",
+                "job": True,
                 "applies_when": "vitepress",
             },
             {
@@ -646,6 +656,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "description": "Run `npm run docs:build` in 02_Development",
                 "icon": "📦",
                 "context": "project",
+                "job": True,
                 "applies_when": "vitepress",
                 "script_args": ["--build"],
             },
@@ -656,6 +667,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "description": "Upload Staatic exports to FTP, sync DokuWiki, and verify dated backups",
                 "icon": "🚀",
                 "context": "project",
+                "job": "window",
             },
             {
                 "key": "website_backups",

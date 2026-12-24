@@ -72,6 +72,21 @@ How everything has to look and work is in [UI.md](UI.md).
 - Photo on its own shows covers: the same card with its picture on top. `covers.py` picks one by itself, exports first, and keeps
   a small copy in the profile's `covers` folder (not in the profile backup). It never opens a photo that is only in the cloud.
 - The size of the cards is `card_width`; the Tk hub's squares keep `grid_scale`.
+- A tool without a window is a job in the bar at the bottom: `jobs.py` (what is running and how it went), `process.py` (the process:
+  what it prints, and an end for it and all it started), `JobBar.qml` and `JobPanel.qml`. A tool is one when it is clicked with
+  `direct_run`, or has `job` in `pipeline_categories.py`. It tells the bar more with `modules/shared_job.py`: how far it is, one line
+  with the result, what to do about a problem, that it has to open its window first, and how to stop. It needn't: what any program
+  prints is kept, and its exit code says how it went. From the Tk hub or a terminal `shared_job` does nothing.
+- What a job starts ends with it, so a job never opens a browser or another tool itself: it asks the hub (`shared_job.address`,
+  `open_tool`). Closing FastRack asks first when a job isn't done; a server just stops.
+- Ctrl+K (`finder.py`, `FindBox.qml`) looks through a list that is made when the box opens; only names are compared, no folder is
+  read, except for tools that depend on what is in one (at most 12 a search). `recents.py` remembers what was used
+  (`recent_tools` in `config.json`), for the box and for "Run again" on the Overview.
+- R (`Tracker.next`) presses the green button. Held down it does nothing more: a second step would be confirmed unseen.
+- One FastRack at a time (`modules/only_one.py`): a second start finds the first by a locked file in the profile's logs folder and
+  brings its window to the front, before it loads anything of Qt. `--copy` and the tests have a profile of their own. The icon on
+  the taskbar and the window are one button when `Fastrack.lnk` was made by `make_shortcut.py` from version 0.9.0 on.
+- A new line of the log shows in the bar at the bottom for ten seconds (an error for a minute), then the keys again.
 - Unclear behaviour: match the Tk hub and note it under "Notes".
 
 ## Safety while building
@@ -119,6 +134,13 @@ The whole program
 - [x] on a copy of the real profile, reading the real work folders: every project, every page, no warnings
 - [x] the first start installs PySide6; a start that fails says why (`test_qt_setup.py`, and by hand on copies of this folder)
 - [x] as on a Mac, as far as that goes on Windows (`test_qml_mac.py`)
+Fewer steps (phase 1 of [UI.md](UI.md), 0.9.0)
+- [x] running jobs in the bar: how far, the result, the output, stopping, running again, several at once, closing FastRack
+      (`test_qml_jobs.py`); Dev Server, Build, Publish and the Traktor syncs as jobs, with the real npm and WinSCP on made-up sites
+      and music (`test_qml_jobs_tools.py`)
+- [x] Ctrl+K, "Run again" and R, by keyboard and mouse (`test_qml_find.py`)
+- [x] a second start brings the first to the front, also a minimized one; three at once leave one (`test_only_one.py`, and by hand
+      on a temporary profile)
 Finish
 - [x] README, full suite with system Python, timings on a locked screen
 
@@ -127,6 +149,7 @@ Not checked yet
 - [ ] with the real thing on the other side: the shop, mail, the portfolio, OneDrive, publishing, a printed receipt
 - [x] at merge: raise the version and add the changelog entry together (`tests/test_version.py`)
 - [ ] timings and resizing on an unlocked screen: `prototypes/qml_hub/bench_hub.py`
+- [ ] phase 1 on a Mac: a job and its Stop, ⌘K, a second `python3 fastrack_hub.py` while FastRack is open
 
 ## On the Mac
 For the Claude on the Mac. This is the last open part of phase 0: FastRack was built and tested on Windows, and this version has

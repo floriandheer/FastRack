@@ -26,6 +26,7 @@ from dataclasses import dataclass, asdict
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable, Optional
 
+import shared_job
 from shared_window_icon import apply_category_icon
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_json_store import read_json, write_json
@@ -188,29 +189,42 @@ def open_playlist_review(playlist_file: str, bundle_dir: str) -> None:
     """Point Traktor Playlist Sync's Import tab at the bundle's playlist file and open it."""
     from PipelineScript_Audio_TraktorPlaylistSync import ConfigManager as PlaylistConfig
     PlaylistConfig().update_settings(import_file_path=playlist_file, import_source_dir=bundle_dir)
-    subprocess.Popen(tool_command(PLAYLIST_SCRIPT), cwd=os.path.dirname(PLAYLIST_SCRIPT))
+    if not shared_job.open_tool(PLAYLIST_SCRIPT):       # in the hub's bar: what this starts would end with it
+        subprocess.Popen(tool_command(PLAYLIST_SCRIPT), cwd=os.path.dirname(PLAYLIST_SCRIPT))
 
 
 # ============================================================================
 # HEADLESS (--auto-run) - the hub's one-click button
 # ============================================================================
 
+def _tell_hub(music, also="") -> None:
+    """How it went, in one line for the hub's bar."""
+    shared_job.result(shared_job.numbers(copied=music.copied, unchanged=music.skipped, removed=music.pruned, failed=music.errors)
+                      + also, attention=music.errors > 0)
+
+
 def run_headless_export(config_manager) -> bool:
     settings = config_manager.settings
     settings.export_bundle = settings.export_bundle or default_bundle_dir()
     if not settings.export_bundle:
         logger.error("Export: no folder on the drive set and no drive found - open the tool to choose one.")
+        shared_job.needs_window("no drive found: connect it or choose a folder")
         return False
     drive = os.path.splitdrive(settings.export_bundle)[0]
     if drive and not os.path.isdir(drive + os.sep):
         logger.error(f"Export: drive {drive} isn't connected.")
         return False
+    shared_job.on_stop(seconds=30)
     try:
-        run_export(settings, logger.info)
+        result, with_playlists = run_export(settings, logger.info)
+    except shared_job.Stopped:
+        logger.info("Stopped. What was copied stays on the drive; the next export does the rest.")
+        return False
     except Exception:
         logger.exception("Export failed")
         return False
     config_manager.update_settings(last_mode="export", export_bundle=settings.export_bundle)
+    _tell_hub(result.music, "" if with_playlists or not settings.export_playlists else " \u00b7 without the Traktor playlists")
     return True
 
 
@@ -221,12 +235,17 @@ def run_headless_import(config_manager) -> bool:
         logger.error(f"Import: no bundle found at '{settings.import_bundle}' or on a connected drive - "
                      f"connect the drive or open the tool to choose the folder.")
         return False
+    shared_job.on_stop(seconds=30)
     try:
         result = run_import(settings, logger.info)
+    except shared_job.Stopped:
+        logger.info("Stopped. What was copied stays in the DJ Library; the XML was not changed.")
+        return False
     except Exception:
         logger.exception("Import failed")
         return False
     config_manager.update_settings(last_mode="import", import_bundle=settings.import_bundle)
+    _tell_hub(result.music)
     if settings.import_review and result.playlist_file:
         try:
             open_playlist_review(result.playlist_file, settings.import_bundle)

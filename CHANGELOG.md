@@ -5,6 +5,39 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.0] - 2026-12-24
+
+### Added
+- **Ctrl+K finds and starts anything** - a few letters and Enter: a project, a tool, a tool for one
+  project ("dev bakery"), a folder, a tab of Settings, a new project. Shift+Enter or a right-click
+  does the other thing: a project's folder, a tool's window. Before you type it shows what you used
+  last, so Ctrl+K, Enter does the last job again. The field at the top is the same, for the mouse.
+- **Run again** on the Overview - the tools you used last, each with its project. A click does it
+  again, a right-click opens the tool's window.
+- **R does the next step** of the selected project, as the green button does. When every step is
+  done it archives the project, after asking. The bar at the bottom says what R will do.
+- **Jobs run in the bar at the bottom** - Dev Server, Build and Publish no longer open a window, and
+  the Traktor syncs and other tools that run with one click show how far they are. Stop ends a job
+  and what it started. A result is one line ("Published, 3 files uploaded"); an error stays until you
+  click it away. A click on a job, or J, shows everything it said, with Run again. A right-click on
+  Publish opens its window. It opens by itself when something has to be filled in first.
+- **Closing FastRack asks first** when a job is still running. A Dev Server just stops.
+
+### Changed
+- **Starting FastRack while it is open** brings it to the front, from the taskbar icon, the desktop
+  or Startup Apps. A second one no longer opens.
+- **The icon on the taskbar and the window are one button** once you pin a new `Fastrack.lnk`:
+  Settings > General > Create Shortcut makes it.
+- **The bar at the bottom names the keys again** some seconds after a line of the log.
+
+### Fixed
+- **Publish finishes a file that was cut off** - after an upload that was stopped or lost its
+  connection, the half file stayed online: only its time was compared. The next Publish now compares
+  sizes too.
+- **Stop during a Publish** also ends WinSCP or the build. They went on in the background.
+- **Traktor Music Sync: an import can be cancelled.** Files already copied stay, the XML is not
+  changed.
+
 ## [0.8.0] - 2026-12-24
 
 ### Changed

@@ -302,3 +302,24 @@ class RowsModel(QAbstractListModel):
         return next((i for i, r in enumerate(self.rows) if r[self._id] == value), -1)
 
     count = Property(int, lambda s: len(s.rows), notify=countChanged)
+
+
+class LinesModel(RowsModel):
+    """A log: new lines come at the end, and the oldest go when there are too many."""
+
+    def __init__(self, most, parent=None):
+        super().__init__(("time", "line", "kind"), parent, id_key=None)
+        self._most = most
+
+    def add(self, rows):
+        rows = rows[-self._most:]
+        over = len(self.rows) + len(rows) - self._most
+        if over > self._most // 10 or over > 0 and over >= len(self.rows):      # not one at a time
+            self.beginRemoveRows(QModelIndex(), 0, over - 1)
+            del self.rows[:over]
+            self.endRemoveRows()
+        n = len(self.rows)
+        self.beginInsertRows(QModelIndex(), n, n + len(rows) - 1)
+        self.rows += rows
+        self.endInsertRows()
+        self.countChanged.emit()

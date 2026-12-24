@@ -25,6 +25,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 
+import shared_job
 from shared_json_store import write_json
 
 MUSIC_SUBFOLDER = "DJ Library"
@@ -136,6 +137,7 @@ def sync_folder(src_dir: str, dst_dir: str, log: Log, prune: bool = False,
     source_names = _library_files(src_dir)
     total = len(source_names)
     for index, name in enumerate(source_names, 1):
+        shared_job.progress(index - 1, total)       # and stops here, in the hub's bar
         dst_name = _nfc(name) if compose_names else name
         src, dst = resolve_existing(src_dir, name), os.path.join(dst_dir, dst_name)
         try:

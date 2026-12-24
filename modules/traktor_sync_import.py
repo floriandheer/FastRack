@@ -9,6 +9,7 @@ import shutil
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+import shared_job
 from shared_color_button import ColorButton
 from traktor_sync_config import VALID_EXTENSIONS, detect_import_source
 from traktor_sync_names import forget_names
@@ -219,7 +220,10 @@ class ImportTabMixin:
             copied = 0
             skipped = 0
             errors = 0
-            for filename in filenames:
+            for i, filename in enumerate(filenames):
+                if self.cancel_requested:
+                    raise shared_job.Stopped
+                shared_job.progress(i, len(filenames))
                 src_file = os.path.join(source_dj_library_dir, filename)
                 if not os.path.isfile(src_file):
                     continue
@@ -234,6 +238,7 @@ class ImportTabMixin:
                     errors += 1
                     self.append_to_text_widget(self.import_text, f"Error copying {filename}: {e}\n")
 
+            self.counts = {"copied": copied, "unchanged": skipped, "failed": errors}
             self.append_to_text_widget(
                 self.import_text, f"\nCopied {copied} file(s), skipped {skipped} existing, {errors} error(s)\n"
             )
@@ -256,6 +261,11 @@ class ImportTabMixin:
             self.config_manager.update_settings(last_mode="import")
             self.root.after(0, self._save_settings_silent)
 
+        except shared_job.Stopped:
+            message = "Files already copied stay in the DJ Library. The XML was not changed."
+            self.append_to_text_widget(self.import_text, f"\nStopped. {message}\n")
+            self.status_var.set("Import stopped")
+            self.root.after(0, lambda: messagebox.showinfo("Import Stopped", message))
         except Exception as e:
             error_msg = f"Error during import: {e}"
             logger.error(error_msg)

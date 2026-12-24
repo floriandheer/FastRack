@@ -30,7 +30,8 @@ Window {
         Text { visible: (deck.project.actions || []).length === 0; text: "No actions available"; color: Theme.muted; font.pixelSize: 12 }
         Repeater {
             model: deck.project.actions || []
-            FlatButton { required property var modelData; width: 232; alignLeft: true; base: Theme.soft(modelData.color); icon: modelData.icon; text: modelData.name; onClicked: deck.hub.tracker.runAction(deck.project.pid, modelData.key) }
+            FlatButton { required property var modelData; width: 232; alignLeft: true; base: Theme.soft(modelData.color); icon: modelData.icon; text: modelData.name
+                         onClicked: deck.hub.tracker.runAction(deck.project.pid, modelData.key); onRightClicked: deck.hub.tracker.openAction(deck.project.pid, modelData.key) }
         }
     }
 }

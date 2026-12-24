@@ -39,6 +39,8 @@ Each site's FTP password is not in that file. It is kept in Windows Credential M
 
 ## Workflow
 
+**Publish** in the Selected Project panel starts right away and runs in the bar at the bottom of FastRack: which step it is on, how many files are uploaded, and one line when it is done. A click on that line shows the whole log, with **Stop** and **Run again**. Stopped during the upload, the next Publish finishes it; until then the site online is half new. A right-click on Publish opens its window, for the settings or to publish another site. The window opens by itself when no site has the name of the project's folder, when the login isn't filled in yet, or when WinSCP isn't found.
+
 ### floriandheer.com (with DokuWiki)
 
 | Step | Action | Details |

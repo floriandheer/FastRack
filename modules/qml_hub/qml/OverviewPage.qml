@@ -25,6 +25,27 @@ ColumnLayout {
         Places { hub: page.hub; compact: page.width < 640 }
         Text { Layout.fillWidth: true; elide: Text.ElideRight; text: page.board.busy ? "reading folders\u2026" : ""; color: Theme.muted; font.pixelSize: 13 }
     }
+    Flow {                  // one line: what doesn't fit is in Ctrl+K
+        objectName: "runAgain"
+        visible: page.hub.recents.rows.length > 0
+        Layout.fillWidth: true; Layout.preferredHeight: 30; Layout.maximumHeight: 30
+        spacing: 6; clip: true
+        Text { visible: page.width >= 420; height: 30; verticalAlignment: Text.AlignVCenter; rightPadding: 4; text: "Run again"; color: Theme.muted; font.pixelSize: 13 }
+        Repeater {
+            model: page.hub.recents.rows
+            FlatButton {
+                required property var modelData
+                required property int index
+                width: Math.min(implicitWidth, 280, page.width)
+                icon: modelData.icon; iconInk: Theme.tint(modelData.color)
+                text: [modelData.name, modelData.about, modelData.window ? "its window" : ""].filter(x => x).join("  \u00b7  ")
+                hint: modelData.when + "  \u00b7  " + modelData.text + (modelData.both && !modelData.window ? "  \u00b7  Right-click: its window" : "")
+                onHinted: t => page.hub.set_hint(t)
+                onClicked: { page.touched(); page.hub.recents.again(index, false) }
+                onRightClicked: { page.touched(); page.hub.recents.again(index, true) }
+            }
+        }
+    }
     Flow {
         Layout.fillWidth: true
         spacing: 10
