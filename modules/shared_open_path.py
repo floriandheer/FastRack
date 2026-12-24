@@ -8,8 +8,10 @@ cases, not doing at all).
 """
 
 import os
+import shlex
 import sys
 import subprocess
+import tempfile
 
 from shared_logging import get_logger
 
@@ -64,3 +66,16 @@ def reveal_path(path: str) -> bool:
     except Exception as e:
         logger.warning(f"Could not reveal path {path}: {e}")
         return False
+
+
+def open_terminal(argv, cwd=None) -> None:
+    """On a Mac: run `argv` in a Terminal window of its own, for what asks something or runs until Ctrl+C stops it. Afterwards
+    the window waits for Enter. (A program started without a window has no one to ask there.)"""
+    fd, script = tempfile.mkstemp(suffix=".command")
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("#!/bin/bash\n"
+                f"cd {shlex.quote(str(cwd or os.path.expanduser('~')))}\n"
+                f"{shlex.join(str(a) for a in argv)}\n"
+                'echo\necho "Press Enter to close..."\nread\n')
+    os.chmod(script, 0o755)
+    subprocess.Popen(["open", script])

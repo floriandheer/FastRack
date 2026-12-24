@@ -64,6 +64,7 @@ def empty(monkeypatch, tmp_path):
 
 
 def test_installing_says_how_far_it_is(monkeypatch, empty):
+    monkeypatch.setattr(qt, "MAC", False)       # it does one thing more: the next test
     pip = Pip(("", 0), ("""Collecting PySide6-Essentials>=6.8
   Downloading pyside6_essentials-6.12.1-cp310-abi3-macosx_13_0_universal2.whl.metadata (4.1 kB)
   Downloading pyside6_essentials-6.12.1-cp310-abi3-macosx_13_0_universal2.whl (95.6 MB)
@@ -80,6 +81,17 @@ Installing collected packages: shiboken6, PySide6_Essentials
     assert [c[1:4] for c in pip.asked] == [["-m", "venv", "--system-site-packages"], ["-m", "pip", "install"]] and len(ran) == 2
     assert pip.asked[1][-2:] == ["-r", str(ROOT / "requirements-qml.txt")]
     assert Path(pip.asked[1][0]).is_relative_to(qt.VENV), "into the folder, not into the system's Python"
+
+
+def test_a_mac_uses_it_once_while_the_window_shows(monkeypatch, empty):
+    """The first use takes long there, and nothing would show in between. If it fails, FastRack itself says why."""
+    pip, said = Pip(("", 0), ("", 0), ("Traceback", 1)), []
+    monkeypatch.setattr(subprocess, "Popen", pip)
+    monkeypatch.setattr(qt, "ready", lambda: True)
+    monkeypatch.setattr(qt, "MAC", True)
+    qt.install(lambda *news: said.append(news))
+    assert said[-1] == ("Opening it for the first time", None) and pip.asked[2][1:] == ["-c", qt.FIRST_USE]
+    compile(qt.FIRST_USE, "first use", "exec")
 
 
 OFFLINE = """WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) after connection broken by \

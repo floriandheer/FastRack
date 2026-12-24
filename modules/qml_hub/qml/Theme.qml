@@ -7,6 +7,9 @@ QtObject {
     property bool light: false          // Main.qml and Tool.qml set these
     property bool mac: false
     readonly property string mono: mac ? "Menlo" : "Consolas"
+    // For the flags of every window but the hub's. While FastRack is fullscreen, a Mac gives a window that can be fullscreen
+    // too a desktop of its own, even a small one; with this it comes in front of FastRack.
+    readonly property int inFront: mac ? Qt.CustomizeWindowHint : 0
 
     readonly property color bg: light ? "#ebeff4" : "#0d1117"
     readonly property color raised: light ? "#ffffff" : "#161b22"
@@ -35,6 +38,7 @@ QtObject {
     function keys(text: string): string {
         return !mac ? text : text.replace(/Ctrl\+/g, "\u2318").replace(/Ctrl-/g, "\u2318-").replace(/Alt\+/g, "\u2325").replace(/Shift\+/g, "\u21e7")
                                  .replace(/Backspace/g, "\u232b").replace(/in Explorer/g, "in Finder")
+                                 .replace(/\(F5\)/g, "(\u2318R)").replace(/press F5\b/g, "press \u2318R")
     }
 
     // Text on a button or tile of this colour.
@@ -65,7 +69,7 @@ QtObject {
         if (_known[key] === undefined) {
             const grey = Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b) < 0.13
             const want = grey ? Math.min(14, contrast(c, "#0d1117")) : least
-            let l = c.hslLightness, out = c
+            let l = c.hslLightness, out = Qt.rgba(c.r, c.g, c.b, c.a)       // a copy: c changes and goes with the label it came from
             while (contrast(out, bg) < want && l > 0) { l -= 0.01; out = Qt.hsla(Math.max(0, c.hslHue), c.hslSaturation, Math.max(0, l), c.a) }
             _known[key] = out
         }

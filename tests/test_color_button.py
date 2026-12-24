@@ -21,7 +21,7 @@ COLOUR_OPTIONS = {
     "bg", "fg", "background", "foreground", "activebackground", "activeforeground", "disabledforeground",
     "highlightbackground", "highlightcolor", "selectcolor",
 }
-SKIP_DIRS = {"tests", "__pycache__", "venv", ".venv", "node_modules", "Fastrack.app"}
+SKIP_DIRS = {"tests", "__pycache__", "venv", "node_modules", "Fastrack.app"}      # and .venv, .claude: hidden ones
 
 
 def _dotted(node):
@@ -40,7 +40,7 @@ def _raw_coloured_buttons(repo=REPO_ROOT):
     found = []
     for path in sorted(repo.rglob("*.py")):
         rel = path.relative_to(repo)
-        if SKIP_DIRS & set(rel.parts) or rel == Path("modules/shared_color_button.py"):
+        if SKIP_DIRS & set(rel.parts) or rel.parts[0].startswith(".") or rel == Path("modules/shared_color_button.py"):
             continue
         try:
             with warnings.catch_warnings():

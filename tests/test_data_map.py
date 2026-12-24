@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modules"))
 
 import shared_data_map as dm  # noqa: E402
+from test_data_apps import NOT_HERE  # noqa: E402
 from ui_pipeline_categories import resolve_tool_ref, all_tool_refs  # noqa: E402
 
 
@@ -17,10 +18,10 @@ def test_default_map_seeds_from_categories_and_tools_resolve():
     assert {"musicbee", "obsidian", "traktor", "resolume", "kiosk", "kodi"} <= keys
     for ds in data["datasets"]:
         for ref in ds["tools"]:
-            assert resolve_tool_ref(ref) is not None, (ds["key"], ref)
+            assert (resolve_tool_ref(ref) is None) == (ref[2] in NOT_HERE), (ds["key"], ref)
     for t in data["transports"]:
         if t["tool"]:
-            assert resolve_tool_ref(t["tool"]) is not None
+            assert (resolve_tool_ref(t["tool"]) is None) == (t["tool"][2] in NOT_HERE)
     music = dm.find(data["datasets"], "musicbee")
     assert dm.place_at(music, "workstation")["role"] == "master"
 

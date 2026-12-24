@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import sys
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -729,8 +730,9 @@ def _reroot_under_current_boekhouding_base(target: Path) -> Optional[Path]:
 
 
 def _resolve_shortcut_target(lnk_path: Path) -> Optional[Path]:
-    """Read a Windows .lnk shortcut's target path, or None if it can't be
-    resolved (not on Windows, broken shortcut, missing pywin32, etc.).
+    """Read a Windows .lnk shortcut's target path (or where a Mac's link
+    points), or None if it can't be resolved (a .lnk not on Windows, broken
+    shortcut, missing pywin32, etc.).
 
     If the recorded target no longer exists, first tries re-rooting it
     under the current boekhouding_base (handles the whole archive tree
@@ -741,6 +743,10 @@ def _resolve_shortcut_target(lnk_path: Path) -> Optional[Path]:
     it opens correctly next time too, and so this lookup only costs
     once, ever — same self-healing approach as _recover_order_id.
     """
+    if lnk_path.is_symlink():
+        return lnk_path.resolve() if lnk_path.exists() else None
+    if sys.platform == "darwin":
+        return None     # made on Windows: a Mac can't open it, and gets a link of its own
     try:
         import win32com.client
         shell = win32com.client.Dispatch("WScript.Shell")
@@ -775,11 +781,12 @@ def _resolve_shortcut_target(lnk_path: Path) -> Optional[Path]:
 def _find_library_invoice_link(library_dir: Path) -> Optional[Path]:
     """Return the first invoice-looking .lnk shortcut already sitting in
     _LIBRARY — the "already filed and linked" fast path, local-only, no
-    network needed — or None."""
+    network needed — or None. A Mac's own link comes first: it can't open
+    the .lnk that Windows made in a synced folder."""
     if not library_dir.exists():
         return None
-    for item in library_dir.iterdir():
-        if item.is_file() and item.suffix.lower() == ".lnk" and any(
+    for item in sorted(library_dir.iterdir(), key=lambda p: not p.is_symlink()):
+        if (item.is_symlink() or item.is_file() and item.suffix.lower() == ".lnk") and any(
             hint in item.name.lower() for hint in _INVOICE_FILENAME_HINTS
         ):
             return item

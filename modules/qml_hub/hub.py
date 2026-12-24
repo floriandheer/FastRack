@@ -175,9 +175,15 @@ class Hub(HubCommands, QObject):
         """The main window closes: close the others too, and quit."""
         self._stay_behind(False)
         self._dialogs.cancel_all()
+        self._tracker.save_now()
         tkqt.close_all()
         self.business.closed()
         self.root.after(0, QCoreApplication.quit)
+
+    @Slot()
+    def takeKeys(self):
+        """A window drawn in QML closes while it has the keys: a Mac would give them to no window at all."""
+        system.keys_to(tkqt.main_window())
 
     def _asking_window(self):
         """The window a question belongs to: the one in use, None for the hub's own."""

@@ -8,6 +8,7 @@ WooCommerceOrderMonitor.py InvoiceFiler._build_invoice_filename):
 from __future__ import annotations
 
 import shutil
+import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -98,7 +99,19 @@ def file_pdf(
 
 
 def create_shortcut(shortcut_path: Path, target_path: Path) -> Optional[Path]:
-    """Create a Windows .lnk pointing at target_path. No-op on non-Windows."""
+    """Create a Windows .lnk pointing at target_path. A Mac gets a symbolic link instead, with the ending of
+    target_path: Finder opens it by that. Returns what was made; no-op anywhere else."""
+    if sys.platform == "darwin":
+        link = shortcut_path.with_suffix(target_path.suffix)
+        try:
+            if link.is_symlink():
+                link.unlink()       # an older one, to where the file was before
+            link.symlink_to(target_path)
+            logger.info(f"Created shortcut: {link}")
+            return link
+        except OSError as e:
+            logger.error(f"Failed to create shortcut at {link}: {e}")
+            return None
     try:
         import win32com.client
     except ImportError:

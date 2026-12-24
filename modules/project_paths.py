@@ -1,6 +1,7 @@
 """Cross-platform project paths shared by the GUI, importer and file operations."""
 from pathlib import Path
 import sys
+import unicodedata
 
 from pipeline_categories import archive_category
 
@@ -37,6 +38,16 @@ def sanitize_filename(name: str) -> str:
     for char in invalid_chars:
         name = name.replace(char, '_')
     return name
+
+
+def composed(text: str) -> str:
+    """As a keyboard types it, an accented letter is one character. Finder and Syncthing write it as two in a Mac's file names."""
+    return unicodedata.normalize("NFC", text or "")
+
+
+def path_key(path: str) -> str:
+    """The same for every way to write the accents of one path. Only a Mac has those: elsewhere they are two files."""
+    return composed(path) if sys.platform == "darwin" else path
 
 
 def folder_candidates(project, settings_provider):

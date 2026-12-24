@@ -111,6 +111,8 @@ def pretend_mac():
     subprocess.Popen.__init__ = refuse
     QtGui.QFontDatabase.systemFont = staticmethod(lambda _which: QtGui.QFont("Verdana"))     # any font but Windows' own
     sys.platform = "darwin"
+    from qml_hub import system
+    system.call_it = lambda _name: None         # only a real Mac has a Dock to tell it
 
 
 def still_there():
@@ -281,6 +283,7 @@ def main():
             fresh = tool.host.app is None
             started()
             if fresh:
+                report["called"] = tool.host.app.applicationName()
                 report["timer"] = timer = QTimer(tool.host)
                 timer.timeout.connect(alone)
                 timer.start(200)

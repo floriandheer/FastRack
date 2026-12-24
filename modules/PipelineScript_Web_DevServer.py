@@ -20,13 +20,13 @@ import sys
 import json
 import time
 import shutil
-import threading
 import subprocess
 import webbrowser
 from pathlib import Path
 from typing import Optional
 
 from shared_logging import get_logger, setup_logging as setup_shared_logging
+from shared_open_path import open_terminal
 from rack_settings import get_rack_settings
 
 logger = get_logger("web_devserver")
@@ -67,17 +67,14 @@ def _find_dev_folder(project_folder: str) -> Optional[Path]:
 
 
 def _open_browser_later(url: str, delay: float):
-    """Open `url` in the default browser after `delay` seconds. Runs in a
-    background thread so we don't block the console launch."""
-    def _open():
-        time.sleep(delay)
-        try:
-            webbrowser.open(url)
-            logger.info(f"Opened browser at {url}")
-        except Exception as e:
-            logger.error(f"Failed to open browser: {e}")
-
-    threading.Thread(target=_open, daemon=True).start()
+    """Open `url` in the default browser after `delay` seconds. Not in a
+    thread: this process ends when main() does, and would take it along."""
+    time.sleep(delay)
+    try:
+        webbrowser.open(url)
+        logger.info(f"Opened browser at {url}")
+    except Exception as e:
+        logger.error(f"Failed to open browser: {e}")
 
 
 def _launch_console(dev_folder: Path, npm_script: str, keep_open: bool):
@@ -94,8 +91,12 @@ def _launch_console(dev_folder: Path, npm_script: str, keep_open: bool):
         subprocess.Popen(cmd, shell=True)
         return
 
-    # POSIX fallback — best-effort, primary target is Windows.
     npm = shutil.which("npm") or "npm"
+    if sys.platform == "darwin":
+        open_terminal([npm, "run", npm_script], dev_folder)
+        return
+
+    # Elsewhere: best-effort, without a window.
     subprocess.Popen([npm, "run", npm_script], cwd=str(dev_folder))
 
 

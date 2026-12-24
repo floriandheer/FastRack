@@ -1,11 +1,16 @@
 """Sibling-file versioning: parsing, grouping and version-up."""
 
+import json
 import sys
+import unicodedata
 from pathlib import Path
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "modules"))
 
+from sandbox_tag_store import SandboxTagStore  # noqa: E402
 from sandbox_versioning import (  # noqa: E402
     collapse_to_latest, list_versions, split_version, version_up,
 )
@@ -58,6 +63,17 @@ def test_version_up_copies_latest_not_selected(tmp_path):
 def test_version_up_from_unversioned_file(tmp_path):
     base = _touch(tmp_path / "notes.md")
     assert Path(version_up(base)).name == "notes_v002.md"
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="there these are two files, on a Mac one")
+def test_tags_stay_when_another_program_writes_the_accent_its_way(tmp_path):
+    """Finder and Syncthing write \u00e9 as two characters in a Mac's file names, a keyboard as one."""
+    typed, theirs = (unicodedata.normalize(form, str(tmp_path / "Caf\u00e9.psd")) for form in ("NFC", "NFD"))
+    SandboxTagStore(str(tmp_path / "tags.json")).set_tags(typed, ["Keep"])
+    assert SandboxTagStore(str(tmp_path / "tags.json")).get_tags(theirs) == ["Keep"]
+    (tmp_path / "tags.json").write_text(json.dumps({"version": "1.0.0", "tags": {theirs: ["Old"]}}))
+    store = SandboxTagStore(str(tmp_path / "tags.json"))
+    assert store.get_tags(theirs) == store.get_tags(typed) == ["Old"]
 
 
 def test_tags_apply_to_all_versions_and_count_once(tmp_path):

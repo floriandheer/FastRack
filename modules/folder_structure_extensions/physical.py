@@ -194,7 +194,7 @@ class PhysicalExtension(FolderStructureExtension):
         physical_base = c.settings.get_work_path("Physical").replace('\\', '/')
         if self.personal_var.get():
             if c.client_name_var: c.client_name_var.set("Personal")
-            c.base_dir_var.set(physical_base + "/_personal")
+            c.base_dir_var.set(physical_base + "/_Personal")
         elif self.order_var.get():
             if c.client_name_var:
                 c.client_name_var.set(self._client_backup)

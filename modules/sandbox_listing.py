@@ -7,6 +7,7 @@ from typing import List, Tuple
 
 import sandbox_notes as notes
 import sandbox_versioning as versioning
+from project_paths import composed
 from shared_appdata import get_appdata_path
 from shared_json_store import read_json, write_json
 from shared_logging import get_logger
@@ -89,7 +90,7 @@ class SandboxListing:
         """Documents matching the filter as (latest_path, version_count).
         A document matches if any of its versions does by name, tag or note;
         it is reported once, as its latest version."""
-        needle = filter_text.lower()
+        needle = composed(filter_text).lower()
         matches = []
         for dirpath, _dirs, filenames in os.walk(self.root_path):
             fulls = notes.hide_notes(os.path.join(dirpath, n) for n in filenames)
@@ -97,7 +98,7 @@ class SandboxListing:
                 family = [f for f in fulls
                           if versioning.group_key(f) == versioning.group_key(latest)]
                 hit = any(
-                    needle in os.path.basename(f).lower()
+                    needle in composed(os.path.basename(f)).lower()
                     or any(needle in t.lower() for t in self.tag_store.get_tags(f))
                     or needle in notes.read_note(f).lower()
                     for f in family

@@ -156,8 +156,14 @@ def sync_folder(src_dir: str, dst_dir: str, log: Log, prune: bool = False,
         composed = {_nfc(n) for n in source_names}
         for name in _library_files(dst_dir):
             if name != _nfc(name) and _nfc(name) in composed:
+                older, newer = (os.path.join(dst_dir, n) for n in (name, _nfc(name)))
                 try:
-                    os.remove(os.path.join(dst_dir, name))
+                    if not os.path.exists(newer):
+                        continue        # it couldn't be copied: better the older copy than none
+                    if os.path.samefile(older, newer):
+                        os.rename(older, newer)     # a Mac's disks see one file here, and only its name is old
+                    else:
+                        os.remove(older)
                     log(f"Replaced older decomposed copy of {_nfc(name)}")
                 except OSError as e:
                     stats.errors += 1

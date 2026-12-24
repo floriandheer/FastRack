@@ -169,6 +169,7 @@ def test_a_trackpad_swipe_scrolls_the_grid(app, tk_window):
         settle(tk_window, 0.3)
         bbox = app.grid_canvas.bbox("all")
         assert bbox[3] - bbox[1] > app.grid_canvas.winfo_height()      # more cards than fit
+        app.grid_canvas.yview_moveto(0)                 # the selected card, as high as this window on a Mac, was put in view
         assert app.grid_canvas.yview()[0] == 0.0
 
         app.grid_canvas.event_generate("<TouchpadScroll>", delta=(-5) & 0xFFFF)      # swipe up: view moves down

@@ -109,7 +109,7 @@ RowLayout {
                             color: cellArea.containsMouse ? Theme.hover : "transparent"
                             Column { anchors.centerIn: parent
                                 Glyph { anchors.horizontalCenter: parent.horizontalCenter; text: cell.modelData.glyph || (cellArea.containsMouse ? "+" : "\u00b7"); color: cell.modelData.glyph ? Theme.ink(cell.modelData.color) : Theme.muted; size: 18 }
-                                Text { visible: text !== ""; width: cell.width - 6; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: cell.modelData.text; color: Theme.muted; font.pixelSize: 10 } }
+                                Text { visible: text !== ""; width: cell.width - 6; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: cell.modelData.text; color: Theme.muted; font.pixelSize: 10 } }
                             MouseArea { id: cellArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onEntered: page.hint(cell.modelData.hint); onExited: page.hint(""); onClicked: page.map.editPlace(row.modelData.key, cell.modelData.location) }
                         }
                     }

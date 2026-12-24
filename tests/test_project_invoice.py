@@ -208,6 +208,24 @@ def test_invoice_shortcut_prefers_an_outgoing_folder(tmp_path, monkeypatch):
     assert not (folder / "_LIBRARY").exists()
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="Windows has its .lnk")
+def test_a_mac_gets_a_link_that_finder_opens(tmp_path):
+    from invoice_manager.core.filer import create_shortcut
+    from invoice_manager.order_project_linker import _find_library_invoice_link, _resolve_shortcut_target
+    pdf, library = tmp_path / "3D_261220_Factuur012_StudioLtd.pdf", tmp_path / "Project/_LIBRARY"
+    library.mkdir(parents=True)
+    pdf.write_bytes(b"%PDF")
+    (library / "3D_261220_Factuur012_StudioLtd.lnk").write_bytes(b"")       # from Windows, in a synced folder
+    assert _resolve_shortcut_target(_find_library_invoice_link(library)) is None
+    for _again in range(2):
+        link = create_shortcut(library / f"{pdf.stem}.lnk", pdf)
+        assert link == library / pdf.name == _find_library_invoice_link(library)
+        assert link.read_bytes() == b"%PDF" and _resolve_shortcut_target(link).samefile(pdf)
+    assert project_workflow.invoice_filed(project_workflow.ProjectProbe({"metadata": {}}, str(library.parent))).done
+    pdf.unlink()
+    assert _resolve_shortcut_target(link) is None
+
+
 def test_missing_project_folder_never_fails_the_invoice(tmp_path):
     from invoice_manager.sections.compose import link_invoice_into_project
     assert link_invoice_into_project(tmp_path / "x.pdf", tmp_path / "gone") is None

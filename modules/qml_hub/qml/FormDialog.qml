@@ -24,9 +24,10 @@ Popup {
 
     onSpecChanged: {
         if (spec.title === undefined) return
-        items = many ? spec.items.map(i => Object.assign({}, i)) : []
-        at = many ? (items.length ? spec.start || 0 : -1) : 0
-        v = many ? (items[at] || {}) : Object.assign({}, spec.values)
+        const list = spec.items !== undefined       // `many` only follows after this
+        items = list ? spec.items.map(i => Object.assign({}, i)) : []
+        at = list ? (items.length ? spec.start || 0 : -1) : 0
+        v = list ? (items[at] || {}) : Object.assign({}, spec.values)
         fields.model = null
         fields.model = spec.fields
         Qt.callLater(focusFirst)

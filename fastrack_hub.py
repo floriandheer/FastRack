@@ -30,6 +30,7 @@ def create(live=True):
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("floriandheer.fastrack")
+    system.call_it("FastRack")
     app = QApplication.instance() or QApplication(sys.argv[:1])
     app.setWindowIcon(QIcon(str(ROOT / "assets" / ("Fastrack_AppIcon.png" if system.MAC else "Favicon_FlorianDheer.ico"))))
     system.setup(app)
@@ -50,6 +51,8 @@ def create(live=True):
 
 def main():
     import qt_setup
+    from shared_tool_command import find_homebrew, use_qml
+    find_homebrew()
     if not qt_setup.ready():
         return qt_setup.show(sys.argv)
     copy = "--copy" in sys.argv
@@ -57,7 +60,6 @@ def main():
         from qml_hub.snapshot import use_snapshot
         use_snapshot()
     from shared_logging import LOG_DIR, prune_logs, setup_logging
-    from shared_tool_command import use_qml
     logger = setup_logging("pipeline")
     os.makedirs(LOG_DIR, exist_ok=True)
     crash = open(os.path.join(LOG_DIR, "crash.log"), "a", encoding="utf-8")

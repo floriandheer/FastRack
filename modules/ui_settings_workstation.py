@@ -11,6 +11,7 @@ from tkinter import ttk, messagebox, font
 from ui_theme import COLORS
 from shared_color_button import make_button
 from shared_logging import get_logger
+from shared_open_path import open_terminal
 
 logger = get_logger("pipeline")
 
@@ -162,8 +163,7 @@ class WorkstationSettingsMixin:
             status_text = app.why
         else:
             icon, icon_color = "✗", "#ef4444"
-            method = "winget" if app.install_method == "winget" else "manual"
-            status_text = f"missing ({method}) — {app.why}"
+            status_text = f"missing ({app.effective_method()}) — {app.why}"
 
         # Pack the buttons first (side=RIGHT) so they are always
         # visible; the status label fills whatever space remains and wraps.
@@ -276,19 +276,7 @@ class WorkstationSettingsMixin:
                     creationflags=subprocess.CREATE_NEW_CONSOLE,
                 )
             elif sys.platform == "darwin":
-                import shlex
-                import tempfile
-                script_body = (
-                    "#!/bin/bash\n"
-                    f"cd {shlex.quote(project_root)}\n"
-                    f"{shlex.quote(exe)} {shlex.quote(script_path)} --step apps\n"
-                    'echo\necho "Press Enter to close..."\nread\n'
-                )
-                fd, tmp_path = tempfile.mkstemp(suffix=".command")
-                with os.fdopen(fd, "w", encoding="utf-8") as f:
-                    f.write(script_body)
-                os.chmod(tmp_path, 0o755)
-                subprocess.Popen(["open", tmp_path])
+                open_terminal([exe, script_path, "--step", "apps"], project_root)
             else:
                 messagebox.showwarning(
                     "Not Supported",

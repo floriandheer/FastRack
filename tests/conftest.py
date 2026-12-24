@@ -1,6 +1,7 @@
 """Shared test fixtures."""
 
 import atexit
+import gc
 import os
 import shutil
 import site
@@ -63,3 +64,12 @@ def tk_window(_tk_session_root):
     window.withdraw()
     yield window
     window.destroy()
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item):
+    """What a window leaves behind (fonts, pictures) goes right after its test. Python does that at any later moment otherwise,
+    also in a thread of another test, where each of them waits a second for a main loop that a test doesn't have."""
+    yield
+    if "tk_window" in getattr(item, "fixturenames", ()):
+        gc.collect()

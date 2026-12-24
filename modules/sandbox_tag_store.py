@@ -13,6 +13,7 @@ from pathlib import Path
 from datetime import datetime
 from typing import Dict, List, Optional
 
+from project_paths import path_key
 from shared_logging import get_logger
 from shared_appdata import get_appdata_path
 from shared_json_store import UnreadableJSON, read_json, write_json
@@ -48,8 +49,10 @@ class SandboxTagStore:
         unreadable one gives an empty store this session that is never saved
         over the file."""
         try:
-            return read_json(self.store_path, default=self._create_empty,
+            data = read_json(self.store_path, default=self._create_empty,
                              valid=lambda d: isinstance(d, dict) and isinstance(d.get("tags"), dict))
+            data["tags"] = {path_key(path): tags for path, tags in data["tags"].items()}
+            return data
         except UnreadableJSON as e:
             logger.error(f"Error loading sandbox tag store: {e}")
             return self._create_empty()
@@ -64,7 +67,7 @@ class SandboxTagStore:
     @staticmethod
     def normalize(path: str) -> str:
         """Normalize a path for use as a dict key (case/slash-insensitive)."""
-        return os.path.normcase(os.path.abspath(path))
+        return path_key(os.path.normcase(os.path.abspath(path)))
 
     def get_tags(self, path: str) -> List[str]:
         return list(self.data["tags"].get(self.normalize(path), []))

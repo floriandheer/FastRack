@@ -1,6 +1,7 @@
 """More of the Qt Quick hub: mouse, selection, windows and what runs in the background. See test_qml_hub.py."""
 import ctypes
 import importlib
+import json
 import os
 import subprocess
 import sys
@@ -249,6 +250,37 @@ def test_overview_and_sandbox_on_top(env):
     key(env, Qt.Key_O, Qt.ShiftModifier)
     assert hub.view == "overview" and w.property("panel") == "categories"
     assert env.warnings == []
+
+
+def test_the_sandbox_gives_the_keys_back(env):
+    """After its filter, the tags, a note or a click on a file, as on the pages with projects."""
+    note = env.work / "_Sandbox" / "keys.txt"
+    for file in (note, note.with_name("other.txt")):
+        file.write_text("one")
+    key(env, Qt.Key_O, Qt.ShiftModifier)
+    keys = env.window.activeFocusItem()
+    env.hub.select("SANDBOX", False)
+    box = env.hub.sandbox
+    box.setView("view_mode", "list")
+    box.reload()
+    box.select(str(note))
+    QTest.qWait(40)
+
+    def field(name, value):
+        return next(iter(items(env.window.contentItem(), lambda i: str(i.property(name)).startswith(value))))
+    search = field("placeholderText", "Filter by name")
+    for item, k in ((search, Qt.Key_Escape), (search, Qt.Key_Return), (search, Qt.Key_Down),
+                    (field("placeholderText", "comma-separated"), Qt.Key_Escape), (field("target", str(note)), Qt.Key_Escape)):
+        item.forceActiveFocus()
+        assert env.window.activeFocusItem() is not keys
+        key(env, k)
+        assert env.window.activeFocusItem() is keys, item.property("placeholderText")
+    key(env, Qt.Key_Slash)
+    assert search.property("activeFocus")
+    click(env, field("text", "other.txt"))
+    key(env, Qt.Key_T)
+    assert box.gridView, "T is a key again, not a letter in the field"
+    box.setView("view_mode", "list")
 
 
 def test_overview_removed_in_settings(env, monkeypatch):
@@ -627,6 +659,13 @@ def test_header_and_the_keys_at_the_bottom(env):
     assert {c for c, t in said.items() if "F: star" in t} == {"VISUAL", "OVERVIEW"}
     assert {c for c, t in said.items() if "list or grid" in t} == {"VISUAL", "SANDBOX"}
     assert named(env, "exit") is None and named(env, "logs")     # a window has its own X
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="a Mac's keys")
+def test_hints_name_the_keys_of_a_mac(env):
+    for text, there in (("New project (Ctrl+N)", "New project (\u2318N)"), ("Refresh what's on screen (F5)", "Refresh what's on screen (\u2318R)"),
+                        ("Show in Explorer   Ctrl+E", "Show in Finder   \u2318E"), ("Back (Backspace)", "Back (\u232b)"), ("1/125 s (F5.6)", "1/125 s (F5.6)")):
+        assert theme(env, f"Theme.keys({json.dumps(text)})") == there
 
 
 def test_list_in_a_small_window(env):

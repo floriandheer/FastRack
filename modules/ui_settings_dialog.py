@@ -462,18 +462,18 @@ class SettingsDialog(
 
     def _reset_defaults(self):
         """Reset to default values."""
+        defaults = self.settings.DEFAULT_CONFIG
         if messagebox.askyesno(
             "Reset Defaults",
             "Reset all settings to default values?\n\n"
             "This will reset:\n"
-            "- Active Drive: I:\n"
-            "- Active Base: D:\\_work\\Active\n"
-            "- Archive Base: D:\\_work\\Archive\n"
+            f"- Active Drive: {defaults['drives']['work']}\n"
+            f"- Active Base: {defaults['drives']['active_base']}\n"
+            f"- Archive Base: {defaults['drives']['archive_base']}\n"
             "- All software version defaults",
             parent=self.dialog
         ):
             # Reset paths from DEFAULT_CONFIG
-            defaults = self.settings.DEFAULT_CONFIG
             self.work_drive_var.set(defaults["drives"]["work"])
             self.active_base_var.set(defaults["drives"]["active_base"])
             self.archive_base_var.set(defaults["drives"]["archive_base"])

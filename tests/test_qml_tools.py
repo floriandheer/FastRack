@@ -142,12 +142,27 @@ def test_tool_opens(reports, tool, light):
     fine(run)
     assert run.code == 0
     assert run.cut == [], "buttons and fields that can't be seen whole"
+    if sys.platform == "darwin":
+        names = {s["name"] for s in SPECS if s.get("module") == f"PipelineScript_{tool}"}
+        assert run.called in (names or {"FastRack"}), "in the Dock and the menu bar, not Python"
     picture = QImage(run.shots["window"])
     assert picture.width() > 300 and picture.height() > 150
     # The page's corners: dark in dark mode, light in light mode, whatever colours the tool asked for.
     w, h = picture.width() - 4, picture.height() - 4
     values = [picture.pixelColor(x, y).lightness() for x, y in ((3, 3), (w, 3), (3, h), (w, h))]
     assert min(values) > 200 if light else max(values) < 60, values
+
+
+def test_a_script_that_is_in_the_list_more_than_once(monkeypatch):
+    """The five of Channels are one script with other arguments. Each has its own icon, colour and name."""
+    from qml_hub.toolhost import Host
+    script = str(MODULES / "PipelineScript_Business_Channels.py")
+    for channel, name in (("social", "Social post"), ("portfolio", "Portfolio")):
+        monkeypatch.setattr(sys, "argv", [script, "--channel", channel, "a folder"])
+        (icon, colour), called = Host._find()
+        assert (called, colour) == (name, pipeline_categories.CATEGORIES["Business"]["color"]) and icon
+    monkeypatch.setattr(sys, "argv", [script])
+    assert Host._find()[1], "without arguments it is still one of them"
 
 
 @pytest.mark.parametrize("tool", SAY)
@@ -431,9 +446,9 @@ def test_one_click_run_without_a_window(tmp_path):
     box = tmp_path / "run"
     song = box / "music/song.mp3"
     xml = f"""<?xml version="1.0" encoding="UTF-8"?>
-<plist version="1.0"><dict><key>Major Version</key><integer>1</integer><key>Music Folder</key><string>file://localhost/{(box / "music").as_posix()}/</string>
+<plist version="1.0"><dict><key>Major Version</key><integer>1</integer><key>Music Folder</key><string>file://localhost/{(box / "music").as_posix().lstrip("/")}/</string>
 <key>Tracks</key><dict><key>1</key><dict><key>Track ID</key><integer>1</integer><key>Name</key><string>Song</string><key>Artist</key><string>Me</string>
-<key>Location</key><string>file://localhost/{song.as_posix()}</string></dict></dict>
+<key>Location</key><string>file://localhost/{song.as_posix().lstrip("/")}</string></dict></dict>
 <key>Playlists</key><array><dict><key>Name</key><string>1 Set</string><key>Playlist ID</key><integer>7</integer>
 <key>Playlist Items</key><array><dict><key>Track ID</key><integer>1</integer></dict></array></dict></array></dict></plist>"""
     settings = {"itunes_xml_path": str(box / "itunes.xml"), "dj_library_path_local": str(box / "dj"),
@@ -476,6 +491,34 @@ root.destroy()
     done = subprocess.run([sys._base_executable, str(MODULES / "qml_hub/tool.py"), str(script)], capture_output=True, text=True,
                           env=dict(os.environ, FASTRACK_UI="qml", QT_QPA_PLATFORM="offscreen"), timeout=25)
     assert done.stdout.split() == ["qml_hub.tkqt", "True", "True"], done.stdout + done.stderr
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="a Mac's Dock")
+def test_a_tool_over_a_fullscreen_hub_has_no_icon_in_the_dock(tmp_path):
+    """With an icon, a Mac shows its windows on another desktop, and stays there when they close."""
+    script, config = tmp_path / "PipelineScript_X.py", tmp_path / "config.json"
+    script.write_text(f"""import json, tkinter as tk
+from pathlib import Path
+from qml_hub.system import _mac
+root, seen, hub = tk.Tk(), [], Path({str(config)!r})
+root.withdraw()
+
+def look(then=None):
+    seen.append("without" if _mac(_mac(b"NSApplication", b"sharedApplication"), b"activationPolicy") else "with")
+    root.after(1300, look) if then else root.destroy()
+    if then:
+        hub.write_text(json.dumps(then))
+root.after(50, look, {{"qml_fullscreen": False}})
+root.mainloop()
+print(*seen)
+""", encoding="utf-8")
+    seen = {}
+    for fullscreen in (True, False):
+        config.write_text(json.dumps({"qml_fullscreen": fullscreen}))
+        done = subprocess.run([sys.executable, str(MODULES / "qml_hub/tool.py"), str(script)], capture_output=True, text=True, timeout=25,
+                              env=dict(os.environ, FASTRACK_UI="qml", QT_QPA_PLATFORM="cocoa", FASTRACK_APPDATA=str(tmp_path)))
+        seen[fullscreen] = done.stdout.split() or done.stderr
+    assert seen == {True: ["without", "with"], False: ["with", "with"]}, "it gets one when the hub is a window again"
 
 
 def test_every_way_to_start_a_tool(monkeypatch, tmp_path):

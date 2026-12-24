@@ -94,6 +94,16 @@ def test_rename_keeps_order_suffix_and_sanitizes_display_name(work):
     work.db.rename_project.assert_called_once_with("p", "New:Name", new_path=str(target), new_base_directory=None)
 
 
+@pytest.mark.parametrize("on_disk, listed, new", [
+    ("Logo", "Logo", "logo"), ("Cafe\u0301", "Caf\u00e9", "Terrasse"), ("Cafe\u0301", "Cafe\u0301", "Caf\u00e9 2")])
+def test_rename_only_the_capitals_or_a_name_with_an_accent(work, on_disk, listed, new):
+    source = work.source.rename(work.source.with_name(f"2025-03-01_Acme_{on_disk}"))
+    work.project.update(path=str(source), project_name=listed)
+    target = ops.rename(work.project, new, work.db, lambda: work.settings)
+    assert [f.name for f in target.parent.iterdir()] == [f"2025-03-01_Acme_{new}"]
+    work.db.rename_project.assert_called_once_with("p", new, new_path=str(target), new_base_directory=None)
+
+
 def test_promotion_preserves_project_identity_and_clears_the_flag(work):
     work.project["metadata"]["is_sandbox"] = True
     directory = work.source.parent / "_Personal"

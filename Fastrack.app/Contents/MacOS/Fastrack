@@ -1,3 +1,8 @@
 #!/bin/bash
+here="$(cd "${0%/*}" && pwd)"
 cd "/Users/flori/Documents/GitHub/FastRack"
-exec arch -arm64 "/usr/local/bin/python3" "/Users/flori/Documents/GitHub/FastRack/fastrack_hub.py"
+if [ -x "$here/Python" ]; then     # one icon in the Dock: see make_shortcut.py
+    export __PYVENV_LAUNCHER__="/Library/Frameworks/Python.framework/Versions/3.14/bin/python3"
+    exec arch -arm64 "$here/Python" "/Users/flori/Documents/GitHub/FastRack/fastrack_hub.py" "$@"
+fi
+exec arch -arm64 "/usr/local/bin/python3" "/Users/flori/Documents/GitHub/FastRack/fastrack_hub.py" "$@"

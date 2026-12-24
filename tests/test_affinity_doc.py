@@ -6,6 +6,7 @@ header, #Fil blocks, #FT file table, Thmb and Meta trailer.
 
 from __future__ import annotations
 
+import os
 import struct
 import sys
 import zlib
@@ -99,7 +100,7 @@ def test_relink_points_every_link_at_new_picture(tmp_path, mark):
     ft, thmb = sad._file_table(d)
     doc = next(sad._read_block(d, e) for e in sad._entries(d, ft, thmb) if e.kind == 1)
     assert b"+NFRI\x0c\x00\x00\x00DSC_0060.jpg" in doc
-    rel = b"..\\_export\\DSC_0060.jpg"
+    rel = os.path.join("..", "_export", "DSC_0060.jpg").encode()
     assert b"+htaP" + struct.pack("<I", len(rel)) + rel in doc
     i = doc.find(b"zslF")
     assert struct.unpack_from("<Q", doc, i + 4)[0] == 0  # size/time zeroed -> "Modified"

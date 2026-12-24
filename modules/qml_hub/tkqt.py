@@ -187,10 +187,11 @@ _metrics = {}
 
 
 def _qt_font(value):
-    family, size, bold, _italic, _struck = _font(value)
+    family, size, bold, italic, _struck = _font(value)
     font = QFont(family)
     font.setPixelSize(size)
     font.setBold(bold)
+    font.setItalic(italic)
     return font
 
 
@@ -1196,6 +1197,7 @@ class Toplevel(Window):
     def __init__(self, master=None, **o):
         self._popup, self._tip, self._at = None, False, None
         self._user_size = self._given_size = None        # what the user dragged it to; what we made it
+        self._from = None       # the window in use when it opened
         super().__init__(self._over(master), **o)
         _shown.append(self)
         self._schedule()
@@ -1336,8 +1338,15 @@ class Toplevel(Window):
             room = next((s.availableGeometry() for s in QGuiApplication.screens() if s.geometry().contains(x, y)), room)
             window.setFramePosition(QPoint(max(room.x(), min(x, room.right() - w)), max(room.y(), min(y, room.bottom() - h - 40))))
         if not window.isVisible():
+            self._from = QGuiApplication.focusWindow()
             window.setVisible(True)
             window.requestActivate()
+
+    def _next(self):
+        """The windows that can have the keys when this one closes, if it has them."""
+        if QGuiApplication.focusWindow() is not self._popup:
+            return ()
+        return self._from, self._popup.transientParent(), _host(self.master)
 
     def _focus_first(self):
         """The first field, when the window didn't choose one itself."""
@@ -1364,7 +1373,9 @@ class Toplevel(Window):
     @_ui
     def withdraw(self):
         self._hidden = True
+        after = self._next()
         self._popup.setProperty("visible", False)
+        system.keys_to(*after)
 
     @_ui
     def deiconify(self):
@@ -1376,12 +1387,14 @@ class Toplevel(Window):
     def destroy(self):
         if not self._alive:
             return
+        after = self._next()
         popup, self._popup = self._popup, None
         if self in _shown:
             _shown.remove(self)
         self._fire_closed = getattr(self, "_fire_closed", [])
         super().destroy()
         popup.setProperty("visible", False)
+        system.keys_to(*after)
         popup.deleteLater()
         for quit_loop in self._fire_closed:
             quit_loop()

@@ -29,7 +29,7 @@ Column {
         width: parent.width
         height: Math.min(message.implicitHeight, 380)
         contentWidth: availableWidth
-        Text { id: message; width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: body.q.message || ""; color: Theme.muted; font.pixelSize: 14 }
+        Text { id: message; width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: Theme.keys(body.q.message || ""); color: Theme.muted; font.pixelSize: 14 }
     }
     Field { id: entry; visible: body.q.kind === "text"; width: parent.width; onAccepted: body.reply(0); Keys.onEscapePressed: body.reply(-1) }
     Row {

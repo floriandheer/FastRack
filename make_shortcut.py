@@ -143,12 +143,28 @@ def build_mac_app() -> None:
     # launches while terminal launches worked.
     machine = platform.machine()
     arch_prefix = f"arch -{machine} " if machine in ("arm64", "x86_64") else ""
+    # A Mac knows a running program by the app it was started in. Through a link
+    # in here that is Fastrack.app; as python3 it is "Python", with an icon of its
+    # own in the Dock next to this one. Python then has to be told where it is.
+    program = os.path.join(sys.base_prefix, "Resources", "Python.app", "Contents", "MacOS", "Python")
+    link = os.path.join(macos_dir, "Python")
+    if os.path.lexists(link):
+        os.remove(link)
+    if os.path.exists(program):
+        os.symlink(program, link)
+    in_venv = sys.prefix != sys.base_prefix
+    python = sys.executable if in_venv else os.path.join(sys.base_prefix, "bin", "python3")
     launcher_path = os.path.join(macos_dir, "Fastrack")
     with open(launcher_path, "w", encoding="utf-8") as f:
         f.write(
             "#!/bin/bash\n"
+            'here="$(cd "${0%/*}" && pwd)"\n'
             f'cd "{SCRIPT_DIR}"\n'
-            f'exec {arch_prefix}"{sys.executable}" "{TARGET_SCRIPT}"\n'
+            'if [ -x "$here/Python" ]; then     # one icon in the Dock: see make_shortcut.py\n'
+            f'    export __PYVENV_LAUNCHER__="{python}"\n'
+            f'    exec {arch_prefix}"$here/Python" "{TARGET_SCRIPT}" "$@"\n'
+            "fi\n"
+            f'exec {arch_prefix}"{sys.executable}" "{TARGET_SCRIPT}" "$@"\n'
         )
     os.chmod(launcher_path, 0o755)
 

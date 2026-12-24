@@ -8,12 +8,12 @@ Window {
     required property var project
     width: 260; height: column.height + 28
     // Named one by one: with "on top" added, Qt leaves out the title bar unless it is asked for.
-    flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint | Qt.WindowStaysOnTopHint
+    flags: Qt.Window | Theme.inFront | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinimizeButtonHint | Qt.WindowCloseButtonHint | Qt.WindowStaysOnTopHint
     minimumWidth: 260; maximumWidth: 260; minimumHeight: column.height + 28; maximumHeight: column.height + 28
     title: project.name || "Project"
     color: Theme.bg
     visible: true
-    onClosing: deck.destroy()
+    onClosing: { if (active) hub.takeKeys(); deck.destroy() }
     Item { focus: true; Keys.onEscapePressed: deck.close() }
     Column {
         id: column

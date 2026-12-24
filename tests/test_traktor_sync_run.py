@@ -17,8 +17,7 @@ import traktor_sync_names as names_mod  # noqa: E402
 from test_traktor_tags import _xml  # noqa: E402
 
 pytestmark = pytest.mark.skipif(
-    sys.platform != "win32" or not all(shutil.which(t) for t in ("ffmpeg", "ffprobe", "metaflac")),
-    reason="needs Windows path semantics, ffmpeg and metaflac")
+    not all(shutil.which(t) for t in ("ffmpeg", "ffprobe", "metaflac")), reason="needs ffmpeg and metaflac")
 
 
 def _song(path, title, pitch):

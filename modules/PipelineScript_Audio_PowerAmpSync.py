@@ -1431,7 +1431,7 @@ class PowerAmpSyncApp:
             self.analysis_text.insert(tk.END, "To enable ADB sync, download Android Platform Tools:\n")
             self.analysis_text.insert(tk.END, "https://developer.android.com/tools/releases/platform-tools\n\n")
             self.analysis_text.insert(tk.END, f"Extract to: {LOCAL_ADB_DIR}\n\n")
-            self.analysis_text.insert(tk.END, "The folder should contain adb.exe, fastboot.exe, etc.\n")
+            self.analysis_text.insert(tk.END, "The folder should contain adb, fastboot, etc.\n")
             return
 
         devices = self._list_adb_devices()
@@ -1570,7 +1570,8 @@ TROUBLESHOOTING
                     "FFmpeg is required for audio conversion but was not found.\n\n"
                     "Install FFmpeg:\n"
                     "- Windows: https://ffmpeg.org/download.html\n"
-                    "- Or use: winget install ffmpeg\n\n"
+                    "- Or use: winget install ffmpeg\n"
+                    "- macOS: brew install ffmpeg\n\n"
                     "After installing, restart the application."
                 )
                 self.root.after(100, lambda: self.convert_opus_var.set(False))

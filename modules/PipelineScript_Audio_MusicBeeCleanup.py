@@ -119,7 +119,10 @@ class CleanupApp:
             row=3, column=0, sticky="ew")
 
         root.protocol("WM_DELETE_WINDOW", self._on_close)
-        root.after(200, self._start_scan)
+        if self.xml_var.get():
+            root.after(200, self._start_scan)
+        else:
+            self.status_var.set("Choose MusicBee's iTunes XML with Browse, then press Scan")
 
     # ------------------------------------------------------------------ UI
 

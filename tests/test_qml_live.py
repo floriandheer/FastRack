@@ -108,7 +108,7 @@ def run(tmp_path_factory):
     project = work / "Visual/2026-03-01_Voorbeeld_Lamp"
     incoming = books / f"{YEAR}/Q{QUARTER}/Binnenkomend"
     for path in (profile / "global_invoice", profile / "wc_monitor", home, project, work / "Photo/2026-04-02_Ghent_Evening/RAW",
-                 work / "Realtime", work / "_Sandbox", folder / "archive", incoming):
+                 work / "Realtime", work / "_Sandbox", folder / "archive", folder / "software", incoming):
         path.mkdir(parents=True)
     from invoice_manager import incoming_scanner
     from invoice_manager.core.registry import InvoiceRegistry
@@ -134,6 +134,7 @@ def run(tmp_path_factory):
     (profile / "rack_config.json").write_text(json.dumps({
         "drives": {"work": str(work), "active_base": str(work), "archive_base": str(folder / "archive")},
         "business": {"boekhouding_base": str(books), "invoice_db_path": str(books / "invoices.sqlite"), "soffice_path": ""},
+        "software_sync": {"mapped_software_path": str(folder / "software"), "launchers_base_path": str(folder / "software")},
         "profile_backup": {"enabled": True, "folder": str(folder / "backups"), "keep": 5}}))
     (profile / "global_invoice/config.json").write_text((ROOT / "modules/invoice_manager/core/config.json.example").read_text(encoding="utf-8"),
                                                         encoding="utf-8")

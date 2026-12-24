@@ -191,7 +191,7 @@ def test_settings_save(env, tmp_path, monkeypatch):
     env.hub.openSettings("")
     window = env.hub._settings_window
     book = next(w for w in window.winfo_children() if isinstance(w, tkqt.Notebook))
-    for i in range(7):
+    for i in range(len(book.tabs())):           # a Mac has none for the Startup Apps
         book.select(i)
         QTest.qWait(40)
     dialog = window._protocols["WM_DELETE_WINDOW"].__self__
@@ -204,6 +204,30 @@ def test_settings_save(env, tmp_path, monkeypatch):
     assert not window.winfo_exists()
     assert "Making" in str(env.hub.sidebar)
     assert not env.warnings, env.warnings[:5]
+
+
+def test_no_text_is_cut_off(env):
+    """A label is as wide as its text: also in italics, and for the long paths of a Mac."""
+    from qml_hub import tkqt
+
+    def cut(label):
+        return [i.property("text") for i in items(label._item, lambda i: i.property("truncated") is True)]
+    window = tkqt.Toplevel(env.hub.root)
+    said = "Mapped drive path for software config sync (e.g. P:\\Software)"
+    labels = [tkqt.Label(window, text=said, font=("Segoe UI", size, style)) for size in (8, 9, 10, 12) for style in ("", "italic", "bold italic")]
+    for label in labels:
+        label.pack()
+    QTest.qWait(60)
+    assert [t for label in labels for t in cut(label)] == []
+    window.destroy()
+    env.hub.openSettings("")
+    window = env.hub._settings_window
+    next(w for w in window.winfo_children() if isinstance(w, tkqt.Notebook)).select(1)
+    QTest.qWait(60)
+    paths = [label for row in window._protocols["WM_DELETE_WINDOW"].__self__.category_labels.values() for label in row.values()]
+    assert len(paths) > 10 and [t for label in paths for t in cut(label)] == []
+    window._close_asked()
+    QTest.qWait(40)
 
 
 def test_photo_settings_escape(env):
@@ -477,6 +501,19 @@ def test_closing_the_hub_closes_its_own_window(popped_out, monkeypatch):
     assert env.hub.config_manager.config["business_window"]["box"] == [50, 40, 900, 600], "the next time it is there again"
 
 
+def test_business_refreshes_in_its_own_window(popped_out, monkeypatch):
+    env, seen = popped_out, []
+    monkeypatch.setattr(env.manager, "_reload_active", lambda: seen.append("again"))
+    window = own_window()
+    window.requestActivate()
+    QTest.qWait(40)
+    QTest.keyClick(window, Qt.Key_F5)
+    assert seen == ["again"]
+    if sys.platform == "darwin":
+        QTest.keyClick(window, Qt.Key_R, Qt.ControlModifier)        # the key that a Mac's hints name
+        assert seen == ["again"] * 2
+
+
 def framed(window):
     flags = window.flags()
     return bool(flags & Qt.WindowTitleHint and flags & Qt.WindowCloseButtonHint and not flags & Qt.FramelessWindowHint)
@@ -506,6 +543,96 @@ def test_windows_have_title_bars(env):
     assert not record.winfo_exists() and tkqt.front() is env.window
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="a Mac's desktops")
+def test_windows_come_over_a_fullscreen_hub(popped_out):
+    """Without this flag a Mac gives each of them a desktop of its own while the hub is fullscreen, also the small one."""
+    from PySide6.QtGui import QGuiApplication
+    env = popped_out
+    pid = make(env, name="Over")["id"]
+    env.window.metaObject().invokeMethod(env.window, "openDeck", Q_ARG("QVariant", pid))
+    record = env.tracker.open_project_record(pid)
+    env.hub.openSettings("PHOTO")
+    QTest.qWait(100)
+    windows = {w.title(): bool(w.flags() & Qt.CustomizeWindowHint) for w in QGuiApplication.topLevelWindows() if w.isVisible()}
+    env.hub._settings_window._close_asked()
+    record.destroy()
+    next(w for w in QGuiApplication.topLevelWindows() if w.title() == "Over").close()
+    env.tracker.db.remove_synced_projects([pid])
+    QTest.qWait(40)
+    assert windows == {"Hub under test": False, "Business": True, "Over": True, record.title(): True, "Photo Settings": True}
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Windows does this by itself")
+def test_the_window_in_use_gets_the_keys_back(env, monkeypatch):
+    """A Mac chooses the next window itself when one closes: often the hub, and after a folder picker none."""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtGui import QGuiApplication
+    from PySide6.QtWidgets import QApplication, QFileDialog
+    from qml_hub import tkqt
+    dialogs = env.hub.dialogs
+    monkeypatch.setattr(dialogs, "auto", None)
+
+    def has_keys(window):
+        QTest.qWait(30)
+        return QGuiApplication.focusWindow() is window._popup
+
+    def cancel():
+        for picker in QApplication.topLevelWidgets():
+            if isinstance(picker, QFileDialog):
+                picker.reject()
+    env.hub.openSettings("")
+    QTest.qWait(80)
+    settings, record = env.hub._settings_window, env.tracker.open_project_record(make(env, name="Keys")["id"])
+    QTest.qWait(80)
+    for window in (record, settings):
+        window.lift()
+        assert has_keys(window)
+        QTimer.singleShot(60, lambda: dialogs.answer(0, ""))
+        dialogs.ask("message", "Really?", "Sure?")
+        assert has_keys(window), "after a question"
+        child = tkqt.Toplevel(window)
+        assert has_keys(child)
+        child.destroy()
+        assert has_keys(window), "after a window that was opened from it"
+        QTimer.singleShot(60, cancel)
+        assert dialogs._pick("folder")(initialdir=str(env.work)) == ""
+        assert has_keys(window), "after a folder picker"
+    record.destroy()
+    assert has_keys(settings), "the record didn't have them"
+    settings._close_asked()
+    QTest.qWait(40)
+    assert QGuiApplication.focusWindow() is env.window
+
+
+def test_the_hub_gets_the_keys_of_the_small_window_and_business(popped_out, monkeypatch):
+    """The screen of the tests gives them to the hub by itself, so look who is asked to."""
+    from PySide6.QtGui import QGuiApplication
+    from qml_hub import system
+    env, asked = popped_out, []
+    monkeypatch.setattr(system, "keys_to", lambda *windows: asked.extend(windows))
+    pid = env.tracker.db.get_all_projects()[0]["id"]
+
+    def close(window, in_use):
+        in_use.requestActivate()
+        QTest.qWait(40)
+        assert in_use.isActive()
+        window.close()
+        QTest.qWait(40)
+
+    def small():
+        before = set(QGuiApplication.topLevelWindows())
+        env.window.metaObject().invokeMethod(env.window, "openDeck", Q_ARG("QVariant", pid))
+        QTest.qWait(40)
+        return next(w for w in QGuiApplication.topLevelWindows() if w not in before and w.isVisible())
+    close(small(), own_window())
+    assert asked == [], "another window had them, and keeps them"
+    window = small()
+    close(window, window)
+    assert asked == [env.window]
+    close(own_window(), own_window())
+    assert asked == [env.window] * 2 and not env.hub.business.apart
+
+
 def test_an_open_window_follows_light_mode(env):
     env.hub.openSettings("PHOTO")
     QTest.qWait(80)
@@ -522,6 +649,31 @@ def test_an_open_window_follows_light_mode(env):
     assert window._popup.color().name() == dark
     window._close_asked()
     QTest.qWait(40)
+
+
+def test_light_colours_stay_right_after_a_window_closes(env):
+    """The colours that are remembered are copies: the first label that asked for one is gone by the next window."""
+    from qml_hub import tkqt
+    inks = ["#58a6ff", "#8b949e", "#1f2328", "#000000"]        # the last two can be read as they are
+
+    def shown():
+        window = tkqt.Toplevel(env.hub.root)
+        for ink in inks:
+            tkqt.Label(window, text=ink, fg=ink, bg="#0d1117").pack()
+        QTest.qWait(80)
+        texts = items(front().contentItem(), lambda i: i.metaObject().className() == "QQuickText" and i.property("text") in inks)
+        colours = {t.property("text"): t.property("color").name() for t in texts}
+        window.destroy()
+        QTest.qWait(80)
+        return colours
+    env.warnings.clear()
+    env.hub.setLight(True)
+    try:
+        first, second = shown(), shown()
+    finally:
+        env.hub.setLight(False)
+    assert first == second and first["#1f2328"] == "#1f2328" and first["#000000"] == "#000000"
+    assert not env.warnings, env.warnings[:5]
 
 
 def test_a_question_shows_over_the_window_that_asks(env, monkeypatch):

@@ -218,7 +218,7 @@ class ChannelsApp:
             btn.configure(bg=ACCENT_DARK if k == key else BG_RAISED_2)
         spec = self.spec
         self.title_label.configure(text=f"{spec['icon']}  {spec['name']} - {spec['description']}")
-        source = spec["source"].replace("/", "\\")
+        source = os.path.normpath(spec["source"])
         if self.is_site:
             self.how_label.configure(text=(
                 f"Put the finished, web-ready files in the project's {source} folder. Publish links "
@@ -247,8 +247,10 @@ class ChannelsApp:
         site = self.spec["site"]
         self.root_dir = ch.site_root(site)
         if self.root_dir is None:
-            self.site_label.configure(text=f"The {site} WordPress folder wasn't found (in Web\\_Personal\\{site}\\"
-                                           f"02_Development or {ch.laragon_www() / site}).", fg=ERROR)
+            places = os.path.join("Web", "_Personal", site, "02_Development")
+            if sys.platform == "win32":
+                places += f" or {ch.laragon_www() / site}"
+            self.site_label.configure(text=f"The {site} WordPress folder wasn't found (in {places}).", fg=ERROR)
             return
         helper = ch.helper_state(self.root_dir)
         helper_text = {"installed": "Media Library helper installed",

@@ -133,6 +133,12 @@ def test_filter_finds_a_document_by_its_note_text(panel):
     assert [Path(path).name for path, _ in p._find_matches("stronger")] == ["essay_v002.odt"]
 
 
+def test_filter_finds_a_name_with_an_accent_as_a_keyboard_types_it(panel):
+    p, docs = panel
+    (docs / "Cafe\u0301.odt").write_text("x")       # as Finder and Syncthing write it on a Mac
+    assert [Path(path).name for path, _ in p._find_matches("caf\u00e9")] == ["Cafe\u0301.odt"]
+
+
 def test_version_up_starts_with_an_empty_note(panel):
     p, docs = panel
     p._set_selection(str(docs / "essay_v002.odt"))

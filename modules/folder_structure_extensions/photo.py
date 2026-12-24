@@ -12,6 +12,7 @@ contacts and its invoices share one client. Personal projects use "Personal".
 
 import os
 import re
+import sys
 import tkinter as tk
 from tkinter import messagebox
 
@@ -25,7 +26,7 @@ from shared_photo_import import (
 )
 from . import FolderStructureExtension
 
-DEFAULT_SD_PATH = r"G:\DCIM"
+DEFAULT_SD_PATH = "" if sys.platform == "darwin" else r"G:\DCIM"      # a Mac's cards have a name, not a letter
 
 
 def _sanitize(name):

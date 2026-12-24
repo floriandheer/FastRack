@@ -18,13 +18,13 @@ import re
 import logging
 import datetime
 
-from shared_appdata import get_appdata_path
+from shared_appdata import PROFILE_OVERRIDE_ENV, get_appdata_path
 
 
 # Default log directory
 def _get_log_dir():
-    """Get the appropriate log directory for the platform."""
-    if sys.platform == "darwin":
+    """Get the appropriate log directory for the platform, or of the profile FASTRACK_APPDATA points at."""
+    if sys.platform == "darwin" and not os.environ.get(PROFILE_OVERRIDE_ENV):
         # Native macOS location for app log files (distinct from the
         # Application Support folder shared_appdata otherwise points at).
         return os.path.join(

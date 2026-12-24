@@ -7,6 +7,7 @@ Everything lives in tmp_path; nothing touches the real config or database.
 
 import shutil
 import sys
+import unicodedata
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -99,6 +100,38 @@ def test_projects_under_a_missing_root_are_kept(work):
     shutil.rmtree(work.active / "Photo")
     assert sync(work.db)["removed"] == 0
     assert len(work.db.data["projects"]) == count
+
+
+def decomposed(folder):
+    """The folder with é as two characters in its name, as Finder and Syncthing write it on a Mac."""
+    folder.rename(folder.with_name("between"))
+    return folder.with_name("between").rename(folder.with_name(unicodedata.normalize("NFD", folder.name)))
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="there these are two folders, on a Mac one")
+@pytest.mark.parametrize("moved", [False, True])
+def test_another_way_to_write_an_accent_is_the_same_project(work, moved):
+    folder = work.active / "Visual" / "2025-01-01_Ren\u00e9_\u00c9t\u00e9"
+    folder.mkdir()
+    assert sync(work.db)["added"] == 1
+    before = by_name(work.db, "\u00c9t\u00e9")
+    folder = decomposed(folder)
+    if moved:
+        folder = Path(shutil.move(folder, work.archive / "Visual"))
+    assert sync(work.db) == {"added": 0, "moved": int(moved), "removed": 0}
+    after = by_name(work.db, "\u00c9t\u00e9")
+    assert after["id"] == before["id"] and Path(after["path"]).samefile(folder)
+    assert work.db.get_project_by_path(str(folder))["id"] == after["id"]
+
+
+def test_a_name_with_an_accent_is_found_as_a_keyboard_types_it(work):
+    decomposed(work.active / "Visual" / "2024-05-02_Acme_Poster").rename(
+        work.active / "Visual" / unicodedata.normalize("NFD", "2024-05-02_Ren\u00e9_\u00c9t\u00e9"))
+    sync(work.db)
+    row = by_name(work.db, "\u00c9t\u00e9")
+    assert row["client_name"] == "Ren\u00e9"
+    row["client_name"] = unicodedata.normalize("NFD", "Ren\u00e9")       # listed before this was right
+    assert work.db.search_projects("ren\u00e9") == work.db.search_projects("\u00e9t") == [row]
 
 
 def test_a_folder_the_scan_does_not_parse_is_kept_while_it_exists(work):

@@ -12,6 +12,14 @@ ENV = "FASTRACK_UI"
 HOST = Path(__file__).resolve().parent / "qml_hub" / "tool.py"
 
 
+def find_homebrew():
+    """On a Mac: from here on, this process and what it starts find the programs from Homebrew (rclone, ffmpeg). A Mac only
+    tells a terminal where those are, not what is started from the Dock."""
+    if sys.platform == "darwin":
+        paths = os.environ.get("PATH", os.defpath).split(os.pathsep)
+        os.environ["PATH"] = os.pathsep.join(paths + [p for p in ("/opt/homebrew/bin", "/usr/local/bin") if p not in paths])
+
+
 def use_qml():
     """From here on, this process and what it starts open tools in the look of the QML hub."""
     os.environ[ENV] = "qml"

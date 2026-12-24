@@ -1,6 +1,7 @@
 """Settings > Workstation Apps: the Install button per app."""
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -30,6 +31,14 @@ def _buttons(window, app, installed):
 def test_install_only_where_winget_can(tk_window, monkeypatch, platform, app, installed, expected):
     monkeypatch.setattr(sys, "platform", platform)
     assert set(_buttons(tk_window, app, installed)) == expected
+
+
+@pytest.mark.parametrize("platform, brew, said", [("win32", "", "winget"), ("darwin", "tool", "brew"), ("darwin", "", "manual")])
+def test_a_missing_app_says_how_it_comes_on_this_system(tk_window, monkeypatch, platform, brew, said):
+    monkeypatch.setattr(sys, "platform", platform)
+    _buttons(tk_window, replace(WINGET_APP, brew_id=brew), False)
+    texts = [str(w.cget("text")) for w in tk_window.winfo_children()[-1].winfo_children()]
+    assert f"missing ({said}) \u2014 test" in texts
 
 
 def test_install_starts_winget_for_that_app(tk_window, monkeypatch):

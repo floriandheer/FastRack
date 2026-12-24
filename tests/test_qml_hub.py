@@ -4,7 +4,11 @@ Needs PySide6, so it runs from its own environment and is skipped elsewhere:
     .venv-qml/Scripts/python -m pytest tests/test_qml_hub.py
 """
 import ctypes
+import json
 import os
+import re
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -138,6 +142,12 @@ def make(env, category="VISUAL", client="Acme", name="Logo", subtype=None, **fie
     return env.tracker.selected_project
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="on Windows the taskbar shows the window's title")
+def test_the_dock_and_the_menu_bar_say_fastrack(env):
+    """A program is called after the app its file is in, and that is Python's."""
+    assert QGuiApplication.applicationName() == "FastRack"
+
+
 def test_no_qml_warnings(env):
     for category in env.hub._keys:
         env.hub.select(category, False)
@@ -152,6 +162,50 @@ def test_create_a_project_with_its_folder(env):
     assert folder.name.endswith("Acme_Created")
     assert not env.hub.creation.active
     assert env.tracker.db.get_project_by_id(project["id"])["client_name"] == "Acme"
+
+
+def test_the_next_start_selects_the_same_project(env):
+    from project_commands import TrackerSettings
+    saved = lambda: TrackerSettings().get("remembered_projects", {}).get("Visual")
+    made = [make(env, name=name)["id"] for name in ("Earlier", "Later")]
+    until(lambda: saved() == made[1])
+    env.tracker.choose(made[0], "")
+    env.tracker.save_now()              # the window closes before that is saved by itself
+    assert saved() == made[0]
+    for pid in made:
+        env.tracker.db.remove_synced_projects([pid])
+
+
+START = """
+import os, sys; sys.path[:0] = [r'%s', r'%s']
+import fastrack_hub
+from PySide6.QtTest import QTest
+app, engine, window, hub = fastrack_hub.create(live=False)
+window.setTitle("Hub under test")
+window.show()
+QTest.qWait(400)
+page = window.property("page")
+print("shows", page.metaObject().className(), int(page.width()) > 300, bool(hub.business.invoice_manager), flush=True)
+os._exit(0)
+""" % (ROOT, ROOT / "modules")
+
+
+def test_it_starts_on_the_page_it_was_left_on(tmp_path):
+    """Business is drawn by tkqt.py, which gets its engine after Main.qml has loaded: that start crashed."""
+    runs = {}
+    for page in ("OVERVIEW", "SANDBOX", "BUSINESS", "DATA"):
+        profile = tmp_path / page
+        (profile / "global_invoice").mkdir(parents=True)
+        shutil.copy(ROOT / "modules/invoice_manager/core/config.json.example", profile / "global_invoice/config.json")
+        (profile / "config.json").write_text(json.dumps({"last_selected_categories": [page]}), encoding="utf-8")
+        runs[page] = subprocess.Popen([sys.executable, "-X", "utf8", "-c", START], text=True, stdout=subprocess.PIPE,
+                                      stderr=subprocess.PIPE, env={**os.environ, "FASTRACK_APPDATA": str(profile)})
+    shown = {}
+    for page, run in runs.items():
+        out, said = run.communicate(timeout=60)
+        shown[page] = re.findall(r"shows (\w+?)(?:_QMLTYPE\w*)? (\w+) (\w+)", out) or said[-600:]
+    assert shown == {"OVERVIEW": [("OverviewPage", "True", "False")], "SANDBOX": [("SandboxPage", "True", "False")],
+                     "BUSINESS": [("BusinessPage", "True", "True")], "DATA": [("DataPage", "True", "False")]}
 
 
 def test_creation_asks_for_what_is_missing(env):
@@ -178,6 +232,9 @@ def test_physical_order_locks_its_library_folder(env):
 
 
 def test_photo_project_is_named_by_place_and_activity(env):
+    env.hub.select("PHOTO", False)
+    env.hub.newProject()
+    assert sys.platform == "win32" or "\\" not in env.hub.creation.values["importPath"], "the card, without a drive letter"
     project = make(env, "PHOTO", location="Gent", activity="Concert", client="Acme", importCard=False)
     assert Path(project["path"]).name.endswith("_Gent_Concert")
     assert project["client_name"] == "Acme"
@@ -438,3 +495,27 @@ def test_a_form_can_be_typed_and_saved(env):
     env.hub.dataMap.newDataset("")
     assert env.hub.dataMap.details["name"].endswith("abc")
     assert env.hub.forms.spec == {}
+
+
+def test_the_lists_show_what_is_there_and_keep_it(env):
+    """The real FormDialog again, for a list: Save writes what it shows, so an empty one would remove everything."""
+    import shared_data_map as dm
+    env.hub.select("DATA", False)
+
+    def save(which, key="", typed=""):
+        def press():
+            for letter in typed:
+                QTest.keyClick(env.window, letter)
+            QTest.keyClick(env.window, Qt.Key_Return, Qt.ControlModifier)
+        env.hub.root.after(150, press)
+        env.hub.dataMap.editList(which, key)
+        return dm.load()[which]
+    for which in ("groups", "locations", "transports"):
+        had = dm.load()[which]
+        assert len(had) > 1 and save(which) == had, which
+    last = had[-1]
+    try:
+        assert save("transports", last["key"], "x") == had[:-1] + [{**last, "name": last["name"] + "x"}]
+    finally:
+        save("transports", last["key"], "\b")
+    assert dm.load()["transports"] == had

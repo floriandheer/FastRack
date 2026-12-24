@@ -283,8 +283,9 @@ class HubCommands:
             ("Active Base", self.settings.get_active_base()),
             ("Archive Base", self.settings.get_archive_base()),
             ("Software (NAS)", self.settings.get_mapped_software_path()),
-            ("Launchers Path", self.settings.get_launchers_base_path()),
         ]
+        if sys.platform == "win32":     # for the Software Launcher, which a Mac doesn't have
+            checks.append(("Launchers Path", self.settings.get_launchers_base_path()))
 
         missing = []
         for label, value in checks:

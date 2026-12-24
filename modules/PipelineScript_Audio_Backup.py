@@ -75,6 +75,7 @@ RCLONE_DEFAULT_OPTIONS = [
 
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_json_store import read_json, write_json
+from shared_open_path import open_terminal
 
 # Get logger reference (configured in main())
 logger = get_logger("musicbee_backup")
@@ -215,8 +216,9 @@ class RcloneManager:
         error_msg = (
             "rclone not found! Please install rclone:\n"
             "1. Download from https://rclone.org/downloads/\n"
-            "2. Or install via: winget install Rclone.Rclone\n"
-            "3. Or install via: scoop install rclone"
+            + ("2. Or install via: brew install rclone" if sys.platform == "darwin" else
+               "2. Or install via: winget install Rclone.Rclone\n"
+               "3. Or install via: scoop install rclone")
         )
         logger.error("rclone not found")
         return False, error_msg
@@ -1071,7 +1073,7 @@ class MusicBeeBackupApp:
         if not self.rclone.rclone_path:
             messagebox.showerror(
                 "Error",
-                "rclone is not available. Please ensure rclone.exe is installed."
+                "rclone is not available. Please make sure it is installed."
             )
             return
 
@@ -1085,8 +1087,9 @@ class MusicBeeBackupApp:
                     f'start cmd /k "{self.rclone.rclone_path}" config',
                     shell=True
                 )
+            elif sys.platform == "darwin":
+                open_terminal([self.rclone.rclone_path, "config"])
             else:
-                # For Linux/Mac
                 subprocess.Popen(
                     [self.rclone.rclone_path, "config"],
                     start_new_session=True
@@ -1103,7 +1106,7 @@ class MusicBeeBackupApp:
         if not self.rclone.rclone_path:
             messagebox.showerror(
                 "Error",
-                "rclone is not available. Please ensure rclone.exe is installed."
+                "rclone is not available. Please make sure it is installed."
             )
             return
 
@@ -1124,6 +1127,8 @@ class MusicBeeBackupApp:
                     f'start cmd /k "{self.rclone.rclone_path}" config reconnect {remote_name}:',
                     shell=True
                 )
+            elif sys.platform == "darwin":
+                open_terminal([self.rclone.rclone_path, "config", "reconnect", f"{remote_name}:"])
             else:
                 subprocess.Popen(
                     [self.rclone.rclone_path, "config", "reconnect", f"{remote_name}:"],

@@ -1,5 +1,6 @@
 """Project Explorer side panel, document controls and workflow presentation."""
 import os
+import subprocess
 import sys
 import tkinter as tk
 from pathlib import Path
@@ -759,7 +760,6 @@ class ProjectDetailsMixin:
             custom_file_manager = self.settings.get("file_manager", "")
 
             if custom_file_manager:
-                import subprocess
                 open_path = str(path)
 
                 if sys.platform != "win32" and custom_file_manager.lower().endswith(".exe"):
@@ -773,10 +773,8 @@ class ProjectDetailsMixin:
                 subprocess.Popen([custom_file_manager, open_path])
             elif sys.platform == "win32":
                 os.startfile(path)
-            elif sys.platform == "darwin":
-                os.system(f'open "{path}"')
             else:
-                os.system(f'xdg-open "{path}"')
+                subprocess.call(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
 
             self._update_status(f"Opened: {path}")
             logger.info(f"Opened path from label: {path}")

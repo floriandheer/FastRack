@@ -4,9 +4,12 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from shared_window_icon import apply_category_icon
 from PIL import Image as PilImage
-import pyexiv2
 import threading
 import queue
+try:
+    import pyexiv2
+except (ImportError, OSError) as e:     # OSError: on a Mac it needs libraries of its own, from Homebrew
+    pyexiv2, PROBLEM = None, e
 
 class ImageMetadataApp:
     def __init__(self, root):
@@ -395,6 +398,12 @@ class ImageMetadataApp:
 if __name__ == "__main__":
     root = tk.Tk()
     apply_category_icon(root)
+    if pyexiv2 is None:
+        root.withdraw()
+        install = "pip install pyexiv2" if isinstance(PROBLEM, ImportError) else "brew install brotli gettext inih"
+        messagebox.showerror("Image Metadata Tool", f"This tool needs pyexiv2, which doesn't work here yet. "
+                                                    f"Run this in a terminal, then open the tool again:\n\n{install}\n\n{PROBLEM}")
+        sys.exit(1)
     app = ImageMetadataApp(root)
     # Pre-seed source/dest from a project folder passed by the launcher.
     # The user can still browse to a different folder afterwards.

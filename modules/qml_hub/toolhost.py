@@ -17,7 +17,7 @@ from . import system, tkqt
 from .glyphs import Glyphs
 from .runtime import Dialogs, Loop
 
-LIGHT_EVERY = 1000      # ms between looks at whether the hub switched to light or dark mode
+HUB_EVERY = 1000        # ms between looks at whether the hub switched to light or dark mode, or left fullscreen
 BUSY = 0.1              # seconds: a tool that keeps the UI thread longer gets its window redrawn when it asks for that
 
 
@@ -60,7 +60,7 @@ class Host(QObject):
         super().__init__()
         self.app = self.engine = self.window = None
         self.ended = False
-        self.icon = self._find_icon()
+        self.icon, self.name = self._find()
         self._icons, self._config, self._stamp, self._light = icons, get_appdata_path() / "config.json", None, False
         self.loop = Loop(self)
         self._dialogs = ToolDialogs(self)
@@ -68,13 +68,17 @@ class Host(QObject):
         self._dialogs.install()             # before the script runs: it may put its own functions in their place
 
     @staticmethod
-    def _find_icon():
-        """(icon, colour) of this tool in the hub's Tools list."""
-        for ref, _label in all_tool_refs():
-            category, _key, _sub, tool = resolve_tool_ref(ref)
-            if os.path.normcase(tool.get("path", "")) == os.path.normcase(sys.argv[0]):
-                return tool["icon"], CATEGORIES[PIPELINE_CATEGORIES[category]["category_key"]]["color"]
-        return "\U0001f527", "#8b949e"
+    def _find():
+        """(icon, colour) and name of this tool in the hub's Tools list."""
+        def fits(entry):        # a script can be in there more than once, with other arguments
+            args = entry[1].get("script_args", [])
+            return len(args) if args == sys.argv[1:1 + len(args)] else -1
+        entries = [(category, tool) for category, _key, _sub, tool in (resolve_tool_ref(ref) for ref, _label in all_tool_refs())
+                   if os.path.normcase(tool.get("path", "")) == os.path.normcase(sys.argv[0])]
+        if not entries:
+            return ("\U0001f527", "#8b949e"), "FastRack"
+        category, tool = max(entries, key=fits)
+        return (tool["icon"], CATEGORIES[PIPELINE_CATEGORIES[category]["category_key"]]["color"]), tool["name"]
 
     def start(self):
         """Once, for the first window or question."""
@@ -83,6 +87,7 @@ class Host(QObject):
         from PySide6.QtQml import QQmlApplicationEngine
         from PySide6.QtQuickControls2 import QQuickStyle
         from PySide6.QtWidgets import QApplication      # QFileDialog needs it
+        system.call_it(self.name)
         self.app = QApplication.instance() or QApplication(sys.argv[:1])
         self.app.setQuitOnLastWindowClosed(False)       # mainloop() ends when the root is destroyed
         system.setup(self.app)
@@ -91,7 +96,7 @@ class Host(QObject):
         if icon:
             self.app.setWindowIcon(QIcon(icon))
         QQuickStyle.setStyle("Basic")
-        self._read_light()
+        self._read_hub()
         self.engine = QQmlApplicationEngine()
         self.engine.addImageProvider("glyph", Glyphs())
         self.engine.setInitialProperties({"tool": self})
@@ -103,8 +108,8 @@ class Host(QObject):
         self._turn = time.monotonic()       # when the event loop last came round
         QAbstractEventDispatcher.instance().awake.connect(self._awake)
         self._timer = QTimer(self)
-        self._timer.timeout.connect(self._read_light)
-        self._timer.start(LIGHT_EVERY)
+        self._timer.timeout.connect(self._read_hub)
+        self._timer.start(HUB_EVERY)
 
     def _awake(self):
         self._turn = time.monotonic()
@@ -118,13 +123,14 @@ class Host(QObject):
                 self.app.processEvents(QEventLoop.ExcludeUserInputEvents)
         self._awake()
 
-    def _read_light(self):
-        """The mode of the hub, also when it changes while the tool is open."""
+    def _read_hub(self):
+        """Light or dark, and whether the hub is fullscreen; also when that changes while the tool is open."""
         try:
             stamp = os.stat(self._config).st_mtime_ns
             if stamp == self._stamp:
                 return
-            light = bool(json.loads(self._config.read_text(encoding="utf-8")).get("qml_light", False))
+            config = json.loads(self._config.read_text(encoding="utf-8"))
+            light, fullscreen = bool(config.get("qml_light", False)), bool(config.get("qml_fullscreen", False))
         except Exception:       # no hub settings yet, or being written: next time
             return
         first, self._stamp = self._stamp is None, stamp
@@ -132,6 +138,8 @@ class Host(QObject):
             self._light = light
             QGuiApplication.styleHints().setColorScheme(Qt.ColorScheme.Light if light else Qt.ColorScheme.Dark)
             self.lightChanged.emit()
+        if first or not fullscreen:         # not when the hub becomes fullscreen later: this window is on another desktop then
+            system.dock_icon(not fullscreen)
 
     def end(self):
         """The script is done: Qt's objects go in the order that keeps it quiet."""

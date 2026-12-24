@@ -101,7 +101,7 @@ These replace a default location, mainly for tests:
 
 | Variable | Replaces |
 | --- | --- |
-| `FASTRACK_APPDATA` | The profile folder |
+| `FASTRACK_APPDATA` | The profile folder, with the logs |
 | `FASTRACK_PIPELINE_LAYOUT` | The path of `pipeline_layout.json` |
 
 ## See Also

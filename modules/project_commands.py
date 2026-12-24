@@ -7,6 +7,7 @@ select_project_by_id(), _display_project_details(), _show_workflow(), _update_st
 Questions go through tkinter's messagebox and simpledialog; the Qt hub puts its own in their place (qml_hub/runtime.py).
 """
 import os
+import subprocess
 import sys
 import threading
 import tkinter as tk
@@ -268,6 +269,12 @@ class ProjectCommands:
         own = archive_category_for(project.get("project_type", ""))
         if own:
             keys.add(own)
+        self._remember_as(keys, pid)
+        if self.session is not None and hasattr(self.session, "set_project"):
+            self.session.set_project(self._session_project(project))
+
+    def _remember_as(self, keys, pid) -> None:
+        """Saved a little later: the arrows can pass many projects."""
         if any(self._remembered_projects.get(k) != pid for k in keys):
             for k in keys:
                 self._remembered_projects[k] = pid
@@ -277,12 +284,15 @@ class ProjectCommands:
                 except tk.TclError:
                     pass
             self._remember_job = self.root.after(800, self._save_remembered)
-        if self.session is not None and hasattr(self.session, "set_project"):
-            self.session.set_project(self._session_project(project))
 
     def _save_remembered(self):
         self._remember_job = None
         self.settings.set("remembered_projects", dict(self._remembered_projects))
+
+    def save_now(self):
+        """The window closes: later is too late."""
+        if self._remember_job is not None:
+            self._save_remembered()
 
     @staticmethod
     def _session_project(project: Dict) -> Dict:
@@ -308,9 +318,7 @@ class ProjectCommands:
         self._keep_visible_id = project_id
         self.selected_project = project
         own = archive_category_for(project.get("project_type", ""))
-        if own:
-            self._remembered_projects[own] = project_id
-        self._remembered_projects[self._memory_key()] = project_id
+        self._remember_as({self._memory_key(), own or self._memory_key()}, project_id)
         if not self.selected_categories or own in self.selected_categories:
             self.refresh_project_list()
             self.select_project_by_id(project_id)
@@ -565,7 +573,6 @@ class ProjectCommands:
 
             if custom_file_manager:
                 # Use custom file manager
-                import subprocess
                 open_path = str(path)
 
                 # If running in WSL with a Windows file manager, convert path to Windows format
@@ -581,10 +588,8 @@ class ProjectCommands:
                 subprocess.Popen([custom_file_manager, open_path])
             elif sys.platform == "win32":
                 os.startfile(path)
-            elif sys.platform == "darwin":
-                os.system(f'open "{path}"')
             else:
-                os.system(f'xdg-open "{path}"')
+                subprocess.call(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
 
             logger.info(f"Opened folder: {path}")
 
@@ -892,10 +897,8 @@ class ProjectCommands:
         try:
             if sys.platform == "win32":
                 os.startfile(str(path))
-            elif sys.platform == "darwin":
-                os.system(f'open "{path}"')
             else:
-                os.system(f'xdg-open "{path}"')
+                subprocess.call(["open" if sys.platform == "darwin" else "xdg-open", str(path)])
             logger.info(f"Opened document: {path}")
         except Exception as e:
             logger.error(f"Failed to open document {path}: {e}")

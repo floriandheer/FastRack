@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modules"))
 
 import shared_data_map as dm  # noqa: E402
 import shared_pipeline_files as pf  # noqa: E402
+from test_data_apps import NOT_HERE  # noqa: E402
 from ui_pipeline_categories import resolve_tool_ref  # noqa: E402
 
 CATALOG = ["Ableton Live", "Affinity", "Blender", "Fusion", "Houdini", "KeePassXC", "Resolume",
@@ -47,7 +48,7 @@ def test_merge_links_existing_setups_and_adds_the_rest():
     data = dm.default_map()
     before = len(data["datasets"])
     changes = pf.merge(data, ["Resolume", "Ableton", "Krita", "Blender"], CATALOG,
-                       root="P:\\Software", synced={"blender"})
+                       root=str(Path("P:/Software")), synced={"blender"})
     assert len(changes) == 4
     # Resolume was already a software setup: linked, not duplicated
     resolume = dm.find(data["datasets"], "resolume")
@@ -57,14 +58,14 @@ def test_merge_links_existing_setups_and_adds_the_rest():
     ableton = pf.linked_dataset(data, "ableton")
     assert ableton["name"] == "Ableton" and ableton["app"] == "Ableton Live"
     assert ableton["icon"] == pf.LINKED_ICON and ableton["group"] == "software"
-    assert dm.place_at(ableton, "nas")["path"] == "P:\\Software\\Ableton"
+    assert dm.place_at(ableton, "nas")["path"] == str(Path("P:/Software/Ableton"))
 
     krita = pf.linked_dataset(data, "Krita")
     assert krita["app"] == "" and krita["icon"] == pf.PACKAGE_ICON
 
     blender = pf.linked_dataset(data, "Blender")
     assert blender["tools"] == [pf.SOFTWARE_SYNC_TOOL]
-    assert resolve_tool_ref(blender["tools"][0]) is not None
+    assert (resolve_tool_ref(blender["tools"][0]) is None) == (blender["tools"][0][2] in NOT_HERE)
 
     # Saved and loaded, then scanned again: nothing new
     again = dm.normalize(data)
@@ -222,12 +223,13 @@ def test_rows_get_pipeline_and_install_shortcuts(tk_window, tmp_path):
 def test_install_folder_skips_bin_folders_and_store_aliases():
     from workstation_apps import install_dir_from_exe
 
-    assert install_dir_from_exe(r"C:\Program Files\SideFX\Houdini 20\bin\houdini.exe") == \
-        r"C:\Program Files\SideFX\Houdini 20"
-    assert install_dir_from_exe(r"C:\ProgramData\Ableton\Live 12 Suite\Program\Ableton.exe") == \
-        r"C:\ProgramData\Ableton\Live 12 Suite"
-    assert install_dir_from_exe(r"C:\Program Files\KeePassXC\KeePassXC.exe") == r"C:\Program Files\KeePassXC"
-    assert install_dir_from_exe(r"C:\Users\me\AppData\Local\Microsoft\WindowsApps\Affinity.exe") is None
+    here = lambda path: str(Path(path))         # with this computer's own slashes
+    assert install_dir_from_exe(here("C:/Program Files/SideFX/Houdini 20/bin/houdini.exe")) == \
+        here("C:/Program Files/SideFX/Houdini 20")
+    assert install_dir_from_exe(here("C:/ProgramData/Ableton/Live 12 Suite/Program/Ableton.exe")) == \
+        here("C:/ProgramData/Ableton/Live 12 Suite")
+    assert install_dir_from_exe(here("C:/Program Files/KeePassXC/KeePassXC.exe")) == here("C:/Program Files/KeePassXC")
+    assert install_dir_from_exe(here("C:/Users/me/AppData/Local/Microsoft/WindowsApps/Affinity.exe")) is None
     assert install_dir_from_exe(None) is None
 
 

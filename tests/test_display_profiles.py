@@ -69,7 +69,7 @@ def test_parse_icc_reads_description_date_creator_and_luminance():
                      "cprt": _text("(c)2022 Datacolor (SpyderXElite 5.9-0)"),
                      "lumi": _xyz(110.0, 120.0, 130.0),
                      "vcgt": _vcgt_formula()})
-    info = dp.parse_icc(blob, r"C:\x\BenQ Generic PnP-1.icm")
+    info = dp.parse_icc(blob, str(Path("C:/x/BenQ Generic PnP-1.icm")))
     assert info.description == "BenQ Generic PnP-1"
     assert info.created == dt.datetime(2026, 12, 5, 10, 30, 0)
     assert info.luminance == pytest.approx(120.0)

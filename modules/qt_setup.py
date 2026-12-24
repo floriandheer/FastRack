@@ -22,7 +22,14 @@ ROOT = Path(__file__).resolve().parents[1]
 NEEDS = ROOT / "requirements-qml.txt"
 OLD_HUB = ROOT / "fastrack_hub_tk.py"
 VENV = ROOT / ".venv-qml"
-WINDOWS = sys.platform == "win32"
+WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
+FIRST_USE = """import os
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+from PySide6 import QtQuickControls2, QtSvg, QtWidgets
+from PySide6.QtQml import QQmlApplicationEngine
+app = QtWidgets.QApplication([])
+QQmlApplicationEngine().loadData(b"import QtQuick.Controls.Basic\\nimport QtQuick.Layouts\\nItem {}")
+"""
 PACKAGES = VENV / ("Lib/site-packages" if WINDOWS else "lib/python{}.{}/site-packages".format(*sys.version_info))
 
 
@@ -101,6 +108,12 @@ def install(say, running=lambda process: None):
     run(inside, "-m", "pip", "install", "--disable-pip-version-check", "--no-input", *counts, "-r", NEEDS)
     if not ready():
         raise Failed("PySide6 was installed, but this Python doesn't find it.", str(PACKAGES))
+    if MAC:             # it checks each of these files on its first use: 10 seconds or more, without a window otherwise
+        say("Opening it for the first time", None)
+        try:
+            run(inside, "-c", FIRST_USE)
+        except Failed:
+            pass                            # if it doesn't work, FastRack says so itself
 
 
 def _why(said):

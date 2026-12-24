@@ -59,7 +59,7 @@ IMPORTABLE_EXTENSIONS = {
 DARKTABLE = App(
     name="darktable",
     exe="darktable",
-    detect_paths=[r"%ProgramFiles%\darktable\bin"],
+    detect_paths=[r"%ProgramFiles%\darktable\bin", "/Applications/darktable.app/Contents/MacOS/darktable"],
 )
 
 # Rewritten on every run, next to the rest of FastRack's per-user files.
@@ -189,8 +189,8 @@ def main():
         logger.error("Darktable executable not found")
         show_message(
             TITLE,
-            "Darktable was not found.\n\nInstall it from the Workstation Apps tab in Settings "
-            "(or winget install darktable.darktable).",
+            "Darktable was not found.\n\nInstall it from the Workstation Apps tab in Settings (or "
+            + ("brew install --cask darktable" if sys.platform == "darwin" else "winget install darktable.darktable") + ").",
         )
         sys.exit(1)
 

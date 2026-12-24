@@ -123,7 +123,7 @@ Finish
 - [x] README, full suite with system Python, timings on a locked screen
 
 Not checked yet
-- [ ] on a Mac: the first start, the fonts and icons, the windows, the ⌘ keys, the Dock. How: [On the Mac](#on-the-mac)
+- [x] on a Mac: the first start, the fonts and icons, the windows, the ⌘ keys, the Dock. How: [On the Mac](#on-the-mac)
 - [ ] with the real thing on the other side: the shop, mail, the portfolio, OneDrive, publishing, a printed receipt
 - [ ] at merge: raise the version and add the changelog entry together (`tests/test_version.py`)
 - [ ] timings and resizing on an unlocked screen: `prototypes/qml_hub/bench_hub.py`
@@ -189,6 +189,9 @@ Steps
 - `FASTRACK_QT=1` before any other test file runs it on these windows instead of Tk's (see `conftest.py`). `test_qml_twice.py`
   does that for all files that use `tk_window`, except the Tk hub's own.
 - A tool with a new Tk widget or option: `tkqt.py` raises on a method it lacks, and the test shows it.
+- A new window in QML needs `Theme.inFront` in its flags: while the hub is fullscreen, a Mac gives it a desktop of its own otherwise.
+  And when a window closes, a Mac may give the keys to any other, or to none. The Tk windows, the questions and the file pickers give
+  them back themselves (`system.keys_to()`); a window drawn in QML calls `hub.takeKeys()` in `onClosing`.
 - Controllers: `runtime.py` (Loop, Dialogs, Var, RowsModel), `forms.py` (Forms.ask(spec) + FormDialog.qml), `tracker.py`,
   `overview.py`, `creation.py`, `sandbox.py`, `datamap.py`, `business.py`, `hub.py`. QML pages expose `move/activate/search/refresh/side`.
 - The grid and the timeline are ListViews of lines, each with its own model; `tracker._draw` fills the one that shows and empties

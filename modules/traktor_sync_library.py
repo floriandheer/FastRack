@@ -4,6 +4,7 @@ Traktor Sync Library - reading the iTunes library and bringing the DJ Library fo
 
 import os
 import shutil
+import sys
 import xml.etree.ElementTree as ET
 import urllib.parse
 import subprocess
@@ -178,8 +179,10 @@ class LibraryUpdateMixin:
                                 if file_path.startswith("file://"):
                                     file_path = file_path.replace("file://", "")
 
-                            # Convert to Windows path format
-                            file_path = file_path.replace("/", "\\")
+                            if sys.platform == "win32":
+                                file_path = file_path.replace("/", "\\")
+                            elif file_path[1:2] != ":":     # "Users/...": the first / went with the start of the address
+                                file_path = "/" + file_path.lstrip("/")
                 
                 total_tracks += 1
                 

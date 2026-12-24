@@ -134,7 +134,7 @@ python fastrack_hub.py
 
 A `Fastrack.lnk` shortcut launches the hub through `pythonw.exe` (no console window) and can be pinned to the taskbar/Start menu like a native app. The running window groups under the same taskbar slot as the pinned icon thanks to the `AppUserModelID` set inside `fastrack_hub.py`.
 
-**On a Mac**, `python3 make_shortcut.py` makes `Fastrack.app`, to double-click or drag to the Dock. It needs macOS 13 or newer.
+**On a Mac**, `python3 make_shortcut.py` makes `Fastrack.app`, to double-click or drag to the Dock. It needs macOS 13 or newer. Run it again after installing another Python.
 
 #### The first start, and the hub from before
 
@@ -260,6 +260,7 @@ See [docs/CONFIGURATION.md](docs/CONFIGURATION.md) for the details.
 
 **Issue: pyexiv2 installation fails**
 - Solution: pyexiv2 requires system libraries. On Linux: `sudo apt-get install libexiv2-dev`
+- On a Mac: `brew install brotli gettext inih`
 - On Windows: Download pre-built wheels from PyPI
 
 **Issue: Scripts don't launch**

@@ -6,7 +6,7 @@ from typing import Dict, Optional
 
 import project_identity
 import web_archive
-from project_paths import existing_folder, folder_candidates, platform_path, project_directory, sanitize_filename
+from project_paths import composed, existing_folder, folder_candidates, platform_path, project_directory, sanitize_filename
 from shared_logging import get_logger
 
 logger = get_logger("project_tracker")
@@ -148,7 +148,7 @@ def build_new_folder_name(project: Dict, new_display_name: str, current_folder_n
 
     # Generic case: replace the trailing project-name segment in place,
     # preserving whatever date/prefix/client segments already exist.
-    old_display_name = project.get("project_name", "")
+    old_display_name, current_folder_name = composed(project.get("project_name", "")), composed(current_folder_name)
     if old_display_name and current_folder_name.endswith(old_display_name):
         prefix = current_folder_name[: -len(old_display_name)]
         return f"{prefix}{safe_name}"
@@ -170,7 +170,7 @@ def rename(project, display_name, db, settings_provider):
         db.rename_project(project["id"], display_name)
         return source
     target = source.parent / name
-    if target.exists():
+    if target.exists() and not target.samefile(source):     # it is itself when only its capitals change
         raise DestinationConflict(target)
     project_identity.check_source(db, source, project["id"])
     logger.info(f"Renaming: {source} -> {target}")

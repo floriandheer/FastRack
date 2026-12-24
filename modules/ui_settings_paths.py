@@ -452,121 +452,39 @@ class PathsSettingsMixin:
         )
         paths_section.pack(fill=tk.BOTH, expand=True, padx=20, pady=(0, 15))
 
-        # Header row
-        header_row = tk.Frame(paths_section, bg=COLORS["bg_card"])
-        header_row.pack(fill=tk.X, pady=(0, 5))
+        # One grid, so each column is as wide as its longest path
+        table = tk.Frame(paths_section, bg=COLORS["bg_card"])
+        table.pack(fill=tk.X)
+        table.columnconfigure(3, weight=1)
 
-        tk.Label(
-            header_row,
-            text="Category",
-            font=font.Font(family="Segoe UI", size=9, weight="bold"),
-            fg=COLORS["text_secondary"],
-            bg=COLORS["bg_card"],
-            width=12,
-            anchor="w"
-        ).pack(side=tk.LEFT)
+        def put(row, column, text, pady=1, family="Segoe UI", size=9,
+                fg=COLORS["text_secondary"], bg=COLORS["bg_card"], **face):
+            label = tk.Label(table, text=text, font=font.Font(family=family, size=size, **face), fg=fg, bg=bg, anchor="w")
+            label.grid(row=row, column=column, sticky="ew", padx=(10 if column else 0, 0), pady=pady)
+            return label
 
-        tk.Label(
-            header_row,
-            text="Active Path",
-            font=font.Font(family="Segoe UI", size=9, weight="bold"),
-            fg=COLORS["text_secondary"],
-            bg=COLORS["bg_card"],
-            width=25,
-            anchor="w"
-        ).pack(side=tk.LEFT, padx=(10, 0))
-
-        tk.Label(
-            header_row,
-            text="Archive Path",
-            font=font.Font(family="Segoe UI", size=9, weight="bold"),
-            fg=COLORS["text_secondary"],
-            bg=COLORS["bg_card"],
-            width=30,
-            anchor="w"
-        ).pack(side=tk.LEFT, padx=(10, 0))
-
-        # Separator
-        sep = tk.Frame(paths_section, bg=COLORS["border"], height=1)
-        sep.pack(fill=tk.X, pady=5)
+        for column, title in enumerate(("Category", "Active Path", "Archive Path")):
+            put(0, column, title, pady=(0, 5), weight="bold")
+        tk.Frame(table, bg=COLORS["border"], height=1).grid(row=1, column=0, columnspan=4, sticky="ew", pady=5)
 
         # Category rows
         self.category_labels = {}
+        row = 2
         for category in self.settings.get_ordered_categories():
-            row = tk.Frame(paths_section, bg=COLORS["bg_card"])
-            row.pack(fill=tk.X, pady=2)
-
-            # Category name with color indicator
-            cat_color = CATEGORY_COLORS.get(category.upper(), COLORS["text_primary"])
-            cat_label = tk.Label(
-                row,
-                text=f"  {category}",
-                font=font.Font(family="Segoe UI", size=10),
-                fg=cat_color,
-                bg=COLORS["bg_card"],
-                width=12,
-                anchor="w"
-            )
-            cat_label.pack(side=tk.LEFT)
-
-            # Work path (read-only, computed from drive + subpath)
-            work_path = self.settings.get_work_path(category)
-            work_label = tk.Label(
-                row,
-                text=work_path.replace('\\', '/'),
-                font=font.Font(family="Consolas", size=9),
-                fg=COLORS["text_primary"],
-                bg=COLORS["bg_secondary"],
-                width=25,
-                anchor="w",
-                padx=5
-            )
-            work_label.pack(side=tk.LEFT, padx=(10, 0))
-
-            # Archive path
-            archive_path = self.settings.get_archive_path(category)
-            archive_label = tk.Label(
-                row,
-                text=archive_path.replace('\\', '/'),
-                font=font.Font(family="Consolas", size=9),
-                fg=COLORS["text_primary"],
-                bg=COLORS["bg_secondary"],
-                width=30,
-                anchor="w",
-                padx=5
-            )
-            archive_label.pack(side=tk.LEFT, padx=(10, 0))
-
+            put(row, 0, f"  {category}", pady=2, size=10, fg=CATEGORY_COLORS.get(category.upper(), COLORS["text_primary"]))
+            # Read-only, computed from drive + subpath
+            paths = {"work": self.settings.get_work_path(category), "archive": self.settings.get_archive_path(category)}
             self.category_labels[category] = {
-                "work": work_label,
-                "archive": archive_label
-            }
-
-            # Show subcategories if any
-            cat_config = self.settings.get_category_config(category)
-            subcats = cat_config.get("subcategories", [])
-            if subcats:
-                for subcat in subcats:
-                    sub_row = tk.Frame(paths_section, bg=COLORS["bg_card"])
-                    sub_row.pack(fill=tk.X, pady=1)
-
-                    tk.Label(
-                        sub_row,
-                        text=f"    {subcat}",
-                        font=font.Font(family="Segoe UI", size=9),
-                        fg=COLORS["text_secondary"],
-                        bg=COLORS["bg_card"],
-                        width=12,
-                        anchor="w"
-                    ).pack(side=tk.LEFT)
-
-                    tk.Label(
-                        sub_row,
-                        text="(inherits)",
-                        font=font.Font(family="Segoe UI", size=9, slant="italic"),
-                        fg=COLORS["text_secondary"],
-                        bg=COLORS["bg_card"]
-                    ).pack(side=tk.LEFT, padx=(10, 0))
+                key: put(row, column, path.replace('\\', '/'), pady=2, family="Consolas",
+                         fg=COLORS["text_primary"], bg=COLORS["bg_secondary"])
+                for column, (key, path) in enumerate(paths.items(), 1)}
+            for label in self.category_labels[category].values():
+                label.config(padx=5)
+            row += 1
+            for subcat in self.settings.get_category_config(category).get("subcategories", []):
+                put(row, 0, f"    {subcat}")
+                put(row, 1, "(inherits)", slant="italic")
+                row += 1
 
     def _build_software_tab(self, parent):
         """Build the Software Defaults settings tab."""

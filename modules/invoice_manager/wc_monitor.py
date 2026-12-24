@@ -937,17 +937,9 @@ class InvoiceFiler:
         return None
 
     def _create_shortcut(self, shortcut_path: Path, target_path: Path):
-        """Create a Windows .lnk shortcut."""
-        try:
-            import win32com.client
-            shell = win32com.client.Dispatch("WScript.Shell")
-            shortcut = shell.CreateShortCut(str(shortcut_path))
-            shortcut.TargetPath = str(target_path)
-            shortcut.WorkingDirectory = str(target_path.parent)
-            shortcut.save()
-            logger.info(f"Created shortcut: {shortcut_path}")
-        except Exception as e:
-            logger.error(f"Failed to create shortcut: {e}")
+        """Create a Windows .lnk shortcut, or a Mac's link."""
+        from invoice_manager.core.filer import create_shortcut
+        create_shortcut(shortcut_path, target_path)
 
     def _get_invoice_info_from_meta(self, order: Dict) -> Optional[Dict]:
         """Extract invoice number and date from order metadata (WooCommerce PDF Invoices plugin)."""
@@ -1437,9 +1429,9 @@ class OrderMonitor:
                 self.log_status(f"Created folder for order #{order_number}", "info")
                 self._register_order_in_db(order, order_folder)
 
-            # Check if invoice already filed (look for .lnk in _LIBRARY)
+            # Check if invoice already filed (look for .lnk, or a Mac's link, in _LIBRARY)
             library_dir = order_folder / "_LIBRARY"
-            if library_dir.exists() and any(f.suffix == '.lnk' for f in library_dir.iterdir() if f.is_file()):
+            if library_dir.exists() and any(f.suffix == '.lnk' or f.is_symlink() for f in library_dir.iterdir() if f.is_file()):
                 skipped_count += 1
                 continue
 

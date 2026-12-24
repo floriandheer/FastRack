@@ -17,7 +17,7 @@ Window {
     color: Theme.surface(fill)
     modality: blocking ? Qt.ApplicationModal : Qt.NonModal
     flags: bare ? Qt.Tool | Qt.FramelessWindowHint | (above ? Qt.WindowStaysOnTopHint : 0)
-           : Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowCloseButtonHint
+           : Qt.Window | Theme.inFront | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowCloseButtonHint
            | (above ? Qt.WindowStaysOnTopHint : 0) | (blocking ? 0 : Qt.WindowMinimizeButtonHint) | (fixed || blocking ? 0 : Qt.WindowMaximizeButtonHint)
     onClosing: event => { event.accepted = false; w.close() }       // Python decides, and destroys it
     onWidthChanged: if (visible) w.resized(width, height)

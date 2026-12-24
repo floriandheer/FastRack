@@ -16,6 +16,7 @@ from typing import List, Dict, Optional
 from shared_logging import get_logger
 from shared_json_store import read_json, write_json
 import project_identity
+from project_paths import composed, path_key
 from rack_settings import get_rack_settings
 from shared_appdata import get_appdata_path, project_store_dir
 
@@ -376,9 +377,9 @@ class ProjectDatabase:
         base_dir = self.normalize_path(project_data.get("base_directory", ""))
 
         # Check if project already exists
-        for project in self.data["projects"]:
-            if project["path"] == path:
-                return project["id"]
+        existing = self.get_project_by_path(path)
+        if existing:
+            return existing["id"]
 
         if self.uses_identities and project_identity.read(project_identity.folder_path(path)):
             raise ValueError("This folder already has an identity. Sync projects first.")
@@ -511,10 +512,10 @@ class ProjectDatabase:
         Returns:
             Project dictionary or None if not found
         """
-        normalized_path = self.normalize_path(path)
+        wanted = path_key(self.normalize_path(path))
 
         for project in self.data["projects"]:
-            if project["path"] == normalized_path:
+            if path_key(project["path"]) == wanted:
                 return project
         return None
 
@@ -648,7 +649,7 @@ class ProjectDatabase:
         Returns:
             List of matching project dictionaries
         """
-        query_lower = query.lower()
+        query_lower = composed(query).lower()
         projects = self.data.get("projects", [])
 
         if not include_archived:
@@ -657,8 +658,8 @@ class ProjectDatabase:
         # Search in client_name and project_name
         results = []
         for project in projects:
-            client_name = project.get("client_name", "").lower()
-            project_name = project.get("project_name", "").lower()
+            client_name = composed(project.get("client_name", "")).lower()
+            project_name = composed(project.get("project_name", "")).lower()
 
             if query_lower in client_name or query_lower in project_name:
                 results.append(project)

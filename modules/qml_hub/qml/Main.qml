@@ -34,6 +34,8 @@ ApplicationWindow {
     flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint
     color: Theme.bg
     onClosing: hub.closing()
+    property bool shown: false
+    onVisibleChanged: if (visible) shown = true
     // A Mac's green button goes from fullscreen to a normal window.
     onVisibilityChanged: if (root.visibility === Window.FullScreen || root.visibility === Window.Maximized || Theme.mac && root.visibility === Window.Windowed) hub.rememberFullscreen(root.visibility === Window.FullScreen)
     onActiveChanged: if (active && !hub.dialogs.current.kind) hub.activated()
@@ -243,10 +245,12 @@ ApplicationWindow {
                 id: extra
                 anchors.fill: parent
                 readonly property string file: ({business: "BusinessPage.qml", sandbox: "SandboxPage.qml", data: "DataPage.qml"})[root.hub.view] || ""
-                active: file !== ""
+                active: file !== "" && root.shown       // not while this loads: Business is drawn by tkqt.py, which gets the window after that
                 onFileChanged: if (file) setSource(file, {hub: root.hub})
                 Component.onCompleted: if (file) setSource(file, {hub: root.hub})
-                Connections { target: extra.item; ignoreUnknownSignals: true; function onTouched() { root.panel = "content" } function onLeaving() { root.home() } }
+                Connections { target: extra.item; ignoreUnknownSignals: true; function onLeaving() { root.home() }
+                    // In Business this can be a click in a field, which keeps the keys.
+                    function onTouched() { if (root.hub.view === "business") root.panel = "content"; else root.enter("content") } }
                 onLoaded: if (item.fallback !== undefined) item.fallback = keys
             }
             Loader {

@@ -343,6 +343,7 @@ def test_is_installed_finds_via_detect_paths(isolated_paths, monkeypatch, no_rea
     assert wa.is_installed(app) is True
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="%NAME% is Windows' own")
 def test_is_installed_expands_env_vars_in_detect_paths(isolated_paths, monkeypatch, no_real_detection, tmp_path):
     fake = tmp_path / "WizTree.exe"
     fake.write_text("stub")
@@ -389,6 +390,7 @@ def test_refresh_path_from_registry_appends_new_entries(monkeypatch):
     helper should append it to os.environ['PATH'] without dropping or
     duplicating anything already there."""
     monkeypatch.setattr(wa.sys, "platform", "win32")
+    monkeypatch.setattr(wa.os, "pathsep", ";")
 
     class _FakeKey:
         def __init__(self, value):
@@ -467,6 +469,7 @@ def test_install_app_rejects_manual_apps(isolated_paths):
 
 
 def test_install_app_dry_run_skips_subprocess(isolated_paths, monkeypatch):
+    monkeypatch.setattr(wa.sys, "platform", "win32")
     monkeypatch.setattr(wa, "winget_available", lambda: True)
     called = []
     monkeypatch.setattr(wa.subprocess, "run",
@@ -482,6 +485,7 @@ def test_install_app_dry_run_skips_subprocess(isolated_paths, monkeypatch):
 
 
 def test_install_app_reports_winget_unavailable(isolated_paths, monkeypatch):
+    monkeypatch.setattr(wa.sys, "platform", "win32")
     monkeypatch.setattr(wa, "winget_available", lambda: False)
     app = wa.App(name="WinDirStat", install_method="winget",
                  winget_id="WinDirStat.WinDirStat")

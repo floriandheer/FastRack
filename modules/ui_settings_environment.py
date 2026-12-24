@@ -12,6 +12,7 @@ from tkinter import messagebox
 from ui_theme import COLORS
 import environment_status as env_status
 from shared_logging import get_logger
+from shared_open_path import open_terminal
 
 logger = get_logger("pipeline")
 
@@ -204,19 +205,7 @@ class EnvironmentSettingsMixin:
                 creationflags=subprocess.CREATE_NEW_CONSOLE,
             )
         elif sys.platform == "darwin":
-            import shlex
-            import tempfile
-            script_body = (
-                "#!/bin/bash\n"
-                f"cd {shlex.quote(project_root)}\n"
-                f"{' '.join(shlex.quote(a) for a in argv)}\n"
-                'echo\necho "Press Enter to close..."\nread\n'
-            )
-            fd, tmp_path = tempfile.mkstemp(suffix=".command")
-            with os.fdopen(fd, "w", encoding="utf-8") as f:
-                f.write(script_body)
-            os.chmod(tmp_path, 0o755)
-            subprocess.Popen(["open", tmp_path])
+            open_terminal(argv, project_root)
         else:
             subprocess.Popen(argv, cwd=project_root)
 

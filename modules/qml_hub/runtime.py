@@ -14,6 +14,8 @@ from PySide6.QtGui import QGuiApplication
 
 from shared_logging import get_logger
 
+from . import system
+
 logger = get_logger("pipeline")
 
 
@@ -133,6 +135,8 @@ class Dialogs(QObject):
         while not entry["done"]:
             loop.exec()
         self.changed.emit()
+        if not self._stack:             # else the next one is up
+            system.keys_to(entry["over"])
         return entry["result"]
 
     @Property("QVariantMap", notify=changed)
@@ -180,7 +184,8 @@ class Dialogs(QObject):
     def _askcolor(color=None, title="", **_options):
         from PySide6.QtGui import QColor
         from PySide6.QtWidgets import QColorDialog
-        picked = QColorDialog.getColor(QColor(color or "#ffffff"), None, title or "Choose colour")
+        with system.keys_back():
+            picked = QColorDialog.getColor(QColor(color or "#ffffff"), None, title or "Choose colour")
         return (picked.getRgb()[:3], picked.name()) if picked.isValid() else (None, None)
 
     @staticmethod
@@ -192,13 +197,14 @@ class Dialogs(QObject):
                 start = f"{start}/{options['initialfile']}" if start else options["initialfile"]
             filters = ";;".join(f"{n} ({' '.join(p) if isinstance(p, (tuple, list)) else p})"
                                 for n, p in options.get("filetypes") or ())
-            if mode == "folder":
-                return QFileDialog.getExistingDirectory(None, title, start)
-            if save:
-                return QFileDialog.getSaveFileName(None, title, start, filters)[0]
-            if multiple:
-                return tuple(QFileDialog.getOpenFileNames(None, title, start, filters)[0])
-            return QFileDialog.getOpenFileName(None, title, start, filters)[0]
+            with system.keys_back():
+                if mode == "folder":
+                    return QFileDialog.getExistingDirectory(None, title, start)
+                if save:
+                    return QFileDialog.getSaveFileName(None, title, start, filters)[0]
+                if multiple:
+                    return tuple(QFileDialog.getOpenFileNames(None, title, start, filters)[0])
+                return QFileDialog.getOpenFileName(None, title, start, filters)[0]
         return show
 
     def install(self):

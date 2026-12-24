@@ -171,9 +171,9 @@ sudo apt-get install libexiv2-dev libboost-python-dev
 pip install pyexiv2
 ```
 
-**macOS**
+**macOS** (it comes ready to use, but needs three libraries from [Homebrew](https://brew.sh))
 ```bash
-brew install exiv2 boost-python3
+brew install brotli gettext inih
 pip install pyexiv2
 ```
 

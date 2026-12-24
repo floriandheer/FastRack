@@ -9,15 +9,15 @@ Window {
     objectName: "businessWindow"
     transientParent: null                       // it has its own button on the taskbar, and the hub can be in front of it
     title: "Business"
-    flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint
+    flags: Qt.Window | Theme.inFront | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint
     minimumWidth: 800; minimumHeight: 500
     color: Theme.bg
     Component.onCompleted: hub.business.opened(own)
-    onClosing: hub.business.closed()
+    onClosing: { if (active) hub.takeKeys(); hub.business.closed() }
 
     component Hot: Shortcut { enabled: !own.hub.dialogs.current.kind }
     Hot { sequence: "F1"; onActivated: own.hub.openHelp() }
-    Hot { sequence: "F5"; onActivated: page.refresh() }
+    Hot { sequences: Theme.mac ? ["F5", "Ctrl+R"] : ["F5"]; onActivated: page.refresh() }
     Hot { sequence: "Ctrl+F"; onActivated: page.search() }
     Hot { sequence: "Ctrl+D"; onActivated: own.hub.business.popOut() }
     Item {

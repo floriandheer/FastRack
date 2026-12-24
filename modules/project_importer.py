@@ -6,7 +6,7 @@ from typing import Dict, List, Optional
 import project_identity
 import web_archive
 from project_folder_names import ProjectFolderParser
-from project_paths import platform_path
+from project_paths import composed, path_key, platform_path
 from rack_settings import get_rack_settings
 from shared_logging import get_logger
 from shared_project_db import ProjectDatabase
@@ -164,7 +164,7 @@ class ProjectImporter(ProjectFolderParser):
                                 continue
                         parsed = None
                         if marker is None and not item.name.startswith(('_', '.')):
-                            parsed = cls._parse_folder_name(item.name, category.replace("Web_Projects", "Web"))
+                            parsed = cls._parse_folder_name(composed(item.name), category.replace("Web_Projects", "Web"))
                         if not parsed and marker is None:
                             continue
                         stored_path = str(item)
@@ -250,7 +250,7 @@ class ProjectImporter(ProjectFolderParser):
 
     @staticmethod
     def _path_key(db: ProjectDatabase, path: str) -> str:
-        return db.normalize_path(path or "").rstrip("\\/").casefold()
+        return path_key(db.normalize_path(path or "").rstrip("\\/")).casefold()
 
     @classmethod
     def plan_sync(cls, db: ProjectDatabase, snapshot: List[Dict], collected=None) -> Dict:
@@ -333,7 +333,7 @@ class ProjectImporter(ProjectFolderParser):
 
         # Pair a vanished project with a new folder of the same name
         def name_of(path):
-            return re.split(r"[\\/]", (path or "").rstrip("\\/"))[-1].casefold()
+            return re.split(r"[\\/]", path_key(path or "").rstrip("\\/"))[-1].casefold()
         new_by_name = {}
         for f in new_folders:
             new_by_name.setdefault(name_of(f["path"]), []).append(f)

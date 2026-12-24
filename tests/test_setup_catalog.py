@@ -17,7 +17,10 @@ CATALOGS = [pytest.param("setup_config.json", marks=OWN), "setup_config.json.exa
 
 def _entry(catalog):
     data = json.loads((REPO_ROOT / catalog).read_text(encoding="utf-8"))
-    return next(a for a in data["workstation_apps"] if a["name"] == "Syncthing")
+    entry = next((a for a in data["workstation_apps"] if a["name"] == "Syncthing"), None)
+    if entry is None and catalog == "setup_config.json":
+        pytest.skip("your own setup_config.json is from before Syncthing")
+    return entry
 
 
 @pytest.mark.parametrize("catalog", CATALOGS)

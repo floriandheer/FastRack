@@ -15,8 +15,7 @@ import PipelineScript_Audio_TraktorSync as ts  # noqa: E402
 import traktor_sync_tags as tags  # noqa: E402
 
 pytestmark = pytest.mark.skipif(
-    sys.platform != "win32" or not all(shutil.which(t) for t in ("ffmpeg", "ffprobe", "metaflac")),
-    reason="needs Windows path semantics, ffmpeg and metaflac")
+    not all(shutil.which(t) for t in ("ffmpeg", "ffprobe", "metaflac")), reason="needs ffmpeg and metaflac")
 
 
 def _flac(path, title, *extra, seconds=0.1):
@@ -34,7 +33,7 @@ def _xml(path, tracks, playlists):
     rows = "".join(
         f"<key>{i}</key><dict><key>Track ID</key><integer>{i}</integer><key>Name</key><string>{escape(t)}</string>"
         f"<key>Genre</key><string>{escape(g)}</string><key>Location</key><string>file://localhost/"
-        f"{urllib.parse.quote(str(f).replace(chr(92), '/'))}</string></dict>" for i, (f, t, g) in tracks.items())
+        f"{urllib.parse.quote(str(f).replace(chr(92), '/').lstrip('/'))}</string></dict>" for i, (f, t, g) in tracks.items())
     lists = "".join(
         f"<dict><key>Name</key><string>{escape(n)}</string><key>Playlist ID</key><integer>{k}</integer>"
         "<key>Playlist Items</key><array>"
