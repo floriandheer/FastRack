@@ -1,6 +1,6 @@
 # QML hub: port plan and progress
 
-Working file for the `qml-hub` branch. Reread it before continuing. Tick an item only after its check passed.
+Working file for the new hub: the `qml-hub` branch, in `main` since version 0.8.0. Reread it before continuing. Tick an item only after its check passed.
 How everything has to look and work is in [UI.md](UI.md).
 
 ## Decisions
@@ -125,7 +125,7 @@ Finish
 Not checked yet
 - [x] on a Mac: the first start, the fonts and icons, the windows, the ⌘ keys, the Dock. How: [On the Mac](#on-the-mac)
 - [ ] with the real thing on the other side: the shop, mail, the portfolio, OneDrive, publishing, a printed receipt
-- [ ] at merge: raise the version and add the changelog entry together (`tests/test_version.py`)
+- [x] at merge: raise the version and add the changelog entry together (`tests/test_version.py`)
 - [ ] timings and resizing on an unlocked screen: `prototypes/qml_hub/bench_hub.py`
 
 ## On the Mac

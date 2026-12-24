@@ -5,6 +5,50 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-24
+
+### Changed
+- **FastRack has new windows, drawn by Qt Quick** - the projects, Overview, Sandbox, Data Manager,
+  Business, Settings, the records and every tool have one look and the same keys. The rest is the
+  same FastRack, with the same settings, projects and invoices. The pinned icon, the Startup Apps
+  entry and `Fastrack.app` start the new windows; nothing has to be set again. The first start
+  installs PySide6 (about 100 MB) into the folder `.venv-qml`, once; `install.py` can do that too.
+  How everything looks and works: [docs/UI.md](docs/UI.md).
+- **The FastRack from before is still there** - Settings > General > Open the old FastRack closes
+  this one and opens it (`fastrack_hub_tk.py`). It gets nothing new and will be removed.
+- **Projects look the same in every category** - as cards or as a timeline, under a heading per year
+  or client. Photo shows a picture of each project on its card.
+- **One Selected Project panel, also on the Overview** - only the next step is green. The paths of a
+  project are in its full record (Ctrl+I).
+- **The filters are one choice each** - a click or a key (1 to 7 and `) picks one, and All is the
+  last. Two statuses at once is no longer possible.
+- **FastRack opens the way you closed it** - maximised with a title bar, or fullscreen (F11). On
+  Windows, a click on it in fullscreen doesn't bring it in front of other windows; Alt+Tab and the
+  taskbar do. Settings > General turns that off.
+
+### Added
+- **Light mode** - the button at the top. Windows and tools that are open follow it.
+- **Business in a window of its own** - Pop out in Business, or Ctrl+D, for the other screen, and
+  back. What you are typing moves along.
+- **Backspace goes back** to the Overview or Business after Show in its category.
+- **On a Mac** (macOS 13 or newer) - one icon in the Dock, called FastRack, and the hints name a
+  Mac's keys. Tools that need Windows aren't in the lists. Programs from Homebrew are found, also
+  when FastRack starts from the Dock. What rclone asks, and the Dev Server, get a Terminal window. A
+  filed invoice gets a link in its project. Publish can build a site there but not upload it: that
+  needs WinSCP.
+
+### Fixed
+- **Dev Server opens the browser** - it only started the server.
+- **Business > Orders shows its orders right away** - the first time you opened it, it stayed empty
+  until the next check of the shop.
+- **Rename a project to change only its capitals** - FastRack said that the folder already existed.
+- **Settings > General scrolls** when it doesn't fit.
+- **Traktor Drive Sync keeps the copy that is there** when the new one of a track with accents in its
+  name can't be written.
+- **On a Mac: names with accents** - as Finder and Syncthing write them they are the same project,
+  tag and search result as typed ones, and Traktor Drive Sync no longer removes such tracks from the
+  copy. Traktor Music Sync reads the paths of a Mac's library.
+
 ## [0.7.0] - 2026-12-22
 
 ### Added
