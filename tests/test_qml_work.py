@@ -16,9 +16,8 @@ import pytest
 pytest.importorskip("PySide6")
 from PIL import Image
 
-from test_qml_tools import fine, start
+from test_qml_tools import GONE, fine, start
 
-ON_WINDOWS = pytest.mark.skipif(os.name != "nt", reason="needs Windows")
 WORK = {}
 
 
@@ -42,13 +41,16 @@ def runs(request, tmp_path_factory):
             return begun[name]
         if sum(i.path == request.path for i in request.session.items) > 1:
             for name in WORK:
-                begin(name)
+                if WORK[name][0] not in GONE:
+                    begin(name)
         yield lambda name: (begin(name).result(), base / name)
 
 
 @pytest.fixture
 def ran(request, runs):
     """The report of this test's tool, and its folder."""
+    if WORK[request.node.name][0] in GONE:
+        pytest.skip("this tool needs Windows")
     run, folder = runs(request.node.name)
     fine(run)
     tries = WORK[request.node.name][-1]
@@ -95,7 +97,7 @@ report["found"] = app("PhotoRawCleanup").results_text.get("1.0", "end").split()
 click(find("Delete Orphaned RAW Files", "Button"))
 """
     run, folder = ran
-    assert run.found == ["RAW\\B.NEF"] and "delete 1 RAW file(s)" in run.asked[0]
+    assert run.found == [os.path.join("RAW", "B.NEF")] and "delete 1 RAW file(s)" in run.asked[0]
     assert names(folder / "work/Photo/Shoot") == ["A.jpg", "RAW/A.NEF"]
 
 
@@ -131,7 +133,7 @@ until(lambda: "temp files" in cleaner.status_var.get() and "Complete" in cleaner
 report["temp"] = cleaner.temp_results_text.get("1.0", "end")
 """
     run, folder = ran
-    assert "empty\\inside" in run.empty and "Contains only: b\\c\\d" in run.nested
+    assert os.path.join("empty", "inside") in run.empty and f"Contains only: {os.path.join('b', 'c', 'd')}" in run.nested
     assert not (folder / "mess/empty").exists()
     assert names(folder / "mess") == ["a/deep.txt", "keep/note.txt"] or names(folder / "mess") == ["a/d/deep.txt", "keep/note.txt"]
     assert "Removed 1 custom extension files" in run.files
@@ -140,7 +142,6 @@ report["temp"] = cleaner.temp_results_text.get("1.0", "end")
 
 # ----- copies to elsewhere
 
-@ON_WINDOWS
 @work("RealTime_ResolumeSync", files={"Resolume Avenue/Compositions/Show.avc": "new", "nas/Resolume/Compositions/Gone.avc": "old"},
       tries="tasklist")     # is Resolume running?
 def test_resolume_to_the_nas_and_back(ran):
@@ -222,7 +223,7 @@ EMPTY = re.sub(r"(?s)<PLAYLISTS>.*</PLAYLISTS>", '<PLAYLISTS><NODE TYPE="FOLDER"
 
 
 @work("Audio_TraktorPlaylistSync", files={"pc/collection.nml": NML, "laptop/collection.nml": EMPTY},
-      tries=r"tasklist|startfile.*\\usb$")        # is Traktor running?, and the folder in Explorer
+      tries=r"tasklist|'ps'|(startfile|'open').*[\\/]usb\b")       # is Traktor running?, and the folder in Explorer or Finder
 def test_traktor_playlists_from_one_computer_to_another(ran):
     """
 said = report["said"] = []
@@ -327,7 +328,6 @@ SITE = {"laragon/www/shop/wp-config.php": "<?php define('DB_NAME', 'shop'); defi
         "laragon/www/shop/index.php": "<?php // first", "laragon/www/shop/wp-content/themes/a/style.css": "a {}"}
 
 
-@ON_WINDOWS
 @work("Web_LaragonWorkspace", files=SITE)
 def test_a_laragon_site_linked_to_the_work_drive(ran):
     """

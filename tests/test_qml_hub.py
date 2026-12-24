@@ -20,6 +20,7 @@ from PySide6.QtCore import Qt, qInstallMessageHandler
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
 
+from qml_tool_driver import catch_open
 
 NOT_OURS = ("This plugin does not support raise()",)     # without a screen (QT_QPA_PLATFORM=offscreen) no window can
 if sys.platform == "win32":
@@ -62,7 +63,7 @@ def env(tmp_path_factory):
     saved = [(m, n, getattr(m, n)) for m in (messagebox, simpledialog, filedialog) for n in dir(m)
              if n.startswith(("show", "ask"))]
     patch = pytest.MonkeyPatch()
-    patch.setattr(os, "startfile", lambda p, *a: opened.append(str(p)), raising=False)
+    catch_open(opened, lambda owner, name, stand_in: patch.setattr(owner, name, stand_in, raising=False))
     warnings = []
     previous = qInstallMessageHandler(lambda _kind, _context, text: text in NOT_OURS or warnings.append(text))
     import fastrack_hub

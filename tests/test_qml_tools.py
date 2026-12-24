@@ -20,14 +20,22 @@ pytest.importorskip("PySide6")
 ROOT = Path(__file__).resolve().parents[1]
 MODULES = ROOT / "modules"
 sys.path[:0] = [p for p in (str(ROOT), str(MODULES)) if p not in sys.path]
+
+import pipeline_categories      # noqa: E402
+
 SCREENS = [{"name": n, "x": x, "y": 0, "width": w, "height": h, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": d}
            for n, x, w, h, d in (("left", 0, 1920, 1080, 1), ("right", 1920, 1280, 720, 1.5))]
 NO_WINDOW = {"Web_DevServer", "Write_OpenObsidian", "Write_QuickWrite", "Data_OpenSyncthing"}   # they start something else
 ASKS = {"Photo_EditInAffinity", "Photo_OpenExportIrfanView", "Photo_OpenRootDarktable", "Physical_PublishToWebshop",
         "Web_Backups"}                      # without a program or a folder they only say so
 OWN_WINDOW = {"Business_InvoiceManager"}    # part of the hub itself: test_qml_windows.py
-TOOLS = sorted(p.stem.removeprefix("PipelineScript_") for p in MODULES.glob("PipelineScript_*.py"))
-SAY = sorted(ASKS - {"Photo_EditInAffinity"})
+SPECS = [spec for cat in pipeline_categories.CATEGORIES.values()
+         for part in (cat.get("category_scripts"), *(sub.get("scripts") for sub in cat.get("subtypes", {}).values())) for spec in part or ()]
+WINDOWS_ONLY = [s for s in SPECS if "darwin" not in s.get("platforms", ["darwin"])]     # a Mac's hub doesn't show them
+HIDDEN = {s["module"].removeprefix("PipelineScript_") for s in WINDOWS_ONLY}
+GONE = HIDDEN if sys.platform != "win32" else set()
+TOOLS = sorted({p.stem.removeprefix("PipelineScript_") for p in MODULES.glob("PipelineScript_*.py")} - GONE)
+SAY = sorted((ASKS - {"Photo_EditInAffinity"}) & set(TOOLS))
 WINDOWS = [t for t in TOOLS if t not in NO_WINDOW | ASKS | OWN_WINDOW]
 
 # What to do in a tool: name -> (tool or a script of its own, light mode, steps).
@@ -102,6 +110,8 @@ class Reports:
         return self.runs[key]
 
     def __getitem__(self, key):
+        if isinstance(key, str) and STEPS[key][0] in GONE:
+            pytest.skip("this tool needs Windows")
         return self.begin(key).result()
 
 
@@ -111,7 +121,7 @@ def reports(request, tmp_path_factory):
     with concurrent.futures.ThreadPoolExecutor(min(12, max(2, (os.cpu_count() or 4) // 3))) as pool:
         out = Reports(base, pool)
         if sum(i.path == request.path for i in request.session.items) > len(WINDOWS):       # the whole file: all at once
-            for key in [*STEPS, *((t, light) for t in WINDOWS + SAY for light in (False, True))]:
+            for key in [*(s for s in STEPS if STEPS[s][0] not in GONE), *((t, light) for t in WINDOWS + SAY for light in (False, True))]:
                 out.begin(key)
         yield out
 
@@ -272,7 +282,7 @@ def test_dialogs_of_the_tools(reports, name):
         assert any(DIALOGS[name][3] in b for b in run.buttons), run.buttons
 
 
-@steps("light", "Global_SoftwareLauncher")
+@steps("light", "Global_Cleanup")
 def test_follows_the_hub_while_open(reports):
     """
 import json, os

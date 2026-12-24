@@ -12,6 +12,9 @@ profile path (settings, project database, activity, logs) lands there and no tes
 something in the profile should get its path from `shared_appdata.get_appdata_path()` so it is
 covered too.
 
+The home folder is a temporary one too: on a Mac your projects are in it (`~/_work`), and FastRack goes
+there when a test gives it a work folder that isn't a path on a Mac.
+
 ## Running Tests
 
 ### Run all tests

@@ -123,10 +123,54 @@ Finish
 - [x] README, full suite with system Python, timings on a locked screen
 
 Not checked yet
-- [ ] on a Mac: the first start, the fonts and icons, the windows, the ⌘ keys, the Dock
+- [ ] on a Mac: the first start, the fonts and icons, the windows, the ⌘ keys, the Dock. How: [On the Mac](#on-the-mac)
 - [ ] with the real thing on the other side: the shop, mail, the portfolio, OneDrive, publishing, a printed receipt
 - [ ] at merge: raise the version and add the changelog entry together (`tests/test_version.py`)
 - [ ] timings and resizing on an unlocked screen: `prototypes/qml_hub/bench_hub.py`
+
+## On the Mac
+For the Claude on the Mac. This is the last open part of phase 0: FastRack was built and tested on Windows, and this version has
+never run on a real Mac. Read this file, [UI.md](UI.md) and [tests/README.md](../tests/README.md), then do the steps in order,
+together with the user. Fix what is wrong, in the program or in a test, and say what you found.
+
+What is real stays untouched
+- Ask before you install something, start FastRack on the real profile, close a FastRack that is open, commit or push.
+- The real projects are in `~/_work`, the real profile in `~/Library/Application Support/PipelineManager`. Never create, rename,
+  archive or restore anything there to try something. Print, mail and publish nothing.
+- Run test code only from `tests/`: its `conftest.py` gives it a temporary profile and home folder.
+
+Steps
+1. **Before the first start.** macOS 13 or newer, branch `qml-hub`, nothing of the user's own that isn't committed. Use the Python
+   that starts FastRack now, everywhere: it is in the last line of `Fastrack.app/Contents/MacOS/Fastrack` (`python3` below).
+2. **The first start:** `python3 fastrack_hub.py --copy`. A window installs PySide6 into `.venv-qml` (about 100 MB, from pypi.org),
+   then FastRack opens on a copy of the settings. The project folders it shows are the real ones: look, search and open, no more.
+3. **The tests.** They need pytest (`python3 -m pip install pytest`). The first line shows windows for a moment:
+   ```bash
+   cd tests
+   python3 -X utf8 -m pytest -q -p no:cacheprovider --ignore-glob='test_qml_*'
+   ls test_qml_*.py | QT_QPA_PLATFORM=offscreen xargs -n1 -P4 ../.venv-qml/bin/python3 -X utf8 -m pytest -q -p no:cacheprovider
+   ```
+   `test_qml_mac.py` skips itself: it is for Windows. Some tests may still expect Windows; put those right too. If pictures come out
+   empty, add `QT_QUICK_BACKEND=software`. Afterwards nothing may have changed in `~/_work`.
+4. **By eye**, in light and dark mode, with [SHORTCUTS.md](../SHORTCUTS.md) beside it:
+   - The green button and ⌃⌘F go to fullscreen and back. ⌘Q closes it, and the next start opens it as it was left.
+   - In fullscreen, these come in front and not on another desktop: Settings (⌘,), a project's record (⌘I), Business in a window
+     of its own (⌘D), a question, a tool.
+   - The Dock and the menu bar say FastRack, with its icon, and there is one icon in the Dock, not two.
+   - The text is in the Mac's own font and nothing is cut off. Icons are flat and in one colour. Hints show ⌘, not Ctrl.
+   - The keys do what SHORTCUTS.md says. Lists and the board scroll well with the trackpad.
+   - A folder opens in Finder. Every tool opens, in FastRack's look. Nine tools need Windows and aren't in the lists.
+   - Known: Publish uploads with WinSCP, which only Windows has. On a Mac it can build a site, not upload it.
+5. **Creating, renaming, archiving and restoring**, in an empty FastRack with a home folder of its own. First look in Settings >
+   Paths that the work folder is the temporary one:
+   ```bash
+   T=$(mktemp -d); mkdir -p "$T/profile" "$T/_work/Active" "$T/_work/Archive"
+   PYTHONUSERBASE="$(python3 -m site --user-base)" HOME="$T" FASTRACK_APPDATA="$T/profile" FASTRACK_SECRETS=memory python3 fastrack_hub.py
+   ```
+6. **For real**, after the user's yes: start FastRack from the Dock. `Fastrack.app` starts `fastrack_hub.py`, so it opens the new
+   version by itself. `python3 make_shortcut.py` makes the app if there is none.
+7. **Done:** tick "on a Mac" above. After the user's yes, commit and push to `qml-hub`; the Claude on Windows then runs all tests
+   there again.
 
 ## Notes
 - The tests must be started from `tests/`: its `conftest.py` puts them on a temporary profile. A test file kept anywhere else would

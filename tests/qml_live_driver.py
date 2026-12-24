@@ -30,7 +30,7 @@ def main():
     from PySide6.QtCore import QPointF, Qt, QTimer
     from PySide6.QtTest import QTest
     report = {"errors": [], "said": [], "opened": [], "asked": [], "log": [], "blocked": driver.blocked}
-    os.startfile = lambda path, *_a: report["opened"].append(str(path))
+    driver.catch_open(report["opened"])
 
     def wall(event, args):
         if event == "socket.getaddrinfo" and args[0] == "127.0.0.1" or event == "socket.connect" and args[1] == ("127.0.0.1", port):

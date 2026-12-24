@@ -2,6 +2,7 @@
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -24,6 +25,14 @@ def test_every_profile_file_lands_in_the_test_profile():
     assert project_focus.activity_path().parent == profile
     assert rack_settings.RackSettings().config_path.parent == profile
     assert Path(shared_logging.LOG_DIR).parent == profile
+
+
+def test_a_macs_own_work_folder_is_out_of_reach(monkeypatch):
+    """There FastRack goes to ~/_work, with the real projects, when a test gives it a work folder that isn't a path on a Mac."""
+    import rack_settings
+    monkeypatch.setattr(sys, "platform", "darwin")
+    for folder in (rack_settings._default_active_base(), rack_settings._default_archive_base()):
+        assert Path(tempfile.gettempdir()) in Path(folder).parents
 
 
 def test_the_override_wins_on_every_platform(monkeypatch, tmp_path):

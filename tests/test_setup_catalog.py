@@ -11,7 +11,8 @@ sys.path.insert(0, str(REPO_ROOT / "modules"))
 
 import workstation_apps as wa  # noqa: E402
 
-CATALOGS = ["setup_config.json", "setup_config.json.example"]
+OWN = pytest.mark.skipif(not (REPO_ROOT / "setup_config.json").exists(), reason="git leaves your own setup_config.json out")
+CATALOGS = [pytest.param("setup_config.json", marks=OWN), "setup_config.json.example"]
 
 
 def _entry(catalog):
@@ -41,6 +42,7 @@ def test_syncthing_uses_winget_on_windows_and_the_download_page_elsewhere(catalo
     assert app.effective_method("linux") == wa.MANUAL
 
 
+@OWN
 def test_every_profile_that_installs_general_gets_syncthing(monkeypatch):
     data = json.loads((REPO_ROOT / "setup_config.json").read_text(encoding="utf-8"))
     general_profiles = [p["name"] for p in data["workstation_profiles"] if "General" in p["categories"]]

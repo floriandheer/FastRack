@@ -3,6 +3,7 @@
 import atexit
 import os
 import shutil
+import site
 import sys
 import tempfile
 from pathlib import Path
@@ -25,8 +26,14 @@ _scratch = Path(tempfile.mkdtemp(prefix="fastrack_context_"))
 os.environ["FASTRACK_INVOICE_DB"] = str(_scratch / "invoices.sqlite")
 os.environ["FASTRACK_DRAFTS_DIR"] = str(_scratch / "invoice_drafts")
 
+# Nor the real home folder: on a Mac the projects are in it (~/_work), and FastRack goes there when a test gives it a work
+# folder that isn't a path on a Mac. What pip installed for this user stays where it is.
+_home = Path(tempfile.mkdtemp(prefix="fastrack_home_"))
+os.environ.setdefault("PYTHONUSERBASE", site.getuserbase())
+os.environ["HOME"] = os.environ["USERPROFILE"] = str(_home)
+
 # The run's own folders go when it ends, so they don't pile up in %TEMP%.
-for _folder in (_profile, _layout, _scratch):
+for _folder in (_profile, _layout, _scratch, _home):
     atexit.register(shutil.rmtree, _folder, ignore_errors=True)
 
 if os.environ.get("FASTRACK_QT"):       # the same tests on the windows of the QML hub: from here on tkinter means tkqt.py

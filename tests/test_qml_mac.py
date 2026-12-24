@@ -14,15 +14,8 @@ pytest.importorskip("PySide6")
 if sys.platform != "win32":
     pytest.skip("on a Mac the other tests say it", allow_module_level=True)
 
-from test_qml_tools import ASKS, MODULES, OWN_WINDOW, ROOT, TOOLS, fine, start
+from test_qml_tools import ASKS, HIDDEN, MODULES, OWN_WINDOW, ROOT, TOOLS, WINDOWS_ONLY, fine, start
 
-import pipeline_categories
-
-
-SPECS = [spec for cat in pipeline_categories.CATEGORIES.values()
-         for part in (cat.get("category_scripts"), *(sub.get("scripts") for sub in cat.get("subtypes", {}).values())) for spec in part or ()]
-WINDOWS_ONLY = [s for s in SPECS if "darwin" not in s.get("platforms", ["darwin"])]
-HIDDEN = {s["module"].removeprefix("PipelineScript_") for s in WINDOWS_ONLY}
 STARTS = {"Write_OpenObsidian", "Write_QuickWrite", "Data_OpenSyncthing", "Web_DevServer"}      # another program
 METADATA = {"Visual_AddTxtToMetadata"}      # pyexiv2 itself wants to know which Mac
 MINE = [t for t in TOOLS if t not in HIDDEN | STARTS | OWN_WINDOW | METADATA]

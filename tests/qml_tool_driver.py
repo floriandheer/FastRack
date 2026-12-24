@@ -11,6 +11,7 @@ import io
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -60,6 +61,29 @@ def wall(event, args):
         stop(FileNotFoundError, args[0])
     elif event in ("socket.connect", "socket.getaddrinfo"):
         stop(ConnectionRefusedError, args[-1] if event == "socket.connect" else args[0])
+
+
+def catch_open(opened, put=setattr):
+    """What FastRack opens (a folder, a picture) goes to this list instead. On a Mac it does that with the command `open`."""
+    start, shell = subprocess.Popen, os.system
+
+    class Popen(start):
+        def __init__(self, args, *rest, **options):
+            if isinstance(args, str) or args[0] != "open":
+                super().__init__(args, *rest, **options)
+                return
+            opened.append(str(args[-1]))
+            self.args, self.pid, self.returncode = args, 0, 0
+            self.stdin = self.stdout = self.stderr = None
+
+    def system(command):
+        if not command.startswith("open "):
+            return shell(command)
+        opened.append(shlex.split(command)[-1])
+        return 0
+    put(os, "startfile", lambda path, *_a: opened.append(str(path)))
+    put(os, "system", system)
+    put(subprocess, "Popen", Popen)
 
 
 def pretend_mac():

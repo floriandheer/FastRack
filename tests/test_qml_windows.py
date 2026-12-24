@@ -2,6 +2,7 @@
 
 Needs PySide6, like test_qml_hub.py.
 """
+import sys
 import tkinter
 from datetime import datetime
 from pathlib import Path
@@ -86,6 +87,7 @@ def _layouts(tk, root):
     return [a, b, *out]
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="there Tk and Qt can't be in one process")
 def test_layout_matches_tk(env):
     from qml_hub import tkqt
     real = tkinter.Tk()
