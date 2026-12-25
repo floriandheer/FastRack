@@ -127,59 +127,78 @@ ColumnLayout {
             }
         }
     }
-    Flow {                  // "Run again", one line: what doesn't fit is in Ctrl+K
-        objectName: "runAgain"
+    // Two rows below the list, each with a sign in front that says what is in it.
+    component SignedRow: Item {
+        id: signed
+        property string icon
+        property real line              // the height of its first line: the sign is in the middle of that
+        readonly property int room: 32
+        Layout.fillWidth: true
+        Glyph { objectName: "sign-" + signed.icon; x: 2; y: (signed.line - height) / 2; text: signed.icon; color: Theme.muted; size: 16 }
+    }
+    SignedRow {             // "Run again", one line: what doesn't fit is in Ctrl+K
+        id: tools
+        icon: "code"; line: 30
         visible: page.hub.recents.rows.length > 0
-        Layout.fillWidth: true; Layout.preferredHeight: 30; Layout.maximumHeight: 30
-        spacing: 6; clip: true
-        Repeater {
-            model: page.hub.recents.rows
-            FlatButton {
-                required property var modelData
-                required property int index
-                width: Math.min(implicitWidth, 280, page.width)
-                icon: modelData.icon; iconInk: Theme.tint(modelData.color)
-                text: [modelData.name, modelData.about, modelData.window ? "its window" : ""].filter(x => x).join("  \u00b7  ")
-                hint: modelData.when + "  \u00b7  " + modelData.text + (modelData.both && !modelData.window ? "  \u00b7  Right-click: its window" : "")
-                onHinted: t => page.hub.set_hint(t)
-                onClicked: { page.touched(); page.hub.recents.again(index, false) }
-                onRightClicked: { page.touched(); page.hub.recents.again(index, true) }
+        Layout.preferredHeight: 30
+        Flow {
+            objectName: "runAgain"
+            x: tools.room; width: Math.max(0, page.width - x); height: 30
+            spacing: 6; clip: true
+            Repeater {
+                model: page.hub.recents.rows
+                FlatButton {
+                    required property var modelData
+                    required property int index
+                    width: Math.min(implicitWidth, 280, parent.width)
+                    icon: modelData.icon; iconInk: Theme.tint(modelData.color)
+                    text: [modelData.name, modelData.about, modelData.window ? "its window" : ""].filter(x => x).join("  \u00b7  ")
+                    hint: modelData.when + "  \u00b7  " + modelData.text + (modelData.both && !modelData.window ? "  \u00b7  Right-click: its window" : "")
+                    onHinted: t => page.hub.set_hint(t)
+                    onClicked: { page.touched(); page.hub.recents.again(index, false) }
+                    onRightClicked: { page.touched(); page.hub.recents.again(index, true) }
+                }
             }
         }
     }
-    Flickable {             // your ongoing websites, always in this place and order, below the list
-        objectName: "sites"
+    SignedRow {             // your ongoing websites, always in this place and order
+        id: websites
+        icon: "globe"; line: 56
         visible: page.board.sites.length > 0
-        Layout.fillWidth: true; Layout.preferredHeight: families.height; Layout.maximumHeight: Math.max(76, page.height * 0.35)
-        contentHeight: families.height
-        clip: true; boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
-        Flow {
-            id: families
-            width: parent.width
-            spacing: 8
-            Repeater {
-                model: page.board.sites
-                Rectangle {         // a site with the ones under it
-                    id: family
-                    required property var modelData
-                    readonly property int across: Math.max(1, Math.min(modelData.length, Math.floor((page.width - 8) / 170)))
-                    readonly property real each: Math.min(210, (page.width - 8 - (across - 1) * 4) / across)
-                    width: across * each + (across - 1) * 4 + 8; height: tiles.height + 8
-                    radius: 8; color: Theme.card; border.color: Theme.line
-                    Flow {
-                        id: tiles
-                        x: 4; y: 4; width: parent.width - 8
-                        spacing: 4
-                        Repeater {
-                            model: family.modelData
-                            SiteTile {
-                                required property var modelData
-                                site: modelData; width: Math.floor(family.each); chosen: page.board.selected === modelData.pid
-                                onClicked: { page.touched(); page.board.select(modelData.pid) }
-                                onRightClicked: { page.touched(); page.board.select(modelData.pid); page.moreAsked(at) }
-                                onDoubleClicked: page.hub.tracker.openFolderOf(modelData.pid)
-                                onHinted: t => page.hub.set_hint(t)
+        Layout.preferredHeight: families.height; Layout.maximumHeight: Math.max(76, page.height * 0.35)
+        Flickable {
+            objectName: "sites"
+            x: websites.room; width: Math.max(0, page.width - x); height: parent.height
+            contentHeight: families.height
+            clip: true; boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            Flow {
+                id: families
+                width: parent.width
+                spacing: 8
+                Repeater {
+                    model: page.board.sites
+                    Rectangle {         // a site with the ones under it
+                        id: family
+                        required property var modelData
+                        readonly property int across: Math.max(1, Math.min(modelData.length, Math.floor((families.width - 8) / 170)))
+                        readonly property real each: Math.min(210, (families.width - 8 - (across - 1) * 4) / across)
+                        width: across * each + (across - 1) * 4 + 8; height: tiles.height + 8
+                        radius: 8; color: Theme.card; border.color: Theme.line
+                        Flow {
+                            id: tiles
+                            x: 4; y: 4; width: parent.width - 8
+                            spacing: 4
+                            Repeater {
+                                model: family.modelData
+                                SiteTile {
+                                    required property var modelData
+                                    site: modelData; width: Math.floor(family.each); chosen: page.board.selected === modelData.pid
+                                    onClicked: { page.touched(); page.board.select(modelData.pid) }
+                                    onRightClicked: { page.touched(); page.board.select(modelData.pid); page.moreAsked(at) }
+                                    onDoubleClicked: page.hub.tracker.openFolderOf(modelData.pid)
+                                    onHinted: t => page.hub.set_hint(t)
+                                }
                             }
                         }
                     }

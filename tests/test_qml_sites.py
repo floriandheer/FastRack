@@ -128,7 +128,8 @@ def test_they_stay_below_the_list(env, sites):
     assert top(named(env, "categoryFilter")) < top(row) < top(tile) <= env.window.height()
     left = lambda item: item.mapToScene(QPointF(0, 0)).x()
     first = row.childItems()[0]
-    assert first.property("text").startswith("Publish") and left(first) == left(named(env, "sites"))     # and no words before it
+    assert first.property("text").startswith("Publish") and left(first) == left(named(env, "sites"))
+    assert left(named(env, "sign-code")) == left(named(env, "sign-globe")) < left(first)        # a sign before each, no words
 
 
 def test_it_fits_a_small_window(env, sites):

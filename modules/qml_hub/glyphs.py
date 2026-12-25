@@ -14,7 +14,7 @@ from . import system
 
 
 def _drawn(text, size):
-    """Two signs that a Mac may have no font for: a tool's own window, and a backup. None for any other."""
+    """Signs that a font may not have: a tool's own window, a backup, and by name "code" and "globe". None for any other."""
     line = QPainterPath()
     if text == "\U0001f5d7":
         line.addRect(0, 24, 54, 40)
@@ -28,6 +28,16 @@ def _drawn(text, size):
             line.arcTo(0, y, 76, 26, 180, 180)
         line.addPolygon(QPolygonF([QPointF(0, 13), QPointF(0, 49)]))
         line.addPolygon(QPolygonF([QPointF(76, 13), QPointF(76, 49)]))
+    elif text == "code":                    # </>
+        for points in (((24, 14), (0, 38), (24, 62)), ((72, 14), (96, 38), (72, 62)), ((58, 2), (38, 74))):
+            line.moveTo(*points[0])
+            for at in points[1:]:
+                line.lineTo(*at)
+    elif text == "globe":
+        line.addEllipse(0, 0, 84, 84)
+        line.addEllipse(23, 0, 38, 84)
+        line.moveTo(0, 42)
+        line.lineTo(84, 42)
     else:
         return None
     pen = QPainterPathStroker()
