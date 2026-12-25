@@ -206,6 +206,26 @@ def test_publish(bar, site, tmp_path):
     assert not list(Path(tempfile.gettempdir()).glob("fastrack_winscp_*"))      # they have the password in them
 
 
+@pytest.mark.skipif(not WINSCP, reason="needs WinSCP")
+def test_publishing_a_site_leaves_the_ones_in_its_folder_alone(bar, site, tmp_path):
+    """With the real WinSCP: it removes what is gone from this site, and nothing of the site that is uploaded below it."""
+    remote, config = tmp_path / "remote", PROFILE / "web_publish_config.json"
+    for name in ("www/hobi/pages/a.html", "www/hobi/index.html", "www/gone/old.html"):
+        (remote / name).parent.mkdir(parents=True, exist_ok=True)
+        (remote / name).write_text("x")
+    (tmp_path / "Active" / "Web" / "hobi" / "03_Publish").mkdir(parents=True)
+    (site.export / "index.html").write_text("hello")
+    (site.dev / "package.json").unlink()                # nothing to build
+    server = Server(remote)
+    login = {"protocol": "ftp", "host": "127.0.0.1", "port": server.port, "username": "someone", "password": "made up"}
+    config.write_text(json.dumps({"winscp_path": str(WINSCP), "sites": {
+        "my site": {"ftp": {**login, "remote_path": "/www"}}, "hobi": {"ftp": {**login, "remote_path": "/www/hobi"}}}}), encoding="utf-8")
+    job = bar.run("Web_PublishStatic", site.folder)
+    assert job.state_ == "done", lines(job)
+    left = {p.relative_to(remote).as_posix() for p in remote.rglob("*") if p.is_file()}
+    assert left == {"www/index.html", "www/hobi/index.html", "www/hobi/pages/a.html"}
+
+
 # ----- music
 
 def test_traktor_drive_sync(bar, tmp_path):

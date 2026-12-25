@@ -18,6 +18,7 @@ class Recents(QObject):
         """project(id): that project, or None when it's gone. run(tool, window): starts one of list()."""
         super().__init__(parent)
         self._config, self._project, self._run, self._rows = config_manager, project, run, None
+        self.at_hand = lambda _pid: False       # set by the hub: this project has its own place on the Overview, with its tools
 
     @property
     def _saved(self):
@@ -52,7 +53,7 @@ class Recents(QObject):
 
     def refresh(self):
         """A project can be renamed or gone, and "just now" gets old."""
-        rows = self.list()[:self.SHOWN]
+        rows = [r for r in self.list() if not self.at_hand(r["pid"])][:self.SHOWN]
         if rows != self._rows:
             self._rows = rows
             self.changed.emit()

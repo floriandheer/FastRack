@@ -181,7 +181,7 @@ can be on at once, and there is no 7.
 | **Tools** | Move through list | - | Run tool (as clicking its name); **Shift+Enter** opens its window |
 | **Tracker (grid)** | Move by row | Move by 1 | Open project folder |
 | **Tracker (list)** | Move 1 row | — | Open project folder |
-| **Overview** | Move through the list | Previous / next category (All first; last in the Qt Quick hub) | Qt Quick hub: open its folder (**Shift+Enter**: More, with *Show in its category*). Tk hub: show the project in its category, selected (**G**: its folder). Both: (**F**: star, **Ctrl+I**: its full record, **Backspace**: back here, **D**: into its Selected Project panel) |
+| **Overview** | Move through the list; in the Qt Quick hub Down from its end goes to your websites | Previous / next category (All first; last in the Qt Quick hub), or website | Qt Quick hub: open its folder (**Shift+Enter**: More, with *Show in its category*). Tk hub: show the project in its category, selected (**G**: its folder). Both: (**F**: star, **Ctrl+I**: its full record, **Backspace**: back here, **D**: into its Selected Project panel) |
 | **Side panel** | Move through its items (W/S too) | Between items on one row | Click (**Shift+Enter**: right-click) |
 
 ### Category Quick Select (Shift+Letter)

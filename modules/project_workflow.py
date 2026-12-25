@@ -34,6 +34,7 @@ from typing import Callable, Dict, Iterable, List, Optional
 
 from pipeline_categories import CATEGORIES, project_type_info
 from shared_photo_import import RAW_EXTENSIONS, ROOT_EXTENSIONS
+from website_family import is_ongoing
 
 TICKED_KEY = "workflow_done"
 
@@ -501,7 +502,9 @@ def _read_evidence(probe: ProjectProbe, spec: Dict, folder_available: bool) -> E
 
 def assess(project: Dict, folder: Optional[str]) -> Optional[WorkflowState]:
     """Where `project` is in its workflow, read from `folder` (its folder on
-    disk). None when its type has no workflow."""
+    disk). None when its type has no workflow, or when it is a website that is never finished."""
+    if is_ongoing(project):
+        return None
     specs = workflow_steps(project.get("project_type", ""))
     if not specs:
         return None

@@ -13,6 +13,21 @@ InfoPanel {
     moreRows: tracker.selectedIds.length > 1 ? (p.more || []).filter(r => r.several) : p.more || []
 
     Steps { width: parent.width; project: panel.p; onTicked: (k, on) => panel.tracker.tick(k, on); onOpened: k => panel.tracker.openStep(k); onHinted: t => panel.hub.set_hint(t) }
+    Column {                // a site that is never finished: what is online, in place of steps
+        readonly property var site: panel.p.site || {}
+        visible: !!site.status
+        width: parent.width; spacing: 6
+        Heading { text: "ONLINE" }
+        Text { objectName: "siteStatus"; width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: (parent.site.waiting ? "\u25cf  " : "") + (parent.site.status || "")
+               color: parent.site.waiting ? Theme.warning : Theme.fg; font.pixelSize: 13 }
+        Text { visible: text !== ""; width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: parent.site.note || ""; color: Theme.muted; font.pixelSize: 12 }
+        Heading { visible: family.count > 0; text: parent.site.familyName || "" }
+        Repeater {
+            id: family
+            model: parent.site.family || []
+            SiteTile { required property var modelData; site: modelData; width: parent.width; onClicked: panel.tracker.do("site:" + modelData.pid); onHinted: t => panel.hub.set_hint(t) }
+        }
+    }
     Heading { text: "FACTS" }
     Grid {
         columns: 2; columnSpacing: 12; rowSpacing: 3

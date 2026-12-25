@@ -88,6 +88,8 @@ class Hub(HubCommands, QObject):
         self._creation.created.connect(self._project_created)
         self._overview = Overview(self._tracker, self._board_categories)
         self._tracker.on_star_changed = self._overview._draw
+        self._tracker.pick_on_overview = self._overview.select
+        self._recents.at_hand = lambda pid: pid in self._overview._site_ids()
         self._overview.boardChanged.connect(self._recents.refresh)
         self._tracker.open_invoice_manager = lambda: self._business.front() or self.select("BUSINESS", False)
         self._sandbox = Sandbox(join_native_path(self.settings.get_work_drive(), "_Sandbox"), self.update_status, self.root)
@@ -365,6 +367,7 @@ class Hub(HubCommands, QObject):
             window.alert(0)             # its button on the taskbar flashes until you look
         if job.project:
             self._tracker.worked.emit(job.project)      # a step of the project may be done now
+            self._tracker.sites.refresh()               # or a website published
         self._tracker.refresh_progress()
 
     def _build_tools(self):
@@ -519,6 +522,8 @@ class Hub(HubCommands, QObject):
         self._tracker.refresh_progress()
         if self.view == "overview":
             self._overview.refresh()
+        else:
+            self._tracker.sites.refresh()
 
     # ----- projects
 
