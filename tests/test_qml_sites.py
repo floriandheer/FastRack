@@ -44,6 +44,11 @@ def sites(env):
     return made
 
 
+def note_a_tool(env, pid):
+    from ui_pipeline_categories import all_tool_refs
+    env.tracker.recents.note(next(ref for ref, _label in all_tool_refs() if ref[2] == "publish_static"), pid)
+
+
 def names(env):
     return [[s["name"] for s in family] for family in env.hub.overview.sites]
 
@@ -91,10 +96,9 @@ def test_by_keyboard(env, sites):
 
 
 def test_run_again_leaves_them_out(env, sites):
-    from ui_pipeline_categories import all_tool_refs
-    recents, ref = env.tracker.recents, next(r for r, _label in all_tool_refs() if r[2] == "publish_static")
-    recents.note(ref, sites["bakery"]["id"])
-    recents.note(ref, sites["wiki"]["id"])
+    recents = env.tracker.recents
+    note_a_tool(env, sites["bakery"]["id"])
+    note_a_tool(env, sites["wiki"]["id"])
     assert [r["about"] for r in recents.rows if r["key"] == "publish_static"] == ["bakery"]
     assert recents.list()[0]["about"] == "wiki"                     # Ctrl+K still has it
 
@@ -118,9 +122,14 @@ def test_a_client_site_keeps_its_steps_until_you_say_so(env, sites):
 
 
 def test_they_stay_below_the_list(env, sites):
+    note_a_tool(env, sites["bakery"]["id"])
     tile, row = named(env, "site-" + sites["wiki"]["id"]), named(env, "runAgain")
     top = lambda item: item.mapToScene(QPointF(0, 0)).y()
-    assert top(named(env, "categoryFilter")) < top(tile) < top(row) <= env.window.height()
+    assert top(named(env, "categoryFilter")) < top(row) < top(tile) <= env.window.height()
+    left = lambda item: item.mapToScene(QPointF(0, 0)).x()
+    first = row.childItems()[0]
+    assert first.property("text").startswith("Publish") and left(first) == left(named(env, "sites"))
+    assert left(named(env, "sign-code")) == left(named(env, "sign-globe")) < left(first)        # a sign before each, no words
 
 
 def test_it_fits_a_small_window(env, sites):

@@ -13,8 +13,8 @@ windows, which are still the old ones in the new colours.
    kind usually needs, such as *Continue*, which opens the newest work file; *Open folder*. It never only ticks a step, and never
    publishes a website.
 2. **One box to start anything.** Ctrl+K, a few letters, Enter: projects, tools, folders and settings, the last jobs first. "dev
-   shop" is one tool for one project. Shift+Enter does the other thing: a tool's window, a project's folder. The same jobs are on
-   the Overview as "Run again".
+   shop" is one tool for one project. Shift+Enter does the other thing: a tool's window, a project's folder. The same jobs are
+   at the bottom of the Overview, above your websites.
 3. **One panel for what is selected,** on the right: the green button, two or three usual actions in fixed places, progress, facts.
    A website that is never finished says what is online in place of progress.
    Projects, datasets, sandbox files and invoices have the same one. Everything else is under *More*, which is

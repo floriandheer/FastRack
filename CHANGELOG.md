@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Search in Settings** (press **/**): "ableton", "archive", "backup". It looks in every section.
 - *Software Defaults* is called **Software versions**, *Pipeline* is **Sidebar**, and what a new computer needs has its own
   section, **Setup**.
+- **The two rows at the bottom of the Overview**, the tools you used last and below them your websites, start at the same line.
+  A code sign and a globe in front say which is which, instead of the words "Run again".
 
 ### Added
 - **Websites in Settings**: the login and folders of every website, before you publish the first time, with **Test login** and
