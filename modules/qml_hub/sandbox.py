@@ -11,6 +11,7 @@ from sandbox_tag_store import SandboxTagStore
 from shared_open_path import open_path, reveal_path
 from shared_logging import get_logger
 
+from .panel import button
 from .runtime import RowsModel
 
 logger = get_logger("pipeline")
@@ -33,6 +34,7 @@ class Sandbox(SandboxListing, QObject):
                                 "note"), self, id_key="path")
         self._dir, self._open, self._filter, self._matches = root_path, set(), "", None
         self._total, self._token, self._job, self._selected = 0, 0, None, ""
+        self.copy_text = lambda _text: None     # set by the hub
         self._target = ""       # the version whose note is open
         self._found.connect(self._accept)
 
@@ -250,6 +252,24 @@ class Sandbox(SandboxListing, QObject):
         self.refresh()
         self._notify(f"Note {'saved' if exists else 'removed'} for {os.path.basename(version_path)}")
 
+    @Slot(str)
+    @Slot(str, bool)
+    def do(self, command, _other=False):
+        """A button of the panel, by name (see panel.py)."""
+        path = self._selected
+        if path:
+            {"green": lambda: self.activate(path), "open": lambda: self.activate(path), "folder": lambda: self.reveal(path),
+             "version": self.versionUp, "copy": lambda: self.copy_text(path)}[command]()
+
+    @staticmethod
+    def _buttons(is_dir, following):
+        """green, usual and more: see panel.py."""
+        first = button("open", "Open", "\u25b6", "Go into this folder" if is_dir else "Open it in its own program")
+        folder = button("folder", "Open folder", "\U0001f4c2", "Show it in Explorer (Ctrl+E)")
+        version = [] if is_dir else [button("version", f"Version up \u2192 {following}", "\u2795", "Copy it to the next number and go on with that one")]
+        return {"green": first, "usual": [{**b, "icon": ""} for b in (folder, *version)],
+                "more": [first, folder, *version, button("copy", "Copy path", "\U0001f4cb", "", apart=True)]}
+
     # ----- properties
 
     @Property("QVariantMap", notify=selectionChanged)
@@ -258,13 +278,13 @@ class Sandbox(SandboxListing, QObject):
         if not path:
             return {}
         versions = versioning.list_versions(path) if os.path.isfile(path) else []
-        target = self._target
-        return {"path": path, "name": os.path.basename(path), "folder": os.path.isdir(path),
+        target, following = self._target, f"v{versions[0].number + 1 if versions else 2:03d}"
+        return {**self._buttons(os.path.isdir(path), following), "path": path, "name": os.path.basename(path), "folder": os.path.isdir(path),
                 "tags": ", ".join(self.tag_store.get_tags(path)),
                 "versions": [{"path": v.path, "label": v.label + ("  (latest)" if v.is_latest else ""),
                               "when": v.modified.strftime("%Y-%m-%d %H:%M"), "size": self._fmt_size(v.size),
                               "note": notes.has_note(v.path), "current": same(v.path, target)} for v in versions],
-                "next": f"v{versions[0].number + 1 if versions else 2:03d}", "target": target,
+                "target": target,
                 "noteTitle": f"Note for v{versioning.split_version(os.path.basename(target))[1]:03d}" if target else "",
                 "note": notes.read_note(target) if target else ""}
 

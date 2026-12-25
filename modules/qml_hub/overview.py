@@ -7,6 +7,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 import project_focus
 import project_workflow
+import website_family
 from pipeline_categories import category_display_name
 from project_focus import ALL, FEW_CHOICES, RECENT_CHOICES, SCAN_MAX_AGE_S, SETTING_AUTO, SETTING_FEW, SETTING_RECENT
 from project_paths import existing_folder
@@ -21,11 +22,14 @@ logger = get_logger("pipeline")
 class Overview(QObject):
     boardChanged = Signal()
     selectionChanged = Signal()
+    sitesChanged = Signal()
     _read = Signal(object)
 
     def __init__(self, tracker, categories):
         super().__init__()
         self.tracker, self._categories = tracker, categories
+        self._families = []                 # your ongoing websites: always here, whatever the board shows
+        tracker.sites.changed.connect(self._draw)
         s = tracker.settings
         self.auto = bool(s.get(SETTING_AUTO, True))
         self.recent_days = int(s.get(SETTING_RECENT, project_focus.DEFAULT_RECENT_DAYS))
@@ -43,9 +47,14 @@ class Overview(QObject):
         """Show what is known at once, then read the folders whose last read is old."""
         self._draw(force_rows)
         self._start(rescan)
+        self.tracker.sites.refresh()
 
     def _draw(self, force_rows=False):
-        projects = self.tracker.db.data["projects"]
+        families = self.tracker.sites.rows() if "Web" in self._categories() else []
+        if families != self._families:
+            self._families = families
+            self.sitesChanged.emit()
+        projects = self._board_projects()
         log = project_focus.activity_log()
         self.board = project_focus.pick_board(projects, {p["id"]: log.get(p["id"]) for p in projects}, auto=self.auto,
                                               recent_days=self.recent_days, few=self.few, categories=self._categories())
@@ -68,12 +77,19 @@ class Overview(QObject):
                          "icon": look["icon"], "tint": look["color"],
                          "sub": " \u00b7 ".join(x for x in parts if x), "starred": pick.starred})
         self._rows.set_rows(rows, force_rows)
-        if self.selected_id not in [r["pid"] for r in rows]:
+        if self.selected_id not in [r["pid"] for r in rows] + self._site_ids():
             self.selected_id = ""
             if self.shown:
                 self.tracker.show_alone(None)
         self.boardChanged.emit()
         self.selectionChanged.emit()
+
+    def _board_projects(self):
+        """All but the websites that have their own place below the board."""
+        return [p for p in self.tracker.db.data["projects"] if not website_family.on_the_board(p)]
+
+    def _site_ids(self):
+        return [site["pid"] for family in self._families for site in family]
 
     def _column(self, category):
         return next((c for c in self.board.columns if c.category == category), None) if self.board else None
@@ -83,7 +99,7 @@ class Overview(QObject):
             self._again = bool(self._again) or force
             return
         now, log = time.time(), project_focus.activity_log()
-        projects = copy.deepcopy(self.tracker.db.data["projects"])
+        projects = copy.deepcopy(self._board_projects())
         paths = {p["id"]: self.tracker._folder_candidates(p) for p in projects}
         activity = {p["id"]: log.get(p["id"]) for p in projects}
         stale = [p["id"] for p in project_focus.scan_candidates(projects)
@@ -162,6 +178,20 @@ class Overview(QObject):
         self.tracker.show_alone(project, self._states.get(pid))
         self.selectionChanged.emit()
 
+    @Slot(int, int, result=bool)
+    def stepSite(self, dx, dy):
+        """An arrow key. Left and Right go through the websites, Down from the end of the board goes to them, Up goes back."""
+        ids, rows = self._site_ids(), [r["pid"] for r in self._rows.rows]
+        if self.selected_id not in ids:
+            if not ids or dy <= 0 or rows and self.selected_id != rows[-1]:
+                return False
+            self.select(ids[0])
+        elif dx:
+            self.select(ids[max(0, min(len(ids) - 1, ids.index(self.selected_id) + dx))])
+        elif dy < 0 and rows:
+            self.select(rows[-1])
+        return True
+
     @Slot(str)
     def setCategory(self, category):
         self.category = category or ALL
@@ -187,6 +217,7 @@ class Overview(QObject):
         return [{"key": c.category, "name": category_display_name(c.category), "count": len(c.picks)} for c in columns] + [
             {"key": ALL, "name": "All", "count": self.board.count if self.board else 0}]
 
+    sites = Property("QVariantList", lambda s: s._families, notify=sitesChanged)
     rows = Property(QObject, lambda s: s._rows, constant=True)
     filter = Property(str, lambda s: s.category, notify=boardChanged)
     busy = Property(bool, lambda s: s._running, notify=boardChanged)

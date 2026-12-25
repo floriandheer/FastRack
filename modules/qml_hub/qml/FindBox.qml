@@ -32,7 +32,7 @@ Popup {
             id: field
             objectName: "find"
             width: parent.width; height: 38
-            font.pixelSize: 15
+            font.pixelSize: 13
             placeholderText: "A project, tool, folder or setting"
             onTextEdited: { box.finder.search(text); list.currentIndex = 0; list.positionViewAtBeginning() }
             Keys.onPressed: event => {
@@ -77,7 +77,7 @@ Popup {
                     color: row.ListView.isCurrentItem ? Theme.picked : "transparent"
                     Glyph { id: mark; x: 10; anchors.verticalCenter: parent.verticalCenter; text: row.icon; color: Theme.tint(row.tint); size: 16 }
                     Text { id: title; x: 42; anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, kind.x - 60)
-                           elide: Text.ElideRight; textFormat: Text.PlainText; text: row.name; color: Theme.fg; font.pixelSize: 14 }
+                           elide: Text.ElideRight; textFormat: Text.PlainText; text: row.name; color: Theme.fg; font.pixelSize: 13 }
                     Text { anchors { left: title.right; leftMargin: 10; right: kind.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                            elide: Text.ElideRight; textFormat: Text.PlainText; text: row.about; color: Theme.muted; font.pixelSize: 12 }
                     Text { id: kind; anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }

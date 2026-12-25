@@ -23,7 +23,7 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             color: check.on ? Theme.primary : Theme.field
             border { width: check.activeFocus ? 2 : 1; color: check.activeFocus ? Theme.accent : Theme.line }
-            Text { anchors.centerIn: parent; text: check.on ? "\u2713" : ""; color: "white"; font { pixelSize: 12; bold: true } }
+            Text { anchors.centerIn: parent; text: check.on ? "\u2713" : ""; color: Theme.onColor; font { pixelSize: 12; bold: true } }
         }
         Text { anchors.verticalCenter: parent.verticalCenter; text: check.text; color: Theme.fg; font.pixelSize: 13 }
     }

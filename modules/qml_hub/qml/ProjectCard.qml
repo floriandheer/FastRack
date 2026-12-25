@@ -5,12 +5,13 @@ import QtQuick
 Rectangle {
     id: card
     required property var project       // undefined: an empty place at the end of a line
-    readonly property var p: project || {pid: "", name: "", note: "", day: "", icon: "", color: "#000000", picture: "", archived: false, starred: false}
+    readonly property var p: project || {pid: "", name: "", note: "", day: "", icon: "", color: Theme.none, picture: "", archived: false, starred: false}
     property bool chosen
     property bool cover
     property real unit: 1
     signal clicked(var mouse)
     signal opened()
+    signal moreAsked(point at)
 
     visible: !!project
     radius: 8
@@ -51,7 +52,8 @@ Rectangle {
     MouseArea {
         id: area
         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-        onClicked: m => card.clicked(m)
-        onDoubleClicked: card.opened()
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: m => m.button === Qt.RightButton ? card.moreAsked(mapToItem(null, m.x, m.y)) : card.clicked(m)
+        onDoubleClicked: m => { if (m.button === Qt.LeftButton) card.opened() }
     }
 }

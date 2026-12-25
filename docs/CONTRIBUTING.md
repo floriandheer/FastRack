@@ -80,6 +80,7 @@ The new hub does these by itself:
 
 | What you want to change | Where to start |
 | --- | --- |
+| The green button, the usual actions and More of a project | [qml_hub/panel.py](../modules/qml_hub/panel.py); what *Continue* opens: [project_continue.py](../modules/project_continue.py) |
 | Jobs in the bar at the bottom | [qml_hub/jobs.py](../modules/qml_hub/jobs.py), and [shared_job.py](../modules/shared_job.py) for what a tool tells it |
 | What Ctrl+K finds, and what is remembered for "Run again" | [qml_hub/finder.py](../modules/qml_hub/finder.py), [qml_hub/recents.py](../modules/qml_hub/recents.py) |
 | Starting FastRack while it is open | [only_one.py](../modules/only_one.py) |

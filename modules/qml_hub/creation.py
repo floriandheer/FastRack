@@ -125,14 +125,18 @@ class Creation(QObject):
         self._tracker, self._category, self._subtypes, self._form = tracker, "", [], None
         self._subtype = ""
 
+    LAST_KIND = "new_project_kinds"          # in the settings: {category: the kind made there last}
+    KEPT = ("client", "project", "date", "sandbox")     # what stays when you choose another kind
+
     @Slot(str)
     def start(self, category):
-        """Choose a subtype first when the category has several."""
+        """The form, on the kind you made last in this category."""
         self._category = category
         self._subtypes = list(get_subtypes_for_category(category))
         self._form, self._subtype = None, ""
-        if len(self._subtypes) == 1:
-            self.choose(self._subtypes[0])
+        last = (self._tracker.settings.get(self.LAST_KIND) or {}).get(category)
+        if self._subtypes:
+            self.choose(last if last in self._subtypes else self._subtypes[0])
         self.changed.emit()
 
     @Slot(str)
@@ -142,14 +146,31 @@ class Creation(QObject):
             from tkinter import messagebox
             messagebox.showerror("Error", f"Creator not found for {self._category}/{subtype}")
             return
-        self._subtype = subtype
+        if subtype == self._subtype and self._form is not None:
+            return
+        before, self._subtype = self._form, subtype
         self._form = HeadlessCreator(manifest, self._tracker.db, self._tracker._rack_settings(), self._tracker.root,
                                      self._created, self.fieldsChanged.emit)
+        if before is not None:
+            self._carry_over(before)
         self._form.update_preview()
         self.changed.emit()
 
+    def _carry_over(self, before):
+        """What was typed for another kind."""
+        old, new = before.variables(), self._form.variables()
+        for name in self.KEPT:
+            if name in old and name in new:
+                new[name].set(old[name].get())
+        self._form.notes_text.value = before.notes_text.value
+        if "personal" in old and "personal" in new and old["personal"].get():
+            new["personal"].set(True)
+            self._form._on_personal_toggle()
+
     def _created(self, data):
         if self._tracker.register_created(data):
+            settings = self._tracker.settings
+            settings.set(self.LAST_KIND, {**(settings.get(self.LAST_KIND) or {}), self._category: self._subtype})
             self.cancel()
             self.created.emit(data)
 
@@ -224,6 +245,8 @@ class Creation(QObject):
         return [{"name": f["name"], "label": f["label"], "choices": list(f.get("choices", []))}
                 for f in (self._form.manifest.get("extra_fields", []) if self._form else [])]
 
+    subtype = Property(str, lambda s: s._subtype, notify=changed)
+    notes = Property(str, lambda s: s._form.notes_text.value if s._form else "", notify=changed)
     active = Property(bool, lambda s: bool(s._category), notify=changed)
     ready = Property(bool, lambda s: s._form is not None, notify=changed)
     kind = Property(str, lambda s: "" if s._form is None else "photo" if s._form.is_photo else

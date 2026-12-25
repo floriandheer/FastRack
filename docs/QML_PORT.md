@@ -60,6 +60,8 @@ How everything has to look and work is in [UI.md](UI.md).
 - The bar at the bottom names the keys that do something on the page in front (`keysHere` in `Main.qml`). Logs folder is there
   too. Exit only shows in fullscreen, where the window has no X.
 - The Overview has the same filter strip as the projects, with what is on the board behind the button next to it.
+- Ongoing websites (`website_family.py`: personal ones, unless changed) have a fixed place below the board (`sites.py`,
+  `SiteTile.qml`) and aren't on it. Publish leaves the folders of the sites under one alone: `folders_to_keep()`.
 - Overview always opens on All projects; the filter is not saved here (the Tk hub saves its own). A project there has the icon
   and colour of its card in its own category.
 - The filters over the projects (`Segments.qml`) all work the same, by mouse and by key: one choice each, All last, blue only
@@ -82,7 +84,15 @@ How everything has to look and work is in [UI.md](UI.md).
 - Ctrl+K (`finder.py`, `FindBox.qml`) looks through a list that is made when the box opens; only names are compared, no folder is
   read, except for tools that depend on what is in one (at most 12 a search). `recents.py` remembers what was used
   (`recent_tools` in `config.json`), for the box and for "Run again" on the Overview.
-- R (`Tracker.next`) presses the green button. Held down it does nothing more: a second step would be confirmed unseen.
+- R (`Tracker.next`) presses the green button. Held down it does nothing more.
+- The panel for what is selected is `InfoPanel.qml` for every page. A page's controller gives `details` with `green`, `usual` and
+  `more`, made by `button()` in `panel.py`, and does what is clicked in `do(command, other)`. `MoreMenu.qml` shows `more`, for the
+  button, a right-click and Shift+Enter. So a new action is one line in the controller.
+- `panel.green()` decides what a project's green button is, and `project_continue.py` which work file *Continue* opens. The folder
+  is read on a thread; until then the button says so. Publish is never green: that goes online.
+- A step is ticked at its sign and opened by its name (`Steps.qml`). R doesn't tick: it can't be seen what was confirmed.
+- New project remembers the last kind of each category (`new_project_kinds` in `config.json`), and keeps what was typed when
+  another kind is chosen.
 - One FastRack at a time (`modules/only_one.py`): a second start finds the first by a locked file in the profile's logs folder and
   brings its window to the front, before it loads anything of Qt. `--copy` and the tests have a profile of their own. The icon on
   the taskbar and the window are one button when `Fastrack.lnk` was made by `make_shortcut.py` from version 0.9.0 on.
@@ -139,6 +149,10 @@ Fewer steps (phase 1 of [UI.md](UI.md), 0.9.0)
       (`test_qml_jobs.py`); Dev Server, Build, Publish and the Traktor syncs as jobs, with the real npm and WinSCP on made-up sites
       and music (`test_qml_jobs_tools.py`)
 - [x] Ctrl+K, "Run again" and R, by keyboard and mouse (`test_qml_find.py`)
+One panel (phase 2 of [UI.md](UI.md), 0.10.0; invoices get it in phase 4)
+- [x] which button is green and which file *Continue* opens, for every kind (`test_project_continue.py`, `test_qml_panel.py`)
+- [x] the panel, More and Shift+Enter for projects, the Overview, datasets, sandbox files and the pop-out (`test_qml_panel.py`)
+- [x] New project on one page; Enter on the Overview; no colours outside `Theme.qml` (`test_ui_rules.py`)
 - [x] a second start brings the first to the front, also a minimized one; three at once leave one (`test_only_one.py`, and by hand
       on a temporary profile)
 Finish
@@ -150,6 +164,10 @@ Not checked yet
 - [x] at merge: raise the version and add the changelog entry together (`tests/test_version.py`)
 - [ ] timings and resizing on an unlocked screen: `prototypes/qml_hub/bench_hub.py`
 - [ ] Sync to PowerAmp as a job, with a real phone: also its Stop, and unplugging it halfway
+- [ ] publishing a site with another one below it, with the real WinSCP: `test_qml_jobs_tools.py` does it on Windows, on a server of
+      its own
+- [ ] phase 2 by eye on Windows and on a Mac: *Continue* with the real programs, More on two screens, light and dark mode. It was built
+      and tested on Linux, on made-up projects
 - [ ] phase 1 on a Mac: a job and its Stop, ⌘K, a second `python3 fastrack_hub.py` while FastRack is open
 
 ## On the Mac
@@ -213,6 +231,8 @@ Steps
 - `FASTRACK_QT=1` before any other test file runs it on these windows instead of Tk's (see `conftest.py`). `test_qml_twice.py`
   does that for all files that use `tk_window`, except the Tk hub's own.
 - A tool with a new Tk widget or option: `tkqt.py` raises on a method it lacks, and the test shows it.
+- Don't give a QML component the name of a class of Qt (`component Action`): PySide finds a type by its bare name, takes the wrong one
+  when Python touches the item, and crashes now and then.
 - A new window in QML needs `Theme.inFront` in its flags: while the hub is fullscreen, a Mac gives it a desktop of its own otherwise.
   And when a window closes, a Mac may give the keys to any other, or to none. The Tk windows, the questions and the file pickers give
   them back themselves (`system.keys_to()`); a window drawn in QML calls `hub.takeKeys()` in `onClosing`.

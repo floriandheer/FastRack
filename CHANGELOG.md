@@ -5,6 +5,49 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2026-12-25
+
+### Added
+- **Your own websites have a fixed place at the bottom of the Overview**, always in the same order and whatever
+  else is on the board. Each says when it was last published, or that it has changes that aren't online yet.
+  Down from the end of the list goes to them, Left and Right go through them.
+- **Ongoing websites** - a personal website has no progress steps any more, because it is never finished. The
+  panel says what is online instead. A client's website keeps its steps. More switches either one.
+- **Sites under a site** - floriandheer.com/wiki sits next to floriandheer.com, from their website addresses or
+  with "Put under..." in More. Each keeps its own Dev Server and Publish.
+
+### Changed
+- **"Run again" is at the bottom of the Overview**, and leaves out your own websites: those are right above it.
+
+### Fixed
+- **Publishing a website could remove other websites from the server** - Publish removes what is online but not
+  on this computer, also a site in a folder inside it. It now leaves the folders of your other sites alone and
+  says which in its log. It stops before the upload when two sites have the same login and remote path.
+
+## [0.10.0] - 2026-12-25
+
+### Added
+- **Continue** - the green button of a Visual, Realtime, Audio or Physical project opens the work file you
+  saved last, with its name on the button. For a website it is Dev Server, or Open site while that runs,
+  and Dev Server and Publish are side by side below it. Build is under More, because Publish builds the site
+  itself when it changed.
+- **More** - everything you can do with a project, dataset or sandbox file in one menu: the button in the
+  panel, a right-click in the list, or Shift+Enter.
+- **R works for datasets and sandbox files too**, and the pop-out has the same green button.
+
+### Changed
+- **One panel for what is selected** - projects, datasets and sandbox files have the same one: the green
+  button, Open folder and More, the tools you use most, progress, facts. What had a button of its own
+  before (Rename, Print, Details document...) is under More. Invoices will follow.
+- **R no longer ticks a step.** Click the sign in front of a step to tick it, its name to open its folder
+  or tool.
+- **Enter or a double-click on the Overview opens the project's folder.** "Show in its category" is under
+  More.
+- **New project is one page** - it starts with the kind you made last, Ctrl+1 to Ctrl+9 choose another,
+  and what you typed stays.
+- **Green only means: do it.** New project and + Dataset are grey now, Save and the first answer to a
+  question are green.
+
 ## [0.9.1] - 2026-12-25
 
 ### Fixed

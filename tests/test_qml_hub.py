@@ -27,7 +27,7 @@ from PySide6.QtTest import QTest
 
 from qml_tool_driver import catch_open
 
-NOT_OURS = ("This plugin does not support raise()",)     # without a screen (QT_QPA_PLATFORM=offscreen) no window can
+NOT_OURS = ("This plugin does not support raise()", "This plugin does not support propagateSizeHints()")     # without a screen (QT_QPA_PLATFORM=offscreen) no window can
 if sys.platform == "win32":
     ctypes.CDLL("ucrtbase")._setmaxstdio(4096)          # and Qt opens the font files itself: more than the usual 512 at once
 
@@ -174,8 +174,7 @@ def make(env, category="VISUAL", client="Acme", name="Logo", subtype=None, **fie
     env.hub.select(category, False)
     env.hub.newProject()
     form = env.hub.creation
-    if not form.ready:
-        form.choose(subtype or form.subtypes[0]["key"])
+    form.choose(subtype or form.subtypes[0]["key"])
     form.set("client", client)
     if form.kind != "photo":
         form.set("project", name)
