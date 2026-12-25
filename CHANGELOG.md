@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Search in Settings** (press **/**): "ableton", "archive", "backup". It looks in every section.
 - *Software Defaults* is called **Software versions**, *Pipeline* is **Sidebar**, and what a new computer needs has its own
   section, **Setup**.
-- **The two rows at the bottom of the Overview**, your websites and the tools you used last, start at the same line. The words
+- **The two rows at the bottom of the Overview**, the tools you used last and below them your websites, start at the same line. The words
   "Run again" in front of the tools are gone.
 
 ### Added

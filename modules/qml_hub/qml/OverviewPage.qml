@@ -127,6 +127,26 @@ ColumnLayout {
             }
         }
     }
+    Flow {                  // "Run again", one line: what doesn't fit is in Ctrl+K
+        objectName: "runAgain"
+        visible: page.hub.recents.rows.length > 0
+        Layout.fillWidth: true; Layout.preferredHeight: 30; Layout.maximumHeight: 30
+        spacing: 6; clip: true
+        Repeater {
+            model: page.hub.recents.rows
+            FlatButton {
+                required property var modelData
+                required property int index
+                width: Math.min(implicitWidth, 280, page.width)
+                icon: modelData.icon; iconInk: Theme.tint(modelData.color)
+                text: [modelData.name, modelData.about, modelData.window ? "its window" : ""].filter(x => x).join("  \u00b7  ")
+                hint: modelData.when + "  \u00b7  " + modelData.text + (modelData.both && !modelData.window ? "  \u00b7  Right-click: its window" : "")
+                onHinted: t => page.hub.set_hint(t)
+                onClicked: { page.touched(); page.hub.recents.again(index, false) }
+                onRightClicked: { page.touched(); page.hub.recents.again(index, true) }
+            }
+        }
+    }
     Flickable {             // your ongoing websites, always in this place and order, below the list
         objectName: "sites"
         visible: page.board.sites.length > 0
@@ -164,26 +184,6 @@ ColumnLayout {
                         }
                     }
                 }
-            }
-        }
-    }
-    Flow {                  // "Run again", one line: what doesn't fit is in Ctrl+K
-        objectName: "runAgain"
-        visible: page.hub.recents.rows.length > 0
-        Layout.fillWidth: true; Layout.preferredHeight: 30; Layout.maximumHeight: 30
-        spacing: 6; clip: true
-        Repeater {
-            model: page.hub.recents.rows
-            FlatButton {
-                required property var modelData
-                required property int index
-                width: Math.min(implicitWidth, 280, page.width)
-                icon: modelData.icon; iconInk: Theme.tint(modelData.color)
-                text: [modelData.name, modelData.about, modelData.window ? "its window" : ""].filter(x => x).join("  \u00b7  ")
-                hint: modelData.when + "  \u00b7  " + modelData.text + (modelData.both && !modelData.window ? "  \u00b7  Right-click: its window" : "")
-                onHinted: t => page.hub.set_hint(t)
-                onClicked: { page.touched(); page.hub.recents.again(index, false) }
-                onRightClicked: { page.touched(); page.hub.recents.again(index, true) }
             }
         }
     }

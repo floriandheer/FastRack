@@ -125,7 +125,7 @@ def test_they_stay_below_the_list(env, sites):
     note_a_tool(env, sites["bakery"]["id"])
     tile, row = named(env, "site-" + sites["wiki"]["id"]), named(env, "runAgain")
     top = lambda item: item.mapToScene(QPointF(0, 0)).y()
-    assert top(named(env, "categoryFilter")) < top(tile) < top(row) <= env.window.height()
+    assert top(named(env, "categoryFilter")) < top(row) < top(tile) <= env.window.height()
     left = lambda item: item.mapToScene(QPointF(0, 0)).x()
     first = row.childItems()[0]
     assert first.property("text").startswith("Publish") and left(first) == left(named(env, "sites"))     # and no words before it
