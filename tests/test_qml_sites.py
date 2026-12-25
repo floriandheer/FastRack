@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("PySide6")
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 
 from test_qml_hub import clean, env, key, make, until          # noqa: F401 (fixtures; it also puts modules/ on the path)
@@ -106,6 +106,11 @@ def test_a_client_site_keeps_its_steps_until_you_say_so(env, sites):
     env.tracker.do("ongoing")
     until(lambda: "bakery" in [r["name"] for r in board.rows.rows])
     until(lambda: env.tracker.details["steps"])
+
+
+def test_they_are_on_one_line(env, sites):
+    tops = {named(env, "site-" + sites[name]["id"]).mapToScene(QPointF(0, 0)).y() for name in ("floriandheer", "hobi", "wiki", "alles")}
+    assert len(tops) == 1
 
 
 def test_it_fits_a_small_window(env, sites):

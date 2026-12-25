@@ -9,6 +9,7 @@ ColumnLayout {
     signal touched()
     signal moreAsked(point at)
     spacing: 12
+    component LineName: Text { visible: page.width >= 420; Layout.preferredWidth: 68; Layout.preferredHeight: 28; Layout.alignment: Qt.AlignTop; verticalAlignment: Text.AlignVCenter; color: Theme.dim; font.pixelSize: 12 }
 
     function sync() { list.currentIndex = board.rows.find(board.selected) }
     function move(dx, dy) {
@@ -27,64 +28,69 @@ ColumnLayout {
         Places { hub: page.hub; compact: page.width < 640 }
         Text { Layout.fillWidth: true; elide: Text.ElideRight; text: page.board.busy ? "reading folders\u2026" : ""; color: Theme.muted; font.pixelSize: 13 }
     }
-    Flickable {             // your ongoing websites, always in this place and order
-        objectName: "sites"
-        visible: page.board.sites.length > 0
-        Layout.fillWidth: true; Layout.preferredHeight: families.height; Layout.maximumHeight: Math.max(76, page.height * 0.35)
-        contentHeight: families.height
-        clip: true; boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
-        Flow {
-            id: families
-            width: parent.width
-            spacing: 8
-            Repeater {
-                model: page.board.sites
-                Rectangle {         // a site with the ones under it
-                    id: family
-                    required property var modelData
-                    readonly property int across: Math.max(1, Math.min(modelData.length, Math.floor((page.width - 8) / 170)))
-                    readonly property real each: Math.min(210, (page.width - 8 - (across - 1) * 4) / across)
-                    width: across * each + (across - 1) * 4 + 8; height: tiles.height + 8
-                    radius: 8; color: Theme.card; border.color: Theme.line
-                    Flow {
-                        id: tiles
-                        x: 4; y: 4; width: parent.width - 8
-                        spacing: 4
-                        Repeater {
-                            model: family.modelData
-                            SiteTile {
-                                required property var modelData
-                                site: modelData; width: Math.floor(family.each); chosen: page.board.selected === modelData.pid
-                                onClicked: { page.touched(); page.board.select(modelData.pid) }
-                                onRightClicked: { page.touched(); page.board.select(modelData.pid); page.moreAsked(at) }
-                                onDoubleClicked: page.hub.tracker.openFolderOf(modelData.pid)
+    ColumnLayout {          // two quiet lines: the filter below is the only one with a box
+        Layout.fillWidth: true
+        visible: page.board.sites.length > 0 || page.hub.recents.rows.length > 0
+        spacing: 2
+        RowLayout {         // your ongoing websites, always in this place and order
+            objectName: "sites"
+            visible: page.board.sites.length > 0
+            Layout.fillWidth: true
+            spacing: 4
+            LineName { text: "Websites" }
+            Flickable {
+                Layout.fillWidth: true; Layout.preferredHeight: families.height; Layout.maximumHeight: 88
+                contentHeight: families.height
+                clip: true; boundsBehavior: Flickable.StopAtBounds
+                Flow {
+                    id: families
+                    width: parent.width
+                    Repeater {              // a site, then the ones under it, then some room
+                        model: [].concat(...page.board.sites.map(f => f.map((site, i) => ({ site: site, second: i === 1, last: i === f.length - 1 }))))
+                        Row {
+                            id: member
+                            required property var modelData
+                            rightPadding: modelData.last ? 14 : 2
+                            Text { visible: member.modelData.second; height: 28; rightPadding: 2; verticalAlignment: Text.AlignVCenter; text: "\u203a"; color: Theme.off; font.pixelSize: 13 }
+                            QuietButton {
+                                readonly property var site: member.modelData.site
+                                objectName: "site-" + site.pid
+                                width: Math.min(implicitWidth, 220)
+                                text: site.name; waiting: site.waiting; chosen: page.board.selected === site.pid
+                                hint: site.name + (site.status ? "  \u00b7  " + site.status : "")
                                 onHinted: t => page.hub.set_hint(t)
+                                onClicked: { page.touched(); page.board.select(site.pid) }
+                                onRightClicked: { page.touched(); page.board.select(site.pid); page.moreAsked(at) }
+                                onDoubleClicked: page.hub.tracker.openFolderOf(site.pid)
                             }
                         }
                     }
                 }
             }
         }
-    }
-    Flow {                  // one line: what doesn't fit is in Ctrl+K
-        objectName: "runAgain"
-        visible: page.hub.recents.rows.length > 0
-        Layout.fillWidth: true; Layout.preferredHeight: 30; Layout.maximumHeight: 30
-        spacing: 6; clip: true
-        Text { visible: page.width >= 420; height: 30; verticalAlignment: Text.AlignVCenter; rightPadding: 4; text: "Run again"; color: Theme.muted; font.pixelSize: 13 }
-        Repeater {
-            model: page.hub.recents.rows
-            FlatButton {
-                required property var modelData
-                required property int index
-                width: Math.min(implicitWidth, 280, page.width)
-                icon: modelData.icon; iconInk: Theme.tint(modelData.color)
-                text: [modelData.name, modelData.about, modelData.window ? "its window" : ""].filter(x => x).join("  \u00b7  ")
-                hint: modelData.when + "  \u00b7  " + modelData.text + (modelData.both && !modelData.window ? "  \u00b7  Right-click: its window" : "")
-                onHinted: t => page.hub.set_hint(t)
-                onClicked: { page.touched(); page.hub.recents.again(index, false) }
-                onRightClicked: { page.touched(); page.hub.recents.again(index, true) }
+        RowLayout {
+            visible: page.hub.recents.rows.length > 0
+            Layout.fillWidth: true
+            spacing: 4
+            LineName { text: "Run again" }
+            Flow {          // one line: what doesn't fit is in Ctrl+K
+                objectName: "runAgain"
+                Layout.fillWidth: true; Layout.preferredHeight: 28; Layout.maximumHeight: 28
+                spacing: 4; clip: true
+                Repeater {
+                    model: page.hub.recents.rows
+                    QuietButton {
+                        required property var modelData
+                        required property int index
+                        width: Math.min(implicitWidth, 280, page.width)
+                        icon: modelData.icon; ink: Theme.muted
+                        text: [modelData.name, modelData.about, modelData.window ? "its window" : ""].filter(x => x).join("  \u00b7  ")
+                        hint: modelData.when + "  \u00b7  " + modelData.text + (modelData.both && !modelData.window ? "  \u00b7  Right-click: its window" : "")
+                        onHinted: t => page.hub.set_hint(t)
+                        onClicked: { page.touched(); page.hub.recents.again(index, false) }
+                        onRightClicked: { page.touched(); page.hub.recents.again(index, true) }
+                    }
+                }
             }
         }
     }
@@ -100,8 +106,9 @@ ColumnLayout {
             onPicked: key => { page.touched(); page.board.setCategory(key === "all" ? "*" : key) }
             onHinted: t => page.hub.set_hint(t)
         }
-        FlatButton {
+        QuietButton {
             id: rule
+            height: 30; ink: Theme.muted
             objectName: "boardRule"
             text: (page.board.rules.auto ? "\u2605 Starred + automatic" : "\u2605 Starred only") + "  \u25be"
             hint: "Which projects are on this board"
