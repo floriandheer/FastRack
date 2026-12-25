@@ -137,6 +137,15 @@ def _same_file(src: str, dest: str) -> bool:
         return False
 
 
+def group_shots(files) -> Dict[Tuple[str, str], List[str]]:
+    """Card files by (folder, name without extension): a JPG and its NEF are one shot."""
+    shots: Dict[Tuple[str, str], List[str]] = {}
+    for path in files:
+        folder, name = os.path.split(path)
+        shots.setdefault((folder, os.path.splitext(name)[0].lower()), []).append(path)
+    return shots
+
+
 def plan_import(source: str, project_dir: str) -> ImportPlan:
     """Work out what to copy where, without touching anything."""
     source = os.path.normpath(source)

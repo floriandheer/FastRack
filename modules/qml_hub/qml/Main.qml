@@ -13,8 +13,9 @@ ApplicationWindow {
     property var decks: []                      // the open pop-outs: QML removes a window that nothing refers to
     readonly property bool sideOpen: !hub.tracker.detailsCollapsed
     readonly property bool creating: hub.creation.active
+    readonly property bool working: hub.frames.current !== null     // a tool is open in place of the page
     readonly property Item page: hub.view === "projects" ? projects : hub.view === "overview" ? overview : extra.item
-    readonly property Item side: hub.view === "projects" || hub.view === "overview" ? details
+    readonly property Item side: working ? null : hub.view === "projects" || hub.view === "overview" ? details
                                  : extra.item && extra.item.side ? extra.item.side : null
 
     // The keys that do something here, in the bar at the bottom.
@@ -25,6 +26,7 @@ ApplicationWindow {
     }
     readonly property string keysHere: jobPanel.opened ? "Left / Right + Enter: its buttons  \u00b7  Up / Down: scroll" + (hub.jobs.count > 1 ? "  \u00b7  J: the next job" : "") + "  \u00b7  Esc: close"
       : creating ? "Ctrl+Enter: create  \u00b7  Esc: cancel"
+      : working ? (toolPage.item ? toolPage.item.keysHere + "  \u00b7  " : "") + "Ctrl+K: find anything  \u00b7  F1: help"
       : (hub.backLabel ? "Backspace: back to " + hub.backLabel + "  \u00b7  " : "") + green + (
         hub.view === "projects" ? "Arrows + Enter: select and open  \u00b7  Shift+Enter: more  \u00b7  F: star  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual
         : hub.view === "overview" ? "Arrows: project and category  \u00b7  Enter: its folder  \u00b7  Shift+Enter: more  \u00b7  F: star  \u00b7  " + usual
@@ -45,7 +47,7 @@ ApplicationWindow {
     onVisibilityChanged: if (root.visibility === Window.FullScreen || root.visibility === Window.Maximized || Theme.mac && root.visibility === Window.Windowed) hub.rememberFullscreen(root.visibility === Window.FullScreen)
     onActiveChanged: if (active && !hub.dialogs.current.kind) hub.activated()
 
-    function home() { keys.forceActiveFocus() }
+    function home() { if (working && panel === "content" && toolPage.item) toolPage.item.start(); else keys.forceActiveFocus() }
     function enter(name) {
         if (name === "side" && (!side || !side.items().length)) return
         if (name === "side" && !sideOpen) hub.tracker.setSetting("details_collapsed", false)
@@ -59,13 +61,13 @@ ApplicationWindow {
         if (panel === "categories") hub.moveCategory(dx, dy)
         else if (panel === "tools") tool = Math.max(0, Math.min(hub.tools.length - 1, tool + dy))
         else if (panel === "side" && side) side.move(dx, dy)
-        else if (page) page.move(dx, dy, shift)
+        else if (page && !working) page.move(dx, dy, shift)
     }
     function activate(shift) {
         if (panel === "tools") hub.runTool(tool, shift)
         else if (panel === "side" && side) side.press(shift)
         else if (panel === "content" && shift && side) side.openMore(false)
-        else if (panel === "content" && page) page.activate()
+        else if (panel === "content" && page && !working) page.activate()
     }
     function openDeck(pid) {
         const project = hub.tracker.deck(pid)
@@ -75,7 +77,7 @@ ApplicationWindow {
         deck.closing.connect(() => decks.splice(decks.indexOf(deck), 1))
     }
     function selectedAction(name) { if (hub.view === "overview" || hub.view === "projects") hub.tracker.do(name) }
-    function back() { if (hub.backLabel) { hub.goBack(); enter("content") } }
+    function back() { if (working) hub.frames.leave(); else if (hub.backLabel) { hub.goBack(); enter("content") } }
     function find() {
         if (findBox.opened) { findBox.close(); return }
         if (!hub.toFront()) return
@@ -95,9 +97,21 @@ ApplicationWindow {
     Connections { target: root.hub.jobs; function onShowAsked() { jobPanel.toggle() } }
     FindBox { id: findBox; hub: root.hub; onChosen: panel => { if (panel) root.enter(panel) } }
     Connections { target: root.hub.tracker; function onDeckRequested(pid) { root.openDeck(pid) } }
+    Component { id: toolWindowType; ToolWindow {} }
+    Connections {
+        target: root.hub.frames
+        function onPopAsked(frame) { toolWindowType.createObject(null, {hub: root.hub, frame: frame, x: root.x + 80, y: root.y + 80}) }
+        function onChanged() {
+            const frame = root.hub.frames.current
+            if (frame === toolPage.shown) return
+            toolPage.shown = frame
+            if (frame) { toolPage.setSource("ToolFrame.qml", {hub: root.hub, frame: frame}); root.panel = "content" } else toolPage.setSource("")
+            Qt.callLater(root.home)
+        }
+    }
     Connections {
         target: root.hub
-        function onSelectionChanged() { if (root.panel === "side" && !root.side) root.panel = "content" }
+        function onSelectionChanged() { if (!root.working && root.panel === "side" && !root.side) root.panel = "content" }
         function onToolsChanged() {
             root.tool = Math.max(0, Math.min(root.tool, root.hub.tools.length - 1))
             if (root.hub.tools.length) return
@@ -111,7 +125,8 @@ ApplicationWindow {
         id: keys
         anchors.fill: parent
         focus: true
-        Keys.onPressed: event => {
+        Keys.onPressed: event => press(event)
+        function press(event) {
             const hub = root.hub, shift = !!(event.modifiers & Qt.ShiftModifier)
             const jump = {[Qt.Key_V]: "VISUAL", [Qt.Key_R]: "REALTIME", [Qt.Key_A]: "AUDIO", [Qt.Key_P]: "PHYSICAL",
                           [Qt.Key_H]: "PHOTO", [Qt.Key_W]: "WEB", [Qt.Key_B]: "BUSINESS", [Qt.Key_D]: "DATA",
@@ -120,6 +135,9 @@ ApplicationWindow {
             if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier)) { event.accepted = false; return }
             if (root.creating) { event.accepted = false; return }
             if (shift && jump[event.key]) { root.go(jump[event.key]); return }
+            // A tool is in front of the page: what would change that unseen waits.
+            if (root.working && ![Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right, Qt.Key_Return, Qt.Key_Enter, Qt.Key_W, Qt.Key_A, Qt.Key_S, Qt.Key_D, Qt.Key_Q,
+                                  Qt.Key_J, Qt.Key_R, Qt.Key_Escape, Qt.Key_Backspace].includes(event.key)) { event.accepted = false; return }
             const filter = {[Qt.Key_1]: () => hub.setScopes(["personal"]), [Qt.Key_2]: () => hub.setScopes(["client"]),
                             [Qt.Key_3]: () => hub.setScopes(["personal", "client"]), [Qt.Key_QuoteLeft]: () => hub.cycleScope(),
                             [Qt.Key_4]: () => hub.tracker.setStatus("active"), [Qt.Key_5]: () => hub.tracker.setStatus("sandbox"),
@@ -139,13 +157,13 @@ ApplicationWindow {
                 case Qt.Key_W: root.panel === "side" ? root.side.move(0, -1) : root.enter("categories"); break
                 case Qt.Key_S: root.panel === "side" ? root.side.move(0, 1) : root.enter("tools"); break
                 case Qt.Key_A: root.enter(root.panel === "side" ? "content" : root.panel === "content" ? root.lastLeft : root.panel); break
-                case Qt.Key_D: root.enter(root.panel === "content" ? "side" : root.panel === "side" ? "side" : "content"); break
-                case Qt.Key_Escape: if (root.panel === "side") root.enter("content"); else event.accepted = false; break
+                case Qt.Key_D: root.enter(root.working ? "content" : root.panel === "content" ? "side" : root.panel === "side" ? "side" : "content"); break
+                case Qt.Key_Escape: if (root.working) hub.frames.leave(); else if (root.panel === "side") root.enter("content"); else event.accepted = false; break
                 case Qt.Key_Q: root.sidebarOpen = !root.sidebarOpen; break
                 case Qt.Key_E: hub.tracker.setSetting("details_collapsed", root.sideOpen); if (!root.sideOpen && root.panel === "side") root.enter("content"); break
                 case Qt.Key_T: if (hub.view === "projects") hub.tracker.setSetting("view_mode", hub.tracker.gridView ? "list" : "grid"); else if (root.page && root.page.toggleView) root.page.toggleView(); break
                 case Qt.Key_F: if (hub.view === "projects" || hub.view === "overview") hub.tracker.star(); break
-                case Qt.Key_R: if (root.side && root.side.source && !event.isAutoRepeat) root.side.source.do("green"); break
+                case Qt.Key_R: if (root.working) { if (!event.isAutoRepeat) hub.frames.current.go() } else if (root.side && root.side.source && !event.isAutoRepeat) root.side.source.do("green"); break
                 case Qt.Key_Menu: if (root.side && root.side.openMore) root.side.openMore(false); break
                 case Qt.Key_G: case Qt.Key_0: hub.view === "overview" ? hub.tracker.do("open") : hub.openCategoryFolder(); break
                 case Qt.Key_N: case Qt.Key_Period: hub.openNotes(); break
@@ -165,8 +183,8 @@ ApplicationWindow {
     Hot { sequence: "Ctrl+N"; onActivated: root.hub.newProject() }
     Hot { sequence: "Ctrl+,"; onActivated: root.hub.openSettings("") }
     Hot { sequence: "Ctrl+L"; onActivated: root.hub.openLogs() }
-    Hot { sequence: "Ctrl+F"; onActivated: if (root.page && root.page.search) root.page.search() }
-    Hot { sequence: "Ctrl+D"; onActivated: root.hub.view === "business" ? root.hub.business.popOut() : root.selectedAction("deck") }
+    Hot { sequence: "Ctrl+F"; onActivated: if (!root.working && root.page && root.page.search) root.page.search() }
+    Hot { sequence: "Ctrl+D"; onActivated: root.working ? root.hub.frames.current.popOut() : root.hub.view === "business" ? root.hub.business.popOut() : root.selectedAction("deck") }
     Hot { sequence: "Ctrl+I"; onActivated: root.selectedAction("record") }
 
     header: Rectangle {
@@ -273,6 +291,7 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Rectangle { z: 3; width: 3; height: parent.height; color: Theme.accent; visible: root.panel === "content" && !root.creating }
+            Rectangle { z: 2; anchors.fill: parent; color: Theme.bg; visible: root.working; MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true } }
             OverviewPage { id: overview; anchors { fill: parent; margins: 20 } visible: root.hub.view === "overview"; hub: root.hub; onTouched: root.enter("content"); onMoreAsked: at => { details.pointer = at; details.openMore(true) } }
             ProjectsPage { id: projects; anchors { fill: parent; margins: 20 } visible: root.hub.view === "projects" && !root.creating; hub: root.hub; onTouched: root.enter("content"); onBack: root.back(); onMoreAsked: at => { details.pointer = at; details.openMore(true) } }
             Loader {
@@ -293,8 +312,16 @@ ApplicationWindow {
                 sourceComponent: NewProject { hub: root.hub; onClosed: root.home(); Component.onCompleted: begin() }
                 onActiveChanged: if (!active) root.home()
             }
+            Loader {
+                id: toolPage
+                property var shown: null
+                z: 2
+                anchors.fill: parent
+                focus: true
+                Connections { target: toolPage.item; ignoreUnknownSignals: true; function onPassed(event) { keys.press(event) } }
+            }
         }
 
-        DetailsPanel { id: details; Layout.fillHeight: true; hub: root.hub; visible: root.hub.view === "overview" || root.hub.view === "projects" && !root.creating; open: root.sideOpen; active: visible && root.panel === "side"; onKeysFree: root.home() }
+        DetailsPanel { id: details; Layout.fillHeight: true; hub: root.hub; visible: !root.working && (root.hub.view === "overview" || root.hub.view === "projects" && !root.creating); open: root.sideOpen; active: visible && root.panel === "side"; onKeysFree: root.home() }
     }
 }

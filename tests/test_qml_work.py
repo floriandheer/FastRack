@@ -90,14 +90,16 @@ report["said"] = said
     "work/Photo/Shoot/A.jpg": "a", "work/Photo/Shoot/RAW/A.NEF": "raw a", "work/Photo/Shoot/RAW/B.NEF": "raw b"})
 def test_raw_files_without_a_picture(ran):
     """
+import os
 asked = report["asked"] = []
 dialogs.auto = lambda kind, title, message, initial: asked.append(message) or 0
+type(app("PhotoRawCleanup")).delete_orphaned.__globals__["to_trash"] = lambda paths: [None for p in paths if os.remove(p)]     # not in the real one
 click(find("Scan", "Button"))
 report["found"] = app("PhotoRawCleanup").results_text.get("1.0", "end").split()
 click(find("Delete Orphaned RAW Files", "Button"))
 """
     run, folder = ran
-    assert run.found == [os.path.join("RAW", "B.NEF")] and "delete 1 RAW file(s)" in run.asked[0]
+    assert run.found == [os.path.join("RAW", "B.NEF")] and "Move 1 RAW file(s) to the" in run.asked[0]
     assert names(folder / "work/Photo/Shoot") == ["A.jpg", "RAW/A.NEF"]
 
 

@@ -97,6 +97,11 @@ How everything has to look and work is in [UI.md](UI.md).
   brings its window to the front, before it loads anything of Qt. `--copy` and the tests have a profile of their own. The icon on
   the taskbar and the window are one button when `Fastrack.lnk` was made by `make_shortcut.py` from version 0.9.0 on.
 - A new line of the log shows in the bar at the bottom for ten seconds (an error for a minute), then the keys again.
+- The page of a tool is `ToolFrame.qml`, in the hub or in `ToolWindow.qml`. `frames.py` does what is the same for all, a class per tool
+  in `photo_tools.py` says what is in the list, what the button says and what the script gets. The page only looks. Its button starts the
+  tool's script as a job, with what was chosen in a file (`shared_job.write_order`, `order`), and the script checks again before it
+  changes anything. So a script has two ways in until the Tk hub goes: its Tk window, and `run_order()`.
+- Files are deleted with `shared_trash.to_trash()`: the Recycle Bin, or the Trash on a Mac. Never `os.remove` what is the user's.
 - Unclear behaviour: match the Tk hub and note it under "Notes".
 
 ## Safety while building
@@ -155,6 +160,11 @@ One panel (phase 2 of [UI.md](UI.md), 0.10.0; invoices get it in phase 4)
 - [x] New project on one page; Enter on the Overview; no colours outside `Theme.qml` (`test_ui_rules.py`)
 - [x] a second start brings the first to the front, also a minimized one; three at once leave one (`test_only_one.py`, and by hand
       on a temporary profile)
+Tools (phase 3 of [UI.md](UI.md), from 0.12.0 on)
+- [x] the frame: inside the hub, popped out, its job, Stop, coming back to it (`test_qml_frames.py`)
+- [x] Photo: Import from card, RAW Cleanup; Darktable, IrfanView and Affinity as jobs (`test_qml_frames.py`, `test_trash.py`)
+- [ ] Traktor, PowerAmp (how many songs it removes, and a question when that is a lot), Print Notes, then the rest
+
 Finish
 - [x] README, full suite with system Python, timings on a locked screen
 
@@ -168,6 +178,7 @@ Not checked yet
       its own
 - [ ] phase 2 by eye on Windows and on a Mac: *Continue* with the real programs, More on two screens, light and dark mode. It was built
       and tested on Linux, on made-up projects
+- [ ] the Photo tools with a real card, the real Recycle Bin and Trash, and the real Darktable, IrfanView and Affinity
 - [ ] phase 1 on a Mac: a job and its Stop, ⌘K, a second `python3 fastrack_hub.py` while FastRack is open
 
 ## On the Mac

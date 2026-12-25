@@ -33,6 +33,7 @@ from .creation import Creation
 from .datamap import DataMap
 from .finder import Finder
 from .forms import Forms
+from .frames import Frames, has_frame
 from .jobs import Jobs
 from .overview import ALL, Overview
 from .recents import Recents
@@ -78,6 +79,7 @@ class Hub(HubCommands, QObject):
                                     config.get("filter_scopes") or sorted(BOTH))
         self._tracker = Tracker(self.root, self.session, self.update_status, self.set_hint)
         self._jobs = self._tracker.jobs = Jobs(self.update_status, self._open_for_job, self)
+        self._frames = self._tracker.frames = Frames(self._jobs, self.update_status, self._tracker._resolve_project_folder, self)
         self._tracker.show_in_category = self.showProject
         self._jobs.ended.connect(self._job_ended)
         self._jobs.changed.connect(self._tracker.detailsChanged)        # its buttons say what is running
@@ -271,6 +273,7 @@ class Hub(HubCommands, QObject):
             self._business.front()
 
     def _pick(self, key, additive):
+        self._frames.leave()
         if key == HOME:
             self._overview.category = ALL       # home shows every project
         if key in self._keys:
@@ -305,6 +308,7 @@ class Hub(HubCommands, QObject):
             self.selectionChanged.emit()
 
     def _apply(self):
+        self._frames.leave()
         self._creation.cancel()
         self._tools = self._build_tools()
         self.toolsChanged.emit()
@@ -349,6 +353,9 @@ class Hub(HubCommands, QObject):
 
     def _start_tool(self, ref, script, args, config, direct_run):
         """One click on its name runs it with the last choices: a job in the bar at the bottom. Everything else has a window."""
+        if not direct_run and has_frame(script):
+            self._frames.open(ref)
+            return
         if not direct_run:
             super()._start_tool(ref, script, args, config, direct_run)
             return
@@ -492,7 +499,9 @@ class Hub(HubCommands, QObject):
     def refresh(self):
         """F5: what is on screen, from disk."""
         view = self.view
-        if view == "overview":
+        if self._frames.current is not None:
+            self._frames.refresh()
+        elif view == "overview":
             self._last_sync = time.monotonic()
             if self.live:
                 self._tracker.sync_projects(on_done=lambda _stats: self._overview.refresh(rescan=True))
@@ -515,6 +524,7 @@ class Hub(HubCommands, QObject):
     def activated(self):
         """The window came to the front: projects may have changed on disk or a step may be done."""
         self.refreshTools()
+        self._frames.look_again()
         if self.live and time.monotonic() - self._last_sync > 5 and not self._creation.active:
             self._last_sync = time.monotonic()
             self._tracker.sync_projects(on_done=lambda s: self._overview.refresh() if s and any(s.values())
@@ -531,6 +541,7 @@ class Hub(HubCommands, QObject):
     def newProject(self):
         creative = [k for k in self.session.categories if k in CREATIVE_CATEGORIES]
         if len(creative) == 1:
+            self._frames.leave()
             self._creation.start(CREATIVE_CATEGORIES[creative[0]]["category_key"])
             self.selectionChanged.emit()
 
@@ -551,6 +562,7 @@ class Hub(HubCommands, QObject):
         if project is None:
             return
         origin = (self.primary, self._overview.category) if self.view in ("overview", "business") else None
+        self._frames.leave()
         self._tracker.focus_project(pid)
         category = self._project_category_key(project)
         if category:
@@ -638,6 +650,7 @@ class Hub(HubCommands, QObject):
     tracker = Property(QObject, lambda s: s._tracker, constant=True)
     creation = Property(QObject, lambda s: s._creation, constant=True)
     jobs = Property(QObject, lambda s: s._jobs, constant=True)
+    frames = Property(QObject, lambda s: s._frames, constant=True)
     recents = Property(QObject, lambda s: s._recents, constant=True)
     finder = Property(QObject, lambda s: s._finder, constant=True)
     forms = Property(QObject, lambda s: s._forms, constant=True)

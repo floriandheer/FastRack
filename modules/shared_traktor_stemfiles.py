@@ -11,12 +11,12 @@ can be touched: no other file name, no other depth, no symlinks. On a Mac the fi
 import glob
 import os
 import re
-import subprocess
 import sys
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
 from shared_traktor_stems import LinkAudit, audit_links, scan_stem_flags, surviving_stems
+from shared_trash import TrashError as CleanupError, trash_with_finder
 
 STEM_SUFFIX = ".stem.mp4"
 _NUMBERED_FOLDER = re.compile(r"^\d{3}$")
@@ -134,28 +134,8 @@ def collection_status(collection: str) -> StemStatus:
 # Clearing them out
 # ----------------------------------------------------------------------
 
-class CleanupError(Exception):
-    pass
-
-
 def can_trash() -> bool:
     return sys.platform == "darwin"
-
-
-def trash_with_finder(paths: List[str], chunk: int = 40,
-                      run: Callable[..., "subprocess.CompletedProcess"] = subprocess.run) -> None:
-    """Move files to the Trash through Finder (keeps 'Put Back'). Raises CleanupError; files already moved stay moved."""
-    for start in range(0, len(paths), chunk):
-        items = ", ".join('POSIX file "%s"' % p.replace("\\", "\\\\").replace('"', '\\"') for p in paths[start:start + chunk])
-        done = run(["osascript", "-e", f'tell application "Finder" to delete {{{items}}}'],
-                   capture_output=True, text=True, timeout=300)
-        if done.returncode != 0:
-            err = done.stderr.strip()
-            if "-1743" in err or "not authorized" in err.lower():
-                raise CleanupError("macOS blocked control of Finder. Allow it under System Settings > Privacy & Security "
-                                   f"> Automation, then try again. ({start} of {len(paths)} files were moved before this.)")
-            raise CleanupError(f"Finder could not move the files to the Trash: {err or 'unknown error'} "
-                               f"({start} of {len(paths)} files were moved before this.)")
 
 
 @dataclass

@@ -19,8 +19,9 @@ windows in the new colours.
    A website that is never finished says what is online in place of progress.
    Projects, datasets and sandbox files have the same one; invoices follow in **[4]**. Everything else is under *More*, which is
    also the right-click menu.
-4. **One frame for every tool. [3]** At the top the name it has in the Tools list, then its settings folded into one line, then the
-   list or the result, and the green button at the bottom right. It opens inside the hub and can pop out to the other screen.
+4. **One frame for every tool** (`ToolFrame.qml`, **[3]**: the Photo tools have it, the others follow). At the top the name it has in the Tools list, then its settings folded into one line, then the
+   list or the result, and the green button at the bottom right: red when it
+   deletes, Stop while it runs. It opens inside the hub and can pop out to the other screen.
 5. **Jobs run in the bar at the bottom.** It shows progress and the result, and can stop them. No console, no "Done" box. What went
    well leaves by itself, what went wrong stays until you click it away, and a click shows what the job printed. **[3]** All of
    them: many tools still work in their own window.
@@ -41,6 +42,7 @@ A click selects, a double-click or Enter opens, a right-click shows the rest, Es
 | Shift+Enter | the other thing, as a right-click does: *More* in a list | Ctrl+D | pop out, and back |
 | Ctrl+Enter | the green button of a form, also while typing | Ctrl+, | Settings |
 | Esc, Backspace | close; back to where you came from | F, G, N | star, folder, notes |
+| Space, Ctrl+A | choose one in a tool's list, all or none | | |
 | / | search in this page | J | the jobs in the bar |
 | F5 | refresh | F1 | help |
 
@@ -103,7 +105,7 @@ A click selects, a double-click or Enter opens, a right-click shows the rest, Es
 
 | Phase | What changes |
 |---|---|
-| 3. The tools | the frame, then one tool at a time, the most used first: their names, words, sizes and button places, no "Done" boxes, and deleted files go to the Recycle Bin |
+| 3. The tools | one tool at a time into the frame, the most used first (Traktor, PowerAmp, Print Notes are next): their names, words, sizes and button places, no "Done" boxes, and deleted files go to the Recycle Bin |
 | 4. Settings and Business | one page that saves itself; the panel for invoices; Business without a title bar, settings and status bar of its own |
 | 5. Clean up | `tkqt.py`, which imitates tkinter for the old windows, goes |
 

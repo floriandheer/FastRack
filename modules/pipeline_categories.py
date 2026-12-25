@@ -569,6 +569,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "description": "Import the project's RAW folder (or, without one, the root folder) into Darktable and show it in the lighttable",
                 "icon": "🎞️",
                 "context": "project",
+                "job": True,
             },
             {
                 "key": "open_export_irfanview",
@@ -578,6 +579,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "description": "Open the first picture of the project's _export folder in IrfanView",
                 "icon": "🖼️",
                 "context": "project",
+                "job": True,
             },
             {
                 "key": "edit_in_affinity",
@@ -586,6 +588,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "description": "Put chosen pictures into the FD_StandardInsta Affinity template (one copy per picture in _aff) and open them; click Update in the Resource Manager, rescale, export",
                 "icon": "🎨",
                 "context": "project",
+                "job": True,
             },
             {
                 "key": "raw_cleanup",
