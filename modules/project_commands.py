@@ -546,14 +546,58 @@ class ProjectCommands:
             path = Path(stored_path)
 
         if not path.exists():
-            messagebox.showerror(
-                "Folder Not Found",
-                f"Project folder does not exist:\n{path}"
-            )
+            self._ask_about_missing_folder(project, path)
             return
 
         self._open_in_file_manager(path)
         project_focus.note_activity(project, "Opened its folder")
+
+    def _folder_is_missing(self, project: Dict) -> bool:
+        """Before something is done to a project's folder. Says so when it isn't there."""
+        folder = Path(self._resolve_project_folder(project))
+        if folder.exists():
+            return False
+        self._ask_about_missing_folder(project, folder)
+        return True
+
+    def _ask_about_missing_folder(self, project: Dict, path) -> None:
+        """The only way to remove a project from FastRack: its folder was deleted outside it first."""
+        title = "Folder Not Found"
+        if not operations.is_deleted(project, get_rack_settings):
+            messagebox.showerror(title, f"{path}\n\nThe folder this project was in can't be reached either. "
+                                        "Check that its drive is connected, then try again.")
+            return
+        name = project.get("project_name") or "this project"
+        answer = self.dialogs.ask(
+            "message", title,
+            f"{path}\n\nIf you deleted this folder, you can remove {name} from FastRack too. "
+            "Its notes and progress in FastRack are lost then.\n\n"
+            "If you moved the folder, or it still has to sync to this computer, choose Close. Refresh (F5) looks for a moved folder.",
+            buttons=("Close", "Remove from FastRack"), level="error")
+        if answer != 1:
+            return
+        if not operations.is_deleted(project, get_rack_settings):
+            self._update_status(f"{name}: its folder is back, so it was not removed", "warning")
+            return
+        self._remove_project(project)
+
+    def _remove_project(self, project: Dict) -> None:
+        pid, name = project["id"], project.get("project_name") or "Project"
+        try:
+            self.db.reload()        # pick up what other windows saved
+            self.db.remove_project(pid)
+        except Exception as exc:
+            logger.error(f"Failed to remove project {pid}: {exc}")
+            messagebox.showerror("Remove Failed", f"{name} could not be removed from FastRack:\n{exc}")
+            self.refresh_project_list()
+            return
+        if self._keep_visible_id == pid:
+            self._keep_visible_id = None
+        if self.session is not None and (self.session.project or {}).get("id") == pid:
+            self.session.set_project(None)
+        self.refresh_project_list()
+        self._project_removed(pid)
+        self._update_status(f"Removed from FastRack: {name}", "success")
 
     def _open_in_file_manager(self, path: Path):
         """Open a folder in the file manager (the custom one when set)."""
@@ -632,6 +676,8 @@ class ProjectCommands:
             return
 
         project = self.selected_project
+        if self._folder_is_missing(project):
+            return
         current_name = project.get("project_name", "")
         order_number = RenameManager.is_order_linked(project)
 
@@ -689,6 +735,8 @@ class ProjectCommands:
     def archive_project(self, project: Dict) -> bool:
         """Ask, then archive a project (move its folder to the archive).
         True when archived. Also used by the Overview."""
+        if self._folder_is_missing(project):
+            return False
         response = messagebox.askyesno(
             "Confirm Archive",
             f"Archive this project?\n\n"
@@ -708,6 +756,8 @@ class ProjectCommands:
     def _unarchive_project(self):
         """Un-archive the selected project."""
         if not self.selected_project:
+            return
+        if self._folder_is_missing(self.selected_project):
             return
 
         # Confirm
@@ -746,6 +796,8 @@ class ProjectCommands:
         project = self.selected_project
         metadata = project.get("metadata", {})
         if project.get("status") != "active" or not metadata.get("is_sandbox", False):
+            return
+        if self._folder_is_missing(project):
             return
 
         project_type = project.get("project_type", "")

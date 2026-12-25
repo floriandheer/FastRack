@@ -174,9 +174,14 @@ class ProjectRecordWindow(tk.Toplevel):
         actions = self._row(self.body)
         actions.pack_configure(pady=(10, 0))
         self._button(actions, "\U0001F4C2 Open folder",
-                     lambda: self.tracker._open_project_folder(self.project())).pack(side=tk.LEFT, padx=(0, 6))
+                     self._open_project_folder).pack(side=tk.LEFT, padx=(0, 6))
         self._button(actions, "Show in list", self._show_in_list).pack(side=tk.LEFT, padx=(0, 6))
         self._button(actions, "Refresh", self.refresh).pack(side=tk.LEFT)
+
+    def _open_project_folder(self):
+        self.tracker._open_project_folder(self.project())
+        if self.project() is None:      # its folder was gone and it was removed
+            self.refresh()
 
     def _show_in_list(self):
         self.tracker.focus_project(self.project_id)

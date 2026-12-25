@@ -20,6 +20,23 @@ class DestinationConflict(FileExistsError):
     """The destination cannot be replaced."""
 
 
+def is_deleted(project, settings_provider):
+    """Is its folder gone, and not just out of reach? With its drive off, the folder it was in isn't there either."""
+    preferred, stored = (platform_path(p) for p in folder_candidates(project, settings_provider))
+    for path in (preferred, stored):
+        try:
+            path.lstat()
+            return False
+        except FileNotFoundError:
+            pass
+        except OSError:
+            return False
+    try:
+        return preferred.parent.is_dir()
+    except OSError:
+        return False
+
+
 def _check_source(db, project, source):
     if not source.exists():
         raise MissingFolder(source)

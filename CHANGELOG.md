@@ -5,6 +5,13 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.0] - 2026-12-25
+
+### Added
+- **Remove a project whose folder you deleted.** *Folder Not Found* now has *Remove from FastRack*, for every kind of project. It is the
+  only way to remove one: delete the folder outside FastRack first. When the drive is off, FastRack says so and doesn't offer it.
+- *Rename*, *Archive* and *Restore* say that the folder is gone before they ask anything else.
+
 ## [0.20.2] - 2026-12-25
 
 ### Changed

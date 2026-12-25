@@ -14,7 +14,7 @@ Window {
     color: Theme.bg
     visible: true
     function press(command, other) { hub.tracker.doOf(project.pid, command, other) }
-    function show() { const now = hub.tracker.deck(project.pid); if (now.pid) project = now }
+    function show() { const now = hub.tracker.deck(project.pid); if (now.pid) project = now; else deck.close() }
     onActiveChanged: if (active) hub.tracker.readDeck(project.pid)
     Component.onCompleted: hub.tracker.readDeck(project.pid)
     Connections { target: deck.hub.tracker; function onDeckChanged(pid) { if (pid === deck.project.pid) deck.show() } }

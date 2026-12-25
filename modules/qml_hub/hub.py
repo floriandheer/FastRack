@@ -78,6 +78,7 @@ class Hub(HubCommands, QObject):
         self.session = SessionState(config.get("last_selected_categories") or [],
                                     config.get("filter_scopes") or sorted(BOTH))
         self._tracker = Tracker(self.root, self.session, self.update_status, self.set_hint)
+        self._tracker.dialogs = self._dialogs
         self._jobs = self._tracker.jobs = Jobs(self.update_status, self._open_for_job, self)
         self._frames = self._tracker.frames = Frames(self._jobs, self.update_status, self._tracker._resolve_project_folder,
                                                        self._open_for_job, self)

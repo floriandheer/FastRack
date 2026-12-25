@@ -559,3 +559,84 @@ def test_the_lists_show_what_is_there_and_keep_it(env):
     finally:
         save("transports", last["key"], "\b")
     assert dm.load()["transports"] == had
+
+
+def delete_folder(project):
+    shutil.rmtree(project["path"])
+
+
+def test_a_project_can_be_removed_once_its_folder_is_deleted(env):
+    from shared_project_db import ProjectDatabase
+    project = make(env, name="Gone")
+    pid, client, db = project["id"], project["client_id"], env.tracker.db
+    count = lambda: next(c["project_count"] for c in db.data["clients"] if c["id"] == client)
+    before = count()
+    delete_folder(project)
+    env.answers.next = [0]              # Close
+    env.tracker.do("open")
+    assert env.answers.asked[0][0] == "Folder Not Found" and project["path"] in env.answers.asked[0][1]
+    assert db.get_project_by_id(pid) and env.opened == []
+    env.answers.next = [-1]             # Esc
+    env.tracker.do("open")
+    assert db.get_project_by_id(pid)
+    env.answers.next = [1]
+    env.tracker.do("open")
+    assert db.get_project_by_id(pid) is None and count() == before - 1
+    assert ProjectDatabase().get_project_by_id(pid) is None
+    assert env.tracker.selected != pid and pid not in [p["id"] for p in env.tracker.listed]
+    assert (env.hub.session.project or {}).get("id") != pid
+
+
+@pytest.mark.parametrize("command", ["rename", "archive", "promote"])
+def test_what_moves_a_folder_says_first_that_it_is_gone(env, command):
+    env.tracker.setStatus("all")
+    project = make(env, name=f"Gone {command}", sandbox=command == "promote")
+    delete_folder(project)
+    env.answers.next = [1]              # and asks nothing else
+    env.tracker.do(command)
+    assert env.tracker.db.get_project_by_id(project["id"]) is None
+    env.tracker.setStatus("active")
+
+
+def test_a_project_on_a_drive_that_is_off_is_not_removed(env):
+    project = make(env, name="Away")
+    drive = Path(project["path"]).parent
+    drive.rename(drive.with_name("off"))
+    try:
+        env.answers.next = [1]          # there is only OK
+        env.tracker.do("open")
+        assert "drive is connected" in env.answers.asked[0][1]
+        assert env.tracker.db.get_project_by_id(project["id"])
+    finally:
+        drive.with_name("off").rename(drive)
+
+
+def test_not_removed_when_the_folder_came_back_meanwhile(env):
+    project = make(env, name="Back")
+    delete_folder(project)
+
+    def answer(*_question):
+        Path(project["path"]).mkdir()
+        return 1
+    env.hub.dialogs.auto = answer
+    try:
+        env.tracker.do("open")
+    finally:
+        env.hub.dialogs.auto = env.answers
+    assert env.tracker.db.get_project_by_id(project["id"])
+
+
+def test_removed_from_the_overview(env):
+    project = make(env, name="Off the board")
+    pid = project["id"]
+    env.tracker.do("star")
+    env.hub.select("OVERVIEW", False)
+    overview = env.hub._overview
+    overview.select(pid)
+    assert pid in [r["pid"] for r in overview._rows.rows]
+    delete_folder(project)
+    env.answers.next = [1]
+    env.tracker.openFolderOf(pid)
+    assert pid not in [r["pid"] for r in overview._rows.rows] and env.tracker.selected == ""
+    QTest.qWait(100)
+    assert env.warnings == []
