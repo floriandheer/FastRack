@@ -12,21 +12,178 @@ import datetime
 import argparse
 import threading
 import shutil
+import tempfile
 import logging
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from shared_window_icon import apply_category_icon
 
 # Setup logging using shared utility
+import shared_job
+from shared_trash import TrashError, to_trash
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 
 # Get logger reference (configured in main())
 logger = get_logger("global_cleanup")
 
+JUNK = (".ds_store", "thumbs.db")
+
+
+def default_temp_dir():
+    return os.environ.get("TEMP_DIR") or tempfile.gettempdir()
+
+
+def _hidden(folder):
+    return os.path.basename(folder).startswith((".", "$"))
+
+
+def empty_folders(root):
+    """Folders without any file in them or in what is inside them; of an empty tree only the top one. Not `root` itself, and not
+    inside hidden folders: .git for example needs its empty ones. A folder that can't be read is not empty."""
+    out = []
+
+    def bare(folder):
+        try:
+            inside = list(os.scandir(folder))
+        except OSError:
+            return False
+        empty = True
+        below = []
+        for entry in inside:
+            if entry.is_dir(follow_symlinks=False) and not os.path.islink(entry.path) and not _junction(entry.path) and not _hidden(entry.path):
+                if bare(entry.path):
+                    below.append(entry.path)
+                    continue
+            empty = False
+        if not empty or folder == root:
+            out.extend(below)
+        return empty
+    bare(root)
+    return sorted(out)
+
+
+def _junction(path):
+    """A folder that is really somewhere else, on Windows. Such a link is left alone."""
+    try:
+        return bool(getattr(os.lstat(path), "st_file_attributes", 0) & 0x400)
+    except OSError:
+        return True
+
+
+def nested_folders(root, depth):
+    """[(folder, the innermost one)]: `depth` or more folders in each other with nothing else in them."""
+    out = []
+
+    def go(folder):
+        at, steps = folder, 0
+        while True:
+            try:
+                inside = list(os.scandir(at))
+            except OSError:
+                break
+            if len(inside) != 1 or not inside[0].is_dir(follow_symlinks=False) or _junction(inside[0].path) or _hidden(inside[0].path):
+                break
+            at, steps = inside[0].path, steps + 1
+        if steps >= max(2, depth) and folder != root:
+            out.append((folder, at))
+            return
+        try:
+            below = [e.path for e in os.scandir(folder) if e.is_dir(follow_symlinks=False) and not _junction(e.path) and not _hidden(e.path)]
+        except OSError:
+            return
+        for path in sorted(below):
+            go(path)
+    go(root)
+    return out
+
+
+def junk_files(root, extensions=()):
+    """The files Windows and a Mac leave behind, and those with these extensions."""
+    ends = tuple("." + e.strip().lstrip(".").lower() for e in extensions if e.strip(" ."))
+    return sorted(os.path.join(at, name) for at, _folders, files in os.walk(root) for name in files
+                  if name.lower() in JUNK or ends and name.lower().endswith(ends))
+
+
+def old_files(root, days):
+    """{what is directly in root: its files that didn't change for this many days}"""
+    before, out = time.time() - days * 86400, {}
+    for at, _folders, files in os.walk(root):
+        for name in files:
+            path = os.path.join(at, name)
+            try:
+                if os.lstat(path).st_mtime < before:
+                    out.setdefault(os.path.relpath(path, root).split(os.sep)[0], []).append(path)
+            except OSError:
+                pass
+    return out
+
+
+def flatten(folder, innermost):
+    """The innermost folder goes directly into `folder`, and the ones in between go."""
+    to = aside = os.path.join(folder, os.path.basename(innermost))
+    while os.path.exists(aside):        # one in between can have the same name: a/x/y/x
+        aside += "_"
+    os.rename(innermost, aside)
+    _remove_empty(os.path.dirname(innermost), folder)
+    if aside != to:
+        os.rename(aside, to)
+
+
+def _remove_empty(folder, top):
+    while folder != top and len(folder) > len(top):
+        os.rmdir(folder)                # only when it is empty
+        folder = os.path.dirname(folder)
+
+
+def run_order(side, folder, chosen, extensions=(), days=7):
+    """Does what the page in FastRack shows (qml_hub/computer_tools.py), and looks again itself: things may have changed since."""
+    shared_job.on_stop()
+    done, failed, chosen = 0, [], set(chosen)
+    try:
+        if side in ("empty", "nested"):
+            work = [p for p in empty_folders(folder) if p in chosen] if side == "empty" else [pair for pair in nested_folders(folder, 2) if pair[0] in chosen]
+            for i, item in enumerate(work):
+                shared_job.progress(i, len(work))
+                try:
+                    if side == "nested":
+                        flatten(*item)
+                    else:
+                        for at, _folders, _files in os.walk(item, topdown=False):
+                            os.rmdir(at)
+                    done += 1
+                except OSError as why:
+                    failed.append((item if side == "empty" else item[0], why))
+        else:
+            files = [p for p in junk_files(folder, extensions) if p in chosen] if side == "files" else [
+                p for top, paths in old_files(folder, days).items() if top in chosen for p in paths]
+            left = to_trash(files, shared_job.progress)
+            done, failed = len(files) - len(left), left
+            if side == "temp":
+                for path in empty_folders(folder):
+                    if os.path.relpath(path, folder).split(os.sep)[0] in chosen:
+                        try:
+                            for at, _folders, _files in os.walk(path, topdown=False):
+                                os.rmdir(at)
+                        except OSError:
+                            pass            # in use: it goes the next time
+    except shared_job.Stopped:
+        shared_job.result(f"Stopped after {done}" if done else "Stopped", attention=True)
+        return 1
+    except TrashError as why:
+        shared_job.problem(str(why))
+        return 1
+    for path, why in failed:
+        print(f"{path}: {why}")
+    said = {"empty": "empty folder", "nested": "folder", "files": "file", "temp": "file"}[side]
+    words = f"{shared_job.many(done, said)} " + ("made flatter" if side == "nested" else "deleted")
+    shared_job.result(words + (f", {len(failed)} left: {'in use' if side == 'temp' else 'see what it printed'}" if failed else ""), attention=bool(failed) and side != "temp")
+    return 0
+
+
 class UnifiedCleaner:
     def __init__(self, root):
         self.root = root
-        self.root.title("Unified File & Folder Cleaner")
+        self.root.title("Global Cleanup")
         self.root.geometry("750x600")
         self.root.minsize(750, 500)
         
@@ -40,7 +197,7 @@ class UnifiedCleaner:
         header_frame.grid_propagate(False)
         
         # Add title to header
-        title_label = tk.Label(header_frame, text="Unified File & Folder Cleaner", 
+        title_label = tk.Label(header_frame, text="Global Cleanup", 
                               font=("Arial", 16, "bold"), fg="white", bg="#2c3e50")
         title_label.place(relx=0.5, rely=0.5, anchor=tk.CENTER)
         
@@ -89,7 +246,7 @@ class UnifiedCleaner:
         self.folder_entry = ttk.Entry(dir_frame, textvariable=self.folder_path, width=50)
         self.folder_entry.grid(row=0, column=1, sticky="ew", padx=(0, 5))
         
-        self.browse_folder_btn = ttk.Button(dir_frame, text="Browse", command=self.browse_folder)
+        self.browse_folder_btn = ttk.Button(dir_frame, text="Browse…", command=self.browse_folder)
         self.browse_folder_btn.grid(row=0, column=2)
         
         # Options section
@@ -190,7 +347,7 @@ class UnifiedCleaner:
         ttk.Label(form_frame, text="Select Folder:").grid(row=0, column=0, sticky="w", padx=10, pady=10)
         self.file_folder_var = tk.StringVar()
         ttk.Entry(form_frame, textvariable=self.file_folder_var, width=50).grid(row=0, column=1, sticky="ew", padx=5, pady=10)
-        ttk.Button(form_frame, text="Browse", command=self.browse_file_folder).grid(row=0, column=2, padx=5, pady=10)
+        ttk.Button(form_frame, text="Browse…", command=self.browse_file_folder).grid(row=0, column=2, padx=5, pady=10)
         
         # File types to clean
         ttk.Label(form_frame, text="Select file types to clean:").grid(row=1, column=0, sticky="w", padx=10, pady=5)
@@ -254,7 +411,7 @@ class UnifiedCleaner:
             
         self.temp_dir_var = tk.StringVar(value=default_temp)
         ttk.Entry(form_frame, textvariable=self.temp_dir_var, width=50).grid(row=0, column=1, sticky="ew", padx=5, pady=10)
-        ttk.Button(form_frame, text="Browse", command=self.browse_temp_dir).grid(row=0, column=2, padx=5, pady=10)
+        ttk.Button(form_frame, text="Browse…", command=self.browse_temp_dir).grid(row=0, column=2, padx=5, pady=10)
         
         # Days to keep setting
         ttk.Label(form_frame, text="Keep files newer than (days):").grid(row=1, column=0, sticky="w", padx=10, pady=10)
@@ -796,10 +953,14 @@ def main():
     # Setup logging when the app actually runs (not at import time)
     setup_shared_logging("global_cleanup")
 
+    order = shared_job.order()
+    if order is not None:
+        return run_order(**order)
+
     # Check if we should run in command-line mode
     if len(sys.argv) > 1:
         # Parse command line arguments
-        parser = argparse.ArgumentParser(description="Unified File and Folder Cleaner")
+        parser = argparse.ArgumentParser(description="Global Cleanup")
         subparsers = parser.add_subparsers(dest='command', help='Command to run')
         
         # Temp files cleanup command

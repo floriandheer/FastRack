@@ -419,7 +419,7 @@ class Frames(QObject):
     def __init__(self, jobs, status, folder_of, open_tool, parent=None):
         """folder_of(project): where it is on the disk. open_tool(script, args): opens the window it has by itself."""
         super().__init__(parent)
-        from . import music_tools, paper_tools, photo_tools, visual_tools      # noqa: F401  they fill FRAMES
+        from . import audio_tools, computer_tools, music_tools, paper_tools, photo_tools, visual_tools      # noqa: F401  they fill FRAMES
         self.jobs, self.status, self._folder_of, self.open_tool = jobs, status, folder_of, open_tool
         self._inside, self._popped = None, []
         jobs.ended.connect(self._ended)

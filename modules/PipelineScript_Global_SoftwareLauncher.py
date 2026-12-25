@@ -19,6 +19,7 @@ from typing import Dict, Optional, Tuple
 from urllib.request import urlopen, Request
 from urllib.error import URLError
 
+import shared_job
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_form_keyboard import FormKeyboardMixin, FORM_COLORS
 from rack_settings import RackSettings
@@ -117,6 +118,25 @@ def download_and_install(tool_cfg: Dict, asset_url: str, tag: str,
         if log_cb:
             log_cb(f"ERROR: {e}")
         return False
+
+
+def load_programs(settings) -> Dict:
+    """The manifest, with the folder of each program."""
+    programs, base = load_manifest(), settings.get_launchers_base_path()
+    for cfg in programs.values():
+        if not os.path.isabs(cfg.get("install_dir", "")):
+            cfg["install_dir"] = os.path.join(base, cfg.get("install_dir", ""))
+    return programs
+
+
+def run_order(key: str, url: str, tag: str) -> int:
+    """Installs or updates one program, for the page in FastRack (qml_hub/computer_tools.py)."""
+    cfg, said = load_programs(RackSettings())[key], []
+    if download_and_install(cfg, url, tag, progress_cb=lambda part: shared_job.progress(int(part * 100), 100, f"Downloading, {part:.0%}"), log_cb=said.append):
+        shared_job.result(f"{cfg['label']} {tag} is installed")
+        return 0
+    shared_job.problem(f"{cfg['label']} is not installed. {said[-1] if said else ''}")
+    return 1
 
 
 def launch_tool(tool_cfg: Dict) -> bool:
@@ -415,6 +435,9 @@ class SoftwareLauncherManager(FormKeyboardMixin):
 
 def main():
     setup_shared_logging("software_launcher")
+    order = shared_job.order()
+    if order is not None:
+        return run_order(**order)
     root = tk.Tk()
     apply_category_icon(root)
     app = SoftwareLauncherManager(root)
