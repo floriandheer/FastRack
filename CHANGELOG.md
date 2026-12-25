@@ -5,6 +5,13 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.1] - 2026-12-25
+
+### Changed
+- **Sync to PowerAmp says how many songs it will remove** from the phone before it starts, and asks when that is a
+  lot: more than 25 files and over a tenth of what is there. One click on its name can't ask, so it leaves those
+  where they are and says so.
+
 ## [0.12.0] - 2026-12-25
 
 ### Added
