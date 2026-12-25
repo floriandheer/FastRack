@@ -5,6 +5,16 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.15.0] - 2026-12-25
+
+### Changed
+- **New project looks like the tools**, for every kind of project: one line for each thing you fill in, with the folder it
+  goes in among them, and the green button at the bottom right. In a low window the form scrolls.
+
+### Fixed
+- **The Client field got wider while you typed** in New project, and pushed the other fields away.
+- Website URL is a normal text field. It was a list without choices.
+
 ## [0.14.0] - 2026-12-25
 
 ### Added

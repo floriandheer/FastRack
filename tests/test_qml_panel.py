@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 pytest.importorskip("PySide6")
-from PySide6.QtCore import Q_ARG, QMetaObject, QObject, QPoint, Qt
+from PySide6.QtCore import Q_ARG, QMetaObject, QObject, QPoint, QPointF, Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtTest import QTest
 
@@ -264,6 +264,30 @@ def test_another_kind_keeps_what_you_typed(env):
     form.create()
     env.hub.newProject()
     assert form.subtype == first and form.values["project"] == "" and form.notes == ""     # the kind you made last
+
+
+@pytest.mark.parametrize("category", ["VISUAL", "REALTIME", "AUDIO", "PHYSICAL", "PHOTO", "WEB"])
+def test_typing_a_long_client_moves_nothing(env, category):
+    env.hub.select(category, False)
+    env.hub.newProject()
+    QTest.qWait(60)
+    places = lambda: [(name, f.mapToScene(QPointF(0, 0)), f.width()) for name in ("newClient", "newFolder", "newGo") for f in [named(env, name)]]
+    before = places()
+    for letter in "Averylongclientname" * 5:
+        QTest.keyClick(env.window, letter)
+    QTest.qWait(60)
+    assert env.hub.creation.values["client"] == "Averylongclientname" * 5
+    assert places() == before
+
+
+def test_a_website_url_is_typed_in_a_field(env):
+    env.hub.select("WEB", False)
+    env.hub.newProject()
+    QTest.qWait(60)
+    named(env, "new-website").forceActiveFocus()
+    for letter in "example.com":
+        QTest.keyClick(env.window, letter)
+    assert env.hub.creation.values["extra:website"] == "example.com"
 
 
 def test_no_warnings_from_any_of_this(env):

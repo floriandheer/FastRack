@@ -5,7 +5,7 @@ from datetime import datetime
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 import folder_structure_extensions.photo as photo_extension
-from pipeline_categories import category_color
+from pipeline_categories import category_color, category_emoji
 from shared_creator_registry import get_creator_info, get_subtype_display_name, get_subtypes_for_category
 from shared_folder_structure_creator import TEMPLATES_DIR, GenericFolderStructureCreator, _load_extension
 from shared_photo_import import find_card_dcim, load_delete_from_card
@@ -254,6 +254,7 @@ class Creation(QObject):
     title = Property(str, lambda s: f"New {get_subtype_display_name(s._subtype) if s._subtype else s._category} project",
                      notify=changed)
     color = Property(str, lambda s: category_color(s._category) or "#1c2128", notify=changed)
+    icon = Property(str, lambda s: category_emoji(s._category), notify=changed)
     preview = Property(str, lambda s: s._form.preview_text.value if s._form else "", notify=fieldsChanged)
     kinds = Property("QVariantList", lambda s: KINDS, constant=True)
     slicers = Property("QVariantList", lambda s: SLICERS, constant=True)
