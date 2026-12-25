@@ -684,7 +684,7 @@ class PowerAmp(PlaylistPage):
             plan = facts["plan"]
             wanted = plan._wanted_files(chosen, now["convert_to_opus"], now["adb_playlist_path" if now["sync_target"] == "adb" else "destination_path"], self._folder(now))
             songs = {f for f in wanted if not f.endswith(".m3u")}
-            answer = len(songs if now["music_again"] else songs - there), plan._not_wanted(there, wanted) if now["remove"] else [], len(songs)
+            answer = len(songs if now["music_again"] else plan._any_case(songs) - plan._any_case(there)), plan._not_wanted(there, wanted) if now["remove"] else [], len(songs)
         facts["asked"], facts["answer"] = key, answer
         return answer
 

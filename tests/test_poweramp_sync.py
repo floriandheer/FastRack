@@ -95,6 +95,18 @@ def test_it_syncs_the_playlists_of_the_last_preset(phone):
     assert phone.said == [("result", "1 copied \u00b7 1 playlist", False)]
 
 
+def test_other_capitals_on_the_phone_are_the_same_song(phone, monkeypatch):
+    """It was copied again, and then deleted: Android has one folder for both."""
+    assert phone.run() is True
+    monkeypatch.setattr(pa.PowerAmpSyncApp, "_get_relative_path", lambda self, path: f"Charli XCX/{Path(path).name}")
+    for i in (1, 2, 3):
+        phone.files[f"{MUSIC}/Charli xcx/{i}.opus"] = phone.files.pop(f"{MUSIC}/{i}.opus")
+    phone.files[f"{MUSIC}/Charli xcx/cover.jpg"] = phone.files[f"{MUSIC}/Charli xcx/gone.opus"] = b"x"
+    assert phone.run() is True
+    assert phone.said == [("result", "3 unchanged, 1 removed \u00b7 2 playlists", False)]
+    assert sorted(f for f in phone.files if "Charli" in f) == [f"{MUSIC}/Charli xcx/{f}" for f in ("1.opus", "2.opus", "3.opus", "cover.jpg")]
+
+
 def test_the_playlists_stay_when_it_is_stopped_after_the_clean_up(phone, monkeypatch):
     assert phone.run() is True
     before = dict(phone.files)
@@ -307,7 +319,7 @@ needs_ffmpeg = pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("
 
 
 @needs_ffmpeg
-@pytest.mark.parametrize("on_phone, too_large, pushes", [(set(), set(), True), ({"A/cover.jpg"}, set(), False), ({"A/cover.jpg"}, {"A/cover.jpg"}, True)])
+@pytest.mark.parametrize("on_phone, too_large, pushes", [(set(), set(), True), ({"a/cover.jpg"}, set(), False), ({"a/cover.jpg"}, {"a/cover.jpg"}, True)])
 def test_a_large_cover_in_a_song_gets_to_the_phone_small(album, tmp_path, on_phone, too_large, pushes):
     _image(tmp_path / "in it.png", "red", 3000)
     _ffmpeg("-f", "lavfi", "-i", "sine=d=0.2", "-i", tmp_path / "in it.png", "-map", 0, "-map", 1, "-c:v", "copy", "-disposition:v", "attached_pic", album.song)
