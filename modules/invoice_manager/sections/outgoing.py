@@ -796,6 +796,7 @@ class OutgoingSection(Section):
             return None
         if new and self.state.debug_session.is_active():
             self.state.debug_session.record_pdf(path)
+            debug_mode.changed()
         self.reload()
         return path
 
@@ -954,7 +955,7 @@ class OutgoingSection(Section):
                 prefix = co.output_prefix
             except KeyError:
                 prefix = str(inv.get("company_key", "3D"))
-            with tempfile.TemporaryDirectory(prefix="fq_") as td:
+            with debug_mode.ORDER_LOCK, tempfile.TemporaryDirectory(prefix="fq_") as td:
                 tmp_pdf = Path(td) / f"invoice_{order_id}.pdf"
                 if not bridge.download_invoice_pdf(order_id, tmp_pdf):
                     errors.append((inv, "Download failed"))

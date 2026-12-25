@@ -179,7 +179,7 @@ def main():
             compose._line_items.append(LineItem(description="Work", quantity=1, unit_price_cents=10000, vat_rate=21.0))
             compose._refresh_items()
             before = len(report["opened"])
-            click(find("Generate PDF"))
+            click(find("Generate test PDF" if manager.state.debug_session.is_active() else "Generate PDF"))
             until(lambda: len(report["opened"]) > before, "the invoice")
             return report["opened"][-1]
         report["by_hand"] = by_hand("Atelier Voorbeeld")

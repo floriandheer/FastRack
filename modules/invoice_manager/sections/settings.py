@@ -625,7 +625,7 @@ class SettingsSection(Section):
         show_info(self.parent, "Exit debug mode", report)
 
     def _rollback(self) -> str:
-        return perform_rollback(self.state.debug_session, self.state.registry)
+        return perform_rollback(self.state.debug_session, self.state.registry, self.state.config.resolve_boekhouding_base())
 
     def summary(self) -> str:
         return "Settings"

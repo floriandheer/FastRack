@@ -54,7 +54,7 @@ Item {
                         id: area
                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        function hint() { dock.hub.set_hint((tile.on ? "Fold its list away. " : "Show its list here. ") + tile.modelData.shortcut + " opens it") }
+                        function hint() { dock.hub.set_hint(tile.on ? "Fold its list away" : "Shortcut: " + tile.modelData.shortcut) }
                         onEntered: hint()
                         onExited: dock.hub.set_hint("")
                         onClicked: m => { if (m.button === Qt.RightButton) dock.source.openSettings(tile.modelData.key); else { dock.source.press(tile.modelData.key); hint() } }

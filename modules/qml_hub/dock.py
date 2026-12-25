@@ -1,7 +1,7 @@
 """Business and the Data Manager, at the bottom of the sidebar on every page (Dock.qml).
 
-Two buttons that work as one switch: the one you choose has its list above them, and pressing it again folds that away. This only
-changes the list, so the page stays as it is, with its project; a row of the list opens something. A page of Business or the Data Manager that opens in
+Two buttons that work as one switch: one of them opens its first page, the Dashboard or the Data map, and has its list above
+them. Pressing it again folds only that list away. The selected project stays, so Compose starts with it. A page of Business or the Data Manager that opens in
 another way (Shift+B, Ctrl+K, an invoice) brings its own list along.
 """
 from PySide6.QtCore import Property, QObject, Signal, Slot
@@ -49,11 +49,12 @@ class Dock(QObject):
 
     @Slot(str)
     def press(self, key):
-        """A click on its button: its list, or that folded away when it shows already."""
+        """A click on its button: its first page with its list, or that list folded away when it shows already."""
         if key == self.chosen_:
             self.fold()
-        else:
+        elif key in [t["key"] for t in self.tiles_]:
             self.choose(key)
+            self.open(0, False)
 
     @Slot()
     def fold(self):

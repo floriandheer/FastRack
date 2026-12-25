@@ -21,6 +21,7 @@ from environment_status import DONE, SKIPPED, STEPS, TODO, check_environment
 from pipeline_categories import CATEGORIES
 from shared_open_path import open_path
 from shared_secrets import store_label
+from shared_trash import BIN, to_trash
 from ui_settings_drives import DrivesSettingsMixin
 from ui_settings_environment import EnvironmentSettingsMixin
 from ui_settings_pipeline import PipelineSettingsMixin
@@ -542,11 +543,16 @@ class Business(Page):
             yield row(f"quarter-{year}-{quarter}", f"{quarter} {year}", note=note, tone=tone, words="bookkeeping boekhouding quarter",
                       buttons=[button("make", "Make folders", off=not there or failed or there[i] == "complete"), button("open", "Open folder", off=not there or failed or there[i] == "missing")])
         session = self._session()
+        left = [] if session.is_active() else self.ui.known(("tests",), self._left_over)
+        left = left if isinstance(left, list) else []       # not known yet, or the drive is off
         yield head("test", "Test mode", "Try an invoice without using up its number", words="debug try")
         yield row("test-mode", "", words="debug try snapshot", tone="warning" if session.is_active() else "",
                   buttons=[button("off" if session.is_active() else "on", "Switch off\u2026" if session.is_active() else "Switch on")],
                   note=f"On since {session.started_at.replace('T', ' ')}, {len(session.created_pdfs)} test PDFs" if session.is_active() else "",
                   hint="What you make goes to the folder _DEBUG. New orders wait, and nothing changes in the live webshop. Switching it off puts all invoices and contacts back")
+        if left:
+            yield row("test-files", "", words="debug try", tone="warning", note=f"{len(left)} files of an earlier test are still in _DEBUG",
+                      buttons=[button("show", "Open folder"), button("remove", f"To the {BIN}")], hint="They are no real invoices: those are in the folders of the quarters")
         yield head("invoices", "Invoices")
         office = self.ui.known(("office",), self._office)
         yield row("office", "LibreOffice", [cell("path", "file", self.settings.get_soffice_path(), 400, hint=office if isinstance(office, str) else "", called="LibreOffice", types=[("soffice", "soffice*"), ("All files", "*.*")])],
@@ -559,6 +565,10 @@ class Business(Page):
         from invoice_manager.bookkeeping import quarter_status
         base = self._base()
         return [quarter_status(base, *one) for one in self._quarters()]
+
+    def _left_over(self):
+        from invoice_manager.core import debug_mode
+        return debug_mode.files_in(debug_mode.debug_boekhouding_base(self._base()))
 
     @staticmethod
     def _office():
@@ -589,6 +599,8 @@ class Business(Page):
                 return self._quarter(*id.split("-")[1:], name)
             if id == "test-mode":
                 return self._test_mode(name == "on")
+            if id == "test-files":
+                return self._test_files(name)
             if name == "numbers":
                 found = self._books().registry.health_check()
                 return ("; ".join(found), "warning") if found else ("Every number is there, once", "good")
@@ -606,6 +618,16 @@ class Business(Page):
         self.ui.forget("quarters")
         return (f"Made {said}", "good") if made else (f"Not made: {said}", "error")
 
+    def _test_files(self, name):
+        from invoice_manager.core import debug_mode
+        folder = debug_mode.debug_boekhouding_base(self._base())
+        if name == "show":
+            return "" if open_path(str(folder)) else ("The folder isn't there", "warning")
+        failed = [] if debug_mode.is_on() else to_trash([str(p) for p in debug_mode.files_in(folder)])
+        debug_mode.prune(folder)
+        self.ui.forget("tests")
+        return (f"Not moved: {failed[0][0]} ({failed[0][1]})", "error") if failed else (f"The test files are in the {BIN}", "good")
+
     def _test_mode(self, on):
         from invoice_manager.core import config, debug_mode
         books = self._books()
@@ -620,12 +642,12 @@ class Business(Page):
         else:
             real = debug_mode.real_changes(session, books.registry)
             if self.hub.dialogs.ask("message", "Switch off test mode?", f"All invoices and contacts go back to how they were on {session.started_at.replace('T', ' ')}, "
-                                    f"and {len(session.created_pdfs)} test PDFs are deleted." + (f"\n\nThis is lost too, and is probably real:\n\n{real}" if real else ""), buttons=("Switch off", "Cancel"), level="warning") != 0:
+                                    f"and {len(debug_mode.test_files(session, books.registry))} test PDFs are deleted." + (f"\n\nThis is lost too, and is probably real:\n\n{real}" if real else ""), buttons=("Switch off", "Cancel"), level="warning") != 0:
                 return ""
-            report = debug_mode.perform_rollback(session, books.registry)
+            report = debug_mode.perform_rollback(session, books.registry, self._base())
             wrong = [line.lstrip("\u26a0 ") for line in report.split("\n") if line.startswith("\u26a0")]
             said = (" ".join(wrong), "error") if wrong else ("Test mode is off, the invoices are as they were", "good")
-        self.hub.business.banner()
+        self.ui.forget("tests")
         return said
 
 

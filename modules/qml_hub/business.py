@@ -80,12 +80,6 @@ class Business(BusinessContext, QObject):
             for part in ("woocommerce", "monitoring", "filters"):
                 monitor.config.config.setdefault(part, {}).update(config.get(part, {}))
 
-    def banner(self):
-        """Test mode was switched on or off."""
-        if self.invoice_manager is not None:
-            self.invoice_manager._refresh_debug_banner()
-            self.reload()
-
     def _show_error(self, exc):
         """What went wrong, in the page's place."""
         wrap = tkqt.Frame(self.invoice_manager_panel, bg="#0d1117")

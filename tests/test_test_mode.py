@@ -118,3 +118,29 @@ def test_it_does_not_start_halfway_an_order(world, monkeypatch):
     with pytest.raises(debug_mode.DebugSessionError, match="being handled"):
         switch_on(world)
     assert not debug_mode.is_on() and not list(world.folder.glob("*.bak"))
+
+
+def test_what_wasnt_counted_goes_too_and_real_files_stay(world):
+    """A test PDF that only the books know, its e-invoice, and one of a real invoice from before."""
+    def put(folder, row):
+        pdf = world.folder / folder / f"{row['sequence']}.pdf"
+        pdf.parent.mkdir(parents=True, exist_ok=True)
+        pdf.write_bytes(b"%PDF")
+        world.registry.finalize_invoice(row["id"], str(pdf))
+        return pdf
+    real, odd = put("2026", by_hand(world, "Real")), put("_DEBUG/2026", by_hand(world, "Before, in the test folder"))
+    switch_on(world)
+    test, outside = put("_DEBUG/2026", by_hand(world)), put("2026", by_hand(world))
+    test.with_suffix(".xml").write_bytes(b"<x/>")
+    debug_mode.DebugSession(world.session.marker_path).record_pdf(world.folder / "elsewhere.pdf")
+    assert world.session.created_pdfs == [world.folder / "elsewhere.pdf"], "another window has it at once"
+    report = debug_mode.perform_rollback(world.session, world.registry, world.folder)
+    assert not test.exists() and not test.with_suffix(".xml").exists()
+    assert real.exists() and odd.exists() and outside.exists(), "only what is surely of the test"
+    assert "1 other file(s) stayed" in report and not world.session.is_active()
+
+
+def test_it_does_not_stop_halfway_an_invoice(world, monkeypatch):
+    switch_on(world)
+    monkeypatch.setattr(debug_mode, "ORDER_LOCK", SimpleNamespace(acquire=lambda timeout: False, release=lambda: None))
+    assert "still on" in debug_mode.perform_rollback(world.session, world.registry) and world.session.is_active()

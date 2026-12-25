@@ -973,3 +973,152 @@ def test_closing_the_hub_closes_what_is_open(env, monkeypatch):
     env.hub.root.after(100, env.hub.closing)
     assert env.hub.dialogs.ask("message", "Left open", "") == -1
     assert not env.warnings, env.warnings[:5]
+
+
+@pytest.fixture
+def makes(business, monkeypatch, tmp_path):
+    """makes(form, name): that invoice, by its button, without LibreOffice. Gives its PDF."""
+    from invoice_manager.core.models import LineItem
+    module = sys.modules[type(business.manager.sections["compose"]).__module__]
+    template = tmp_path / "template.odt"
+    template.write_bytes(b"made up")
+
+    def pdf(_odt, folder, **_more):
+        business.meanwhile()
+        out = Path(folder) / "out.pdf"
+        out.write_bytes(b"%PDF made up")
+        return out
+    business.meanwhile = lambda: None
+    opened = []
+    monkeypatch.setattr(module, "render_odt", lambda *_a, **_k: None)
+    monkeypatch.setattr(module, "odt_to_pdf", pdf)
+    monkeypatch.setattr(type(business.manager.state.config), "resolve_template_path", lambda *_a: template)
+    monkeypatch.setattr(type(business.manager.state), "resolve_pdf_open", lambda _s, path: opened.append(Path(path)))
+
+    def fill(form, name):
+        form._m_customer.set(name)
+        form._line_items[:] = [LineItem("Work", 1, 10000, 21.0)]
+        form._refresh_items()
+
+    def make(form):
+        before = len(opened)
+        form._generate_invoice()
+        until(lambda: len(opened) > before)
+        QTest.qWait(30)
+        return opened[-1]
+    make.fill, make.opened = fill, opened
+    return make
+
+
+def switch(env, on, *answers):
+    """Test mode, by its button in Settings. What the page says of it."""
+    env.hub.openSettings("", "Business")
+    page = env.hub.frames.settings
+    env.answers.next = list(answers) if on else [0, *answers]
+    page.press("business/test-mode", "on" if on else "off")
+    said = page._said
+    page.close()
+    QTest.qWait(30)
+    return said
+
+
+def debug_folder(env):
+    return Path(env.manager.state.config.resolve_boekhouding_base()) / "_DEBUG"
+
+
+def test_an_invoice_under_way_when_test_mode_goes_on(business, makes):
+    """Florian, 2026-12-25: it was in the folder _DEBUG, the banner went on saying 0, and the folder stayed afterwards."""
+    env, year = business, datetime.now().year
+    env.hub.business.go("compose")
+    form, before = env.manager.sections["compose"], env.registry.get_next_preview(year)
+    makes.fill(form, "Half a test")
+    switch(env, True)
+    pdf = makes(form)
+    assert debug_folder(env) in pdf.parents and env.registry.get_next_preview(year) == before + 1
+    assert "1 test PDF" in env.manager.debug_banner.text.get()
+    (pdf.parent / ".DS_Store").write_bytes(b"Finder looked in here")
+    switch(env, False)
+    assert not pdf.exists() and not debug_folder(env).exists()
+    assert env.registry.get_next_preview(year) == before
+
+
+@pytest.mark.parametrize("opened_first", [True, False])
+def test_the_invoice_window_of_a_project_knows_of_test_mode(business, makes, opened_first):
+    """It has its own connection to the books, and Business another."""
+    from qml_hub import tkqt
+    invoice_window = tkqt.load("ui_contact_roles").invoice_window
+    env, year = business, datetime.now().year
+    before = env.registry.get_next_preview(year)
+    if not opened_first:
+        switch(env, True)
+    form = invoice_window(tkqt.desk(), type(env.manager.state)())
+    makes.fill(form, "From a project")
+    if opened_first:
+        switch(env, True)
+    pdf = makes(form)
+    assert debug_folder(env) in pdf.parents, "not with the real invoices"
+    assert "1 test PDF" in env.manager.debug_banner.text.get()
+    switch(env, False)
+    assert not pdf.exists() and not debug_folder(env).exists() and env.registry.get_next_preview(year) == before
+
+
+def test_what_is_open_follows_test_mode(business, makes):
+    """The next number and the button in Compose; and what was filled in for a test isn't made real unnoticed."""
+    env, year = business, datetime.now().year
+    env.hub.business.go("compose")
+    form, before = env.manager.sections["compose"], env.registry.get_next_preview(year)
+    shows = lambda: (form._m_next_var.get().split()[0], form._make.cget("text").split("Generate ")[1])
+    switch(env, True)
+    makes.fill(form, "Test one")
+    makes(form)
+    assert shows() == (f"#{before + 1:03d}", "test PDF")
+    makes.fill(form, "Test two")
+    switch(env, False)
+    assert shows() == (f"#{before:03d}", "PDF"), "at once, also when Compose was open"
+    made = len(makes.opened)
+    env.answers.next = [1]
+    form._generate_invoice()
+    QTest.qWait(50)
+    assert len(makes.opened) == made and env.registry.get_next_preview(year) == before, "Cancel"
+    form._m_next_var.set("#999")                    # what it shows is never what it uses
+    env.answers.next = [0]
+    pdf = makes(form)
+    row = env.registry.get_invoice(year, before)
+    assert row["customer_name"] == "Test two" and row["pdf_path"] == str(pdf) and "_DEBUG" not in pdf.parts
+    makes.fill(form, "Nothing to ask")
+    env.answers.next = []
+    form._reset_manual()
+    env.registry.delete_invoice(row["id"])
+    pdf.unlink()
+
+
+def test_test_mode_waits_for_an_invoice_that_is_being_made(business, makes, monkeypatch):
+    from invoice_manager.core import debug_mode
+    env, said = business, []
+    monkeypatch.setattr(debug_mode, "BUSY", "Busy.")
+    env.hub.business.go("compose")
+    form = env.manager.sections["compose"]
+    makes.fill(form, "Slow")
+    env.meanwhile = lambda: said.append(debug_mode.ORDER_LOCK.locked())
+    pdf = makes(form)
+    assert said == [True] and "_DEBUG" not in pdf.parts
+    row = max(env.registry.list_invoices(year=datetime.now().year), key=lambda r: r["sequence"])
+    env.registry.delete_invoice(row["id"])
+    pdf.unlink()
+
+
+def test_files_of_an_earlier_test_can_go(business, monkeypatch):
+    from qml_hub import settings_pages
+    env, gone = business, []
+    old = debug_folder(env) / "2026" / "Q4" / "Uitgaand" / "FAC_old.pdf"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"%PDF")
+    monkeypatch.setattr(settings_pages, "to_trash", lambda paths: gone.extend(paths) or [Path(p).unlink() for p in paths] and [])
+    env.hub.openSettings("", "Business")
+    page = env.hub.frames.settings
+    page.ui.forget("tests") if hasattr(page, "ui") else page.forget("tests")
+    page.draw()
+    until(lambda: any(r["id"] == "business/test-files" for r in page.rows_.rows))
+    page.press("business/test-files", "remove")
+    assert gone == [str(old)] and not debug_folder(env).exists()
+    page.close()

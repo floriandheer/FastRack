@@ -22,6 +22,7 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Any, Dict, List, Optional
 
 from invoice_manager.core.config import DATA_DIR
+from invoice_manager.core import debug_mode as test_mode
 from invoice_manager.core.debug_mode import SHOP_BLOCKED, debug_boekhouding_base
 from invoice_manager.core.debug_mode import is_on as test_mode_is_on
 from invoice_manager.core.filer import file_pdf
@@ -95,6 +96,8 @@ class ComposeSection(Section):
         self._expense_items: List[LineItem] = []
         self._manual_pane: Optional[tk.Frame] = None
         self._wc_pane: Optional[tk.Frame] = None
+        self._was_test = False      # was test mode on while this invoice was being filled in?
+        test_mode.on_change(self._test_mode_changed)
 
     # ----- build -------------------------------------------------------
 
@@ -163,8 +166,8 @@ class ComposeSection(Section):
         actions = tk.Frame(right, bg=C["bg"])
         actions.pack(fill="x", pady=(10, 0))
         secondary_button(actions, "Start over", self._start_over).pack(side="left")
-        primary_button(actions, "⚡  Generate PDF",
-                       self._generate_invoice).pack(side="right")
+        self._make = primary_button(actions, "⚡  Generate PDF", self._generate_invoice)
+        self._make.pack(side="right")
 
     def _build_manual_form(self, body: tk.Frame) -> None:
         C = PALETTE
@@ -594,6 +597,7 @@ class ComposeSection(Section):
         self._line_items = []
         self._expense_items = []
         self._made_for, self._auto, self._auto_line = None, {}, None
+        self._was_test = False
         self._refresh_items()
         self._refresh_preview()
         self._show_offer()
@@ -604,7 +608,15 @@ class ComposeSection(Section):
         except (ValueError, AttributeError):
             return
         nxt = self.state.registry.get_next_preview(year)
-        self._m_next_var.set(f"#{nxt:03d}    ({year})")
+        test = self.state.debug_session.is_active()
+        self._m_next_var.set(f"#{nxt:03d}    ({year})" + ("  test" if test else ""))
+        self._make.configure(text="⚡  Generate test PDF" if test else "⚡  Generate PDF")
+        self._was_test = test or self._was_test and self._own_work()
+
+    def _test_mode_changed(self) -> None:
+        if self._built and self.frame.winfo_exists():
+            self._reload_contact_suggestions()
+            self._refresh_preview()
 
     # ----- Contact autocomplete ---------------------------------------
 
@@ -702,6 +714,13 @@ class ComposeSection(Section):
             return
 
         debug_mode = self.state.debug_session.is_active()
+        if debug_mode != test_mode_is_on():
+            messagebox.showerror("New invoice", "FastRack can't read whether test mode is on. Restart it before you make an invoice.")
+            return
+        if self._was_test and not debug_mode and not messagebox.askyesno(
+                "New invoice", "You worked on this invoice while test mode was on, and it is off now.\n\n"
+                "Make a real invoice of it, with a real number?", parent=self.frame):
+            return
         try:
             self.frame.configure(cursor="watch")
         except tk.TclError:
@@ -726,6 +745,17 @@ class ComposeSection(Section):
 
     def _generate_worker(self, company: Company, year: int, invoice_date_str: str,
                          customer: str, template_path: Path, debug_mode: bool, draft: Dict):
+        """Its number and its file: test mode doesn't go on or off in between."""
+        with test_mode.ORDER_LOCK:
+            if test_mode_is_on() == debug_mode:
+                self._make_invoice(company, year, invoice_date_str, customer, template_path, debug_mode, draft)
+                return
+        self.frame.after(0, lambda: self.frame.configure(cursor=""))
+        self.frame.after(0, messagebox.showerror, "Generate invoice",
+                         "Test mode was switched on or off meanwhile, so nothing was made. Press the button again.")
+
+    def _make_invoice(self, company: Company, year: int, invoice_date_str: str,
+                      customer: str, template_path: Path, debug_mode: bool, draft: Dict):
         try:
             row = self.state.registry.reserve_and_return_row(year, draft)
             invoice_id = row["id"]
@@ -758,6 +788,11 @@ class ComposeSection(Section):
                     pdf_tmp, boek, company.output_prefix,
                     invoice_date_str, sequence, customer, move=True,
                 )
+            if debug_mode:
+                try:
+                    self.state.debug_session.record_pdf(final_pdf)
+                except Exception:       # the books know it too: see debug_mode.test_files
+                    logger.exception(f"Test PDF not counted: {final_pdf}")
             self.state.registry.finalize_invoice(invoice_id, str(final_pdf))
             if draft.get("project_folder") and not debug_mode:
                 link_invoice_into_project(final_pdf, draft["project_folder"])
@@ -777,11 +812,8 @@ class ComposeSection(Section):
                 pass
 
     def _on_generated(self, final_pdf: Path, debug_mode: bool):
-        if debug_mode and self.state.debug_session.is_active():
-            try:
-                self.state.debug_session.record_pdf(final_pdf)
-            except Exception:
-                pass
+        if debug_mode:
+            test_mode.changed()         # another test PDF
         if self.state.config.auto_open_pdf_after_generate:
             self.state.resolve_pdf_open(final_pdf)
         else:

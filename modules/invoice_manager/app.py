@@ -29,6 +29,7 @@ from shared_window_icon import apply_category_icon
 
 from pathlib import Path
 
+from invoice_manager.core import debug_mode as test_mode
 from invoice_manager.core.debug_mode import (
     debug_boekhouding_base, perform_rollback, real_changes,
 )
@@ -139,6 +140,7 @@ class InvoiceManager:
         if not embedded:
             self._mount_sidebar()
         self._refresh_debug_banner()
+        test_mode.on_change(self._test_mode_changed)
 
         # ----- background workers — start AFTER sections subscribe -----
         # Orders section + AppState observers are already registered, so
@@ -318,6 +320,12 @@ class InvoiceManager:
         if active:
             self.debug_banner.pack(side="top", fill="x", before=self.topbar or self.body)
 
+    def _test_mode_changed(self) -> None:
+        """It went on or off, or counts another file: here or in another window."""
+        if self.container.winfo_exists():
+            self._refresh_debug_banner()
+            self._reload_active()
+
     def _on_debug_toggle(self) -> None:
         """Called by the Settings panel after it enters or exits debug
         mode (its own button paths). The banner has its own exit path.
@@ -350,7 +358,7 @@ class InvoiceManager:
         if not ds.is_active():
             self._refresh_debug_banner()
             return
-        pdf_count = len(ds.created_pdfs)
+        pdf_count = len(test_mode.test_files(ds, self.state.registry))
         real = real_changes(ds, self.state.registry)
         if not ask_yes_no(
             self.container,
@@ -362,7 +370,7 @@ class InvoiceManager:
             + "Continue?",
         ):
             return
-        report = perform_rollback(ds, self.state.registry)
+        report = perform_rollback(ds, self.state.registry, self.state.config.resolve_boekhouding_base())
         self._refresh_debug_banner()
         settings = self.sections.get("settings")
         if settings is not None and getattr(settings, "_built", False):

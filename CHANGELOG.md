@@ -5,6 +5,23 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.2] - 2026-12-25
+
+### Changed
+- *Business* and *Data Manager* open the Dashboard and the Data map right away, with their list. Pressing the chosen one again still only
+  folds the list away. The selected project stays, and Compose starts with it.
+
+### Fixed
+- **Test mode counted 0 test PDFs** when you had made one, and Compose showed the old next number until you left it. What is open
+  now follows at once when test mode goes on or off. Only what was shown was wrong: a number is always taken from the books.
+- **The folder _DEBUG stayed after test mode**, because Finder had put a hidden file in it. Files of a test that wasn't counted are
+  deleted too. If some of an earlier test are left, Settings > Business says so and can move them to the Recycle Bin or Trash.
+- An invoice window that was opened from a project before test mode went on didn't know of it: it would have put its test PDF with
+  the real invoices.
+- Test mode can't go on or off while an invoice is being made. An invoice you worked on in test mode asks before it becomes a
+  real one, and the button in Compose says *Generate test PDF* while it is on.
+- A saved draft of a project's invoice stays when you make that invoice in test mode.
+
 ## [0.20.1] - 2026-12-25
 
 ### Added

@@ -568,12 +568,11 @@ def test_business_and_the_data_manager_at_the_bottom_are_one_switch(env):
     picked = env.tracker.selected
     dock.choose("BUSINESS")
     names = lambda: [r["name"] for r in dock.rows]
-    here = lambda: (hub.view, hub.session.categories, env.tracker.selected)
-    was = here()
-    for key_, title, first in (("DATA", "TOOLS", "Data map"), ("BUSINESS", "BUSINESS", "Dashboard")):
+    for key_, title, first, view in (("DATA", "TOOLS", "Data map", "data"), ("BUSINESS", "BUSINESS", "Dashboard", "business")):
         click(env, named(env, "tile_" + key_))
-        assert dock.chosen == key_ and dock.title == title and names()[0] == first and dock.active == ""
-        assert here() == was, "the switch only changes the list"
+        assert dock.chosen == key_ and dock.title == title and names()[0] == first
+        assert hub.view == view, "its first page opens right away"
+        assert hub.session.project["id"] == picked, "the project stays, for Compose"
     assert hub.config_manager.config["sidebar_list"] == "BUSINESS"
     assert not any(t["category"] == "DATA" for t in hub.tools)
 
@@ -624,7 +623,7 @@ def test_pressing_the_chosen_one_again_folds_its_list_away(env):
     key(env, Qt.Key_Down)                                   # there is no list to go to
     assert w.property("panel") != "tools" and w.property("tool") == 0
     click(env, named(env, "tile_DATA"))
-    assert dock.chosen == saved() == "DATA" and hub.view == "projects"
+    assert dock.chosen == saved() == "DATA" and hub.view == "data" and dock.active == "map"
 
     key(env, Qt.Key_B, Qt.ShiftModifier)                    # its page brings its list along, and it folds there too
     assert dock.chosen == "BUSINESS"

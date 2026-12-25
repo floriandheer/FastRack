@@ -736,6 +736,19 @@ class InvoiceRegistry:
         finally:
             conn.close()
 
+    def new_pdfs_since(self, backup: Path) -> List[str]:
+        """The PDFs of the invoices, without those the backup knows too."""
+        was = sqlite3.connect(backup)
+        try:
+            known = {row[0] for row in was.execute("SELECT pdf_path FROM invoices")}
+        finally:
+            was.close()
+        conn = self._connect()
+        try:
+            return [row["pdf_path"] for row in conn.execute("SELECT pdf_path FROM invoices WHERE pdf_path != ''") if row["pdf_path"] not in known]
+        finally:
+            conn.close()
+
     # ---------- contacts ----------
 
     def list_contacts(self) -> List[Dict[str, Any]]:
