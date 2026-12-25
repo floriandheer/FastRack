@@ -267,3 +267,105 @@ def test_stems_of_one_playlist_at_a_time(env, page, stems, monkeypatch):
     frame.go()
     assert "Click the first track" in asked[0][1] and frame.running and frame.saved["playlist"] == "Other"
     Program.started[-1].finish(1)
+
+
+# ----- Sync to PowerAmp
+
+@pytest.fixture
+def phone(library, monkeypatch):
+    """The library of Traktor Music Sync above, and a phone. .files: what is on it."""
+    from types import SimpleNamespace
+    from qml_hub.music_tools import poweramp
+    it = SimpleNamespace(files={"/sd/Music/A/old.opus", "/sd/Music/Playlists/1 Warm-up.m3u"}, devices=[("X1", "device")], library=library)
+    monkeypatch.setattr(poweramp.AdbPhone, "_find_adb", lambda self: setattr(self, "adb_path", "adb"))
+    monkeypatch.setattr(poweramp.AdbPhone, "_list_adb_devices", lambda self: it.devices)
+    monkeypatch.setattr(poweramp.AdbPhone, "_get_adb_device_name", lambda self, device: f"Pixel {device}")
+    monkeypatch.setattr(poweramp.AdbPhone, "_adb_list_files", lambda self, folder: [f[len(folder) + 1:] for f in it.files if f.startswith(folder + "/")])
+    it.config = lambda **new: poweramp.ConfigManager().update_settings(**new) or poweramp.ConfigManager().settings
+    it.config(itunes_xml_path=str(library / "iTunes.xml"), source_music_prefix=str(library / "Music") + "/", sync_target="adb", adb_music_path="/sd/Music/",
+              adb_playlist_path="/sd/Music/Playlists/", convert_to_opus=True, playlist_doctor_enabled=False)
+    yield it
+    Path(poweramp.CONFIG_FILE).unlink(missing_ok=True)
+
+
+def test_music_to_the_phone(env, page, phone, monkeypatch):
+    phone.devices = []
+    frame = page("poweramp_sync")
+    assert "Connect your phone" in words(env, "toolEmpty") and words(env, "toolGo") == "Sync" and not frame.can and not frame.warns
+    phone.devices = [("X1", "unauthorized")]
+    frame.refresh()
+    page.ready(frame)
+    assert "allow USB debugging" in words(env, "toolEmpty") and frame.warns
+    phone.devices = [("X1", "device")]
+    frame._look_out()
+    until(lambda: frame.rows.count)
+    QTest.qWait(50)
+    assert on(frame) == ["1 Warm-up", "2 Peak"] and "To Pixel X1" in words(env, "toolSettled")
+    assert words(env, "toolGo") == "Sync 3 songs, remove 1"
+    assert words(env, "toolSays") == "3 songs, 3 to copy. 1 song on the phone is in none of them"
+    frame.put("remove", False)
+    page.ready(frame)
+    assert words(env, "toolGo") == "Sync 3 songs" and frame.order(frame.chosen)["may_remove"] == -1
+    frame.put("remove", True)
+    page.ready(frame)
+    phone.files |= {f"/sd/Music/B/{i}.opus" for i in range(60)}
+    frame.refresh()
+    page.ready(frame)
+    asked = answer(monkeypatch, False, True)
+    frame.go()
+    assert asked[0][1].startswith("61 songs of the 62 files on the phone get removed") and Program.started == []
+    frame.go()
+    assert frame.running and len(asked) == 2
+    Program.started[-1].finish(1)
+    until(lambda: not frame.running and not frame.busy)
+    assert frame.order(frame.chosen) == {"side": "music", "chosen": ["1 Warm-up", "2 Peak"], "only_playlists": False, "may_remove": 61}
+    phone.devices = [("X1", "device"), ("X2", "device")]
+    frame.refresh()
+    page.ready(frame)
+    assert "Choose one" in words(env, "toolEmpty") and any(o["name"] == "device" for o in frame.options)
+    assert env.warnings == []
+
+
+def test_music_into_a_folder(env, page, phone):
+    out = phone.library / "out"
+    phone.config(sync_target="local", music_destination_path=str(out), destination_path=str(out / "Playlists"), convert_to_opus=False)
+    files(out, a_dot_flac=1)
+    frame = page("poweramp_sync")
+    frame.tick("2 Peak")
+    assert words(env, "toolGo") == "Sync 1 song"
+    frame.go()
+    code, told, err = script(Program.started[0])
+    assert code == 0 and told["result"] == "1 copied, 1 unchanged \u00b7 1 playlist", err
+    assert (out / "b.flac").exists() and not (out / "c.flac").exists() and (out / "Playlists/1 Warm-up.m3u").exists()
+    finish(frame, told)
+    assert words(env, "toolGo") == "Sync 1 playlist" and frame.now["preset"] == "As last time"
+
+
+def test_audiobooks_and_podcasts(env, page, phone):
+    source, out = phone.library / "books", phone.library / "out"
+    files(source, Homer__Odyssey__1_dot_mp3=10, Homer__Iliad__1_dot_mp3=20)
+    files(out, Homer__Iliad__1_dot_mp3=20)
+    files(phone.library / "casts", Show__one_dot_mp3=5)
+    phone.config(sync_target="local", audiobooks_source_path=str(source), audiobooks_dest_path=str(out), audiobooks_mirror=True,
+                 podcasts_source_path=str(phone.library / "casts"), podcasts_dest_path=str(phone.library / "casts-out"), podcasts_mirror=False)
+    frame = page("poweramp_sync")
+    key(env, Qt.Key_Right)
+    page.ready(frame)
+    assert [(r["name"], r["about"]) for r in frame.rows.rows] == [("Iliad", "Homer, there already"), ("Odyssey", "Homer")] and words(env, "toolGo") == "Sync 2 books"
+    frame.tick("Homer/Iliad")
+    assert words(env, "toolGo") == "Sync 1 book, remove 1"
+    frame.put("audiobooks_mirror", False)
+    page.ready(frame)
+    frame.go()
+    code, told, err = script(Program.started[0])
+    assert code == 0 and told["result"] == "1 copied" and (out / "Homer/Odyssey/1.mp3").exists(), err
+    assert phone.config().audiobooks_selected == ["Homer/Odyssey"]
+    finish(frame, told)
+    frame.put("side", "podcasts")
+    page.ready(frame)
+    assert words(env, "toolGo") == "Sync 1 episode" and not frame.chooses
+    frame.go()
+    code, told, err = script(Program.started[1])
+    assert code == 0 and (phone.library / "casts-out/Show/one.mp3").exists(), err
+    finish(frame, told)
+    assert "there already" in words(env, "toolEmpty") and env.warnings == []

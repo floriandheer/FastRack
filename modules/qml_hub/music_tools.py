@@ -5,6 +5,7 @@ import shutil
 import sys
 import xml.etree.ElementTree as ET
 
+import PipelineScript_Audio_PowerAmpSync as poweramp
 import PipelineScript_Audio_TraktorDriveSync as drive_sync
 import PipelineScript_Audio_TraktorPlaylistSync as playlist_sync
 import PipelineScript_Audio_TraktorStems as stems
@@ -527,3 +528,224 @@ class Stems(Frame):
             write_json(stems.CONFIG_FILE, self.saved, indent=2)
         return {"side": side, "collection": now["collection"], "playlist": chosen[0], "skip_existing": now["skip_existing"], "minutes": minutes,
                 "backup": self.found.facts.get("backup"), "everything": "everything" in chosen}
+
+
+@frame_for("PipelineScript_Audio_PowerAmpSync")
+class PowerAmp(PlaylistPage):
+    """Music with its playlists, audiobooks or podcasts, to the phone or into a folder."""
+    TOOL, LAST, DEFAULT = poweramp, "As last time", poweramp.DEFAULT_PRESET_NAME
+    SIDES = (("music", "Music", "The songs of your playlists, with the playlists"), ("audiobooks", "Audiobooks", ""), ("podcasts", "Podcasts", ""))
+    MORE = "Presets, how paths are written in the playlists, and playlists with missing files, in the tool's own window"
+    WATCH = 3000
+    QUALITY = ("192k", "160k", "128k", "96k", "64k")
+    LOCAL = {"music": "music_destination_path", "audiobooks": "audiobooks_dest_path", "podcasts": "podcasts_dest_path"}
+    PHONE = {"music": "adb_music_path", "audiobooks": "adb_audiobooks_path", "podcasts": "adb_podcasts_path"}
+
+    def begin(self):
+        s = self.saved
+        now = {name: getattr(s, name) for name in (*self.LOCAL.values(), *self.PHONE.values(), "destination_path", "adb_playlist_path", "sync_target", "convert_to_opus",
+                                                   "opus_bitrate", "source_music_prefix")}
+        for kind in ("audiobooks", "podcasts"):
+            skip, mirror = getattr(s, f"{kind}_skip_existing"), getattr(s, f"{kind}_mirror")
+            now.update({f"{kind}_source_path": getattr(s, f"{kind}_source_path") or f"M:\\{kind.title()}", f"{kind}_again": not (s.extras_skip_existing if skip is None else skip),
+                        f"{kind}_mirror": s.extras_mirror if mirror is None else mirror})
+        return {**now, "side": "music", "itunes_xml_path": music_config.find_itunes_xml(s.itunes_xml_path), "preset": self.presets(s)[0],
+                "music_again": not s.skip_existing, "remove": True, "only_playlists": False, "device": s.adb_device_id}
+
+    def options_(self):
+        now, side, phone = self.values, self.values["side"], self.values["sync_target"] == "adb"
+        devices = self.found.facts.get("devices", {})
+        what = {"music": "songs", "audiobooks": "books", "podcasts": "episodes"}[side]
+        where = option(self.PHONE[side], "text", "Folder there") if phone else option(self.LOCAL[side], "folder", "To")
+        out = [option("sync_target", "choice", "To the", choices=(("adb", "Phone", "On a cable, with USB debugging on"), ("local", "Folder", "On this computer"))),
+               *([option("device", "pick", "Phone", "Several are connected", choices=list(devices))] if len(devices) > 1 else [])]
+        again = option(f"{side}_again", "check", f"Copy all {what} again, also when they are there already")
+        if side != "music":
+            return (option(f"{side}_source_path", "folder", "From"), *out, where, again,
+                    option(f"{side}_mirror", "check", "Remove what is there and isn't chosen here" if side == "audiobooks" else "Remove what is no longer in the folder here"))
+        return (option("preset", "pick", "Playlists", "What is ticked in the list", choices=self.presets(self.saved)[1]), option("itunes_xml_path", "file", "iTunes XML", types=XML),
+                *out, where, option("adb_playlist_path", "text", "Playlists there") if phone else option("destination_path", "folder", "Playlists to"),
+                option("convert_to_opus", "check", "Make the songs smaller, as Opus", "Needs FFmpeg"),
+                *([option("opus_bitrate", "choice", "Quality", "128k is fine for most", choices=[(q, q, "") for q in self.QUALITY])] if now["convert_to_opus"] else []),
+                option("only_playlists", "check", "Only the playlists, no songs", "This time"), again,
+                option("remove", "check", "Remove songs that are in none of the chosen playlists", "This time. One click on its name always does, unless it is a lot"))
+
+    def chooses_(self):
+        return self.values["side"] != "podcasts"
+
+    def store(self, name):
+        value = self.values[name]
+        if name in ("side", "remove", "only_playlists"):        # for this time only
+            return
+        names = {"preset": "active_preset", "device": "adb_device_id", "music_again": "skip_existing", "audiobooks_again": "audiobooks_skip_existing",
+                 "podcasts_again": "podcasts_skip_existing"}
+        poweramp.ConfigManager().update_settings(**{names.get(name, name): not value if name.endswith("_again") else value})
+
+    def keep(self, name):
+        super().keep(name)
+        if name in ("sync_target", "convert_to_opus"):
+            self.turned.emit()
+
+    def _folder(self, values):
+        side = values["side"]
+        return values[(self.PHONE if values["sync_target"] == "adb" else self.LOCAL)[side]].strip().rstrip("/")
+
+    def settled(self):
+        now, side = self.values, self.values["side"]
+        phone = now["sync_target"] == "adb"
+        name = self.found.facts.get("phone") or "the phone"
+        out = [f"To {name if phone else self._folder(now) or 'no folder yet'}"]
+        if side == "music":
+            out += [now["preset"], "only the playlists" if now["only_playlists"] else f"Opus {now['opus_bitrate']}" if now["convert_to_opus"] else "as they are"]
+        else:
+            out.insert(0, f"From {now[f'{side}_source_path']}")
+            out += ["removes the rest"] if now[f"{side}_mirror"] else []
+        return "  \u00b7  ".join(out)
+
+    # ----- what is there
+
+    def look(self, values):
+        side, plan = values["side"], poweramp.Plan(self.saved)
+        facts = {}
+        if side == "music" and not os.path.isfile(values["itunes_xml_path"]):
+            return Found(empty="There is no iTunes XML yet. Choose it in the settings above: iTunes, Music and MusicBee can all write one.", warn=True)
+        if side != "music" and not os.path.isdir(values[f"{side}_source_path"]):
+            return Found(empty=f"There is no folder {values[f'{side}_source_path']}. Choose the one with your {side} in the settings above.", warn=True)
+        if values["sync_target"] == "adb":
+            why = self._connect(plan, values, facts)
+            if why:
+                return Found(empty=why, warn="devices" in facts or not plan.adb_path, facts=facts)
+        elif not self._folder(values) or side == "music" and not values["destination_path"]:
+            return Found(empty="Choose the folder to copy to in the settings above.", warn=True)
+        folder = self._folder(values)
+        facts["there"] = set(plan._adb_list_files(folder) if values["sync_target"] == "adb" else plan._local_list_files(folder))
+        return {"music": self._look_at_music, "audiobooks": self._look_at_books, "podcasts": self._look_at_podcasts}[side](values, plan, facts)
+
+    def _connect(self, plan, values, facts):
+        """To the phone. Returns what is in the way."""
+        plan._find_adb()
+        if not plan.adb_path:
+            return "FastRack needs Android Platform Tools (adb) to reach a phone. Put them in tools/platform-tools, or copy to a folder instead."
+        devices = plan._list_adb_devices()
+        ready = [device for device, state in devices if state == "device"]
+        if not ready:
+            facts.update({"devices": {d: s for d, s in devices}} if devices else {})
+            return ("Your phone is connected but doesn't let FastRack in. Unlock it and allow USB debugging." if devices else
+                    "Connect your phone with a cable and it shows here. USB debugging has to be on, in its developer options.")
+        facts["devices"] = {device: plan._get_adb_device_name(device) for device in ready}
+        plan.adb_device_id = ready[0] if len(ready) == 1 else values["device"]
+        if plan.adb_device_id not in ready:
+            return "Several phones are connected. Choose one in the settings above."
+        facts.update(device=plan.adb_device_id, phone=facts["devices"][plan.adb_device_id])
+        return ""
+
+    def _look_at_music(self, values, plan, facts):
+        plan.tracks_dict, plan.playlist_data = _seen(values["itunes_xml_path"], self._library)
+        usual = set(music_config.preset_playlists(self.saved, list(plan.playlist_data)))
+        rows = [row(name, name, {"User": ""}.get(info["type"], info["type"].lower()), many(info["track_count"], "song"), on=name in usual) for name, info in plan.playlist_data.items()]
+        return Found(rows, empty="There are no playlists in this iTunes XML.", facts={**facts, "plan": plan, "usual": usual})
+
+    @staticmethod
+    def _library(path):
+        plan = poweramp.Plan(poweramp.SyncSettings())
+        plan.read_library(ET.parse(path).getroot())
+        return plan.tracks_dict, plan.playlist_data
+
+    def _look_at_books(self, values, plan, facts):
+        books, chosen, there = poweramp.find_audiobooks(values["audiobooks_source_path"]), self.saved.audiobooks_selected, facts["there"]
+        tops = set()                    # every folder there is something in
+        for path in there:
+            while path:
+                tops.add(path)
+                path = path.rpartition("/")[0]
+        rows = [row(b.rel, b.title, ", ".join(filter(None, (b.author, "there already" if b.rel in tops else ""))), size(b.size), b.files[0][1] if b.files else "",
+                    on=chosen is None or b.rel in chosen) for b in books]
+        return Found(rows, empty=f"There are no audiobooks in {values['audiobooks_source_path']}", facts={**facts, "books": {b.rel: b for b in books}})
+
+    def _look_at_podcasts(self, values, plan, facts):
+        files = [(rel.replace("\\", "/"), full) for rel, full in plan._walk_relative_files(values["podcasts_source_path"])]
+        new = [(rel, full) for rel, full in files if values["podcasts_again"] or rel not in facts["there"]]
+        gone = sorted(facts["there"] - {rel for rel, _full in files}) if values["podcasts_mirror"] else []
+        rows = [row(rel, os.path.basename(rel), "gets removed") for rel in gone] + [row(rel, os.path.basename(rel), os.path.dirname(rel), size(os.path.getsize(full)), full) for rel, full in new]
+        facts.update(new=len(new), gone=gone)
+        return Found(rows, f"{len(new)} to copy, {size(sum(os.path.getsize(f) for _r, f in new))}" + (f", {len(gone)} to remove" if gone else ""),
+                     empty=f"All {many(len(files), 'episode')} are there already." if files else "There are no podcasts in this folder.", done=bool(files), facts=facts)
+
+    # ----- what it will do
+
+    def changes(self, chosen):
+        """(how many files are new there, [what gets removed], how much is there of what is chosen) with these rows."""
+        facts, now, side = self.found.facts, self.values, self.values["side"]
+        if "there" not in facts:
+            return 0, [], 0
+        key = (tuple(chosen), now["remove"], now["only_playlists"], now[f"{side}_again"])
+        if facts.get("asked") == key:
+            return facts["answer"]
+        there = facts["there"]
+        if side == "podcasts":
+            answer = facts["new"], facts["gone"], 0
+        elif side == "audiobooks":
+            files = {rel.replace("\\", "/") for name in chosen for rel, _full in facts["books"][name].files}
+            answer = len(files if now["audiobooks_again"] else files - there), sorted(there - files) if now["audiobooks_mirror"] else [], len(files)
+        elif now["only_playlists"]:
+            answer = 0, [], 0
+        else:
+            plan = facts["plan"]
+            wanted = plan._wanted_files(chosen, now["convert_to_opus"], now["adb_playlist_path" if now["sync_target"] == "adb" else "destination_path"], self._folder(now))
+            songs = {f for f in wanted if not f.endswith(".m3u")}
+            answer = len(songs if now["music_again"] else songs - there), plan._not_wanted(there, wanted) if now["remove"] else [], len(songs)
+        facts["asked"], facts["answer"] = key, answer
+        return answer
+
+    @property
+    def _there(self):
+        return "on the phone" if self.values["sync_target"] == "adb" else "in the folder"
+
+    def tell(self, chosen):
+        side, found = self.values["side"], self.found
+        if not found.rows or side == "podcasts":
+            return found.says
+        new, gone, total = self.changes(chosen)
+        if not chosen and not gone:
+            return "Choose the playlists you want to have with you" if side == "music" else "Choose the books you want to have with you"
+        if side == "audiobooks":
+            weight = size(sum(found.facts["books"][name].size for name in chosen))
+            return f"{many(len(chosen), 'book')}, {weight}" + (f". {many(len(gone), 'file')} {self._there} get removed" if gone else "")
+        if self.values["only_playlists"]:
+            return many(len(chosen), "playlist")
+        return f"{many(total, 'song')}, {new} to copy" + (f". {poweramp.MusicPlan._in_words(gone)} {self._there} {'is' if len(gone) == 1 else 'are'} in none of them" if gone else "")
+
+    def verb(self, chosen):
+        side = self.values["side"]
+        new, gone, _total = self.changes(self.chosen)
+        if "there" not in self.found.facts or side == "music" and not chosen or not chosen and not gone:
+            return "Sync" if chosen else ""
+        if side == "podcasts":
+            what = many(new, "episode") if new else ""
+        elif side == "audiobooks":
+            what = many(len(self.chosen), "book") if self.chosen else ""
+        else:
+            what = many(new, "song") if new else many(len(self.chosen), "playlist")
+        rest = f"remove {len(gone)}" if gone else ""
+        return f"Sync {what}" + (f", {rest}" if rest else "") if what else f"Remove {many(len(gone), 'file')}"
+
+    def ask(self, chosen):
+        gone, there = self.changes(chosen)[1], len(self.found.facts["there"])
+        if not poweramp.Plan(self.saved)._is_a_lot(len(gone), there):
+            return None
+        examples = "\n".join(gone[:5]) + ("\n\u2026" if len(gone) > 5 else "")
+        return "Remove this many?", (f"{poweramp.MusicPlan._in_words(gone)} of the {there} files {self._there} get removed:\n\n{examples}\n\n"
+                                     "That is more than usual. To keep them there, choose No and switch removing off in the settings.\n\nRemove them?")
+
+    def order(self, chosen):
+        now, side = self.values, self.values["side"]
+        config = poweramp.ConfigManager()
+        config.update_settings(itunes_xml_path=now["itunes_xml_path"], adb_device_id=self.found.facts.get("device") or config.settings.adb_device_id,
+                               **({"audiobooks_selected": sorted(chosen)} if side == "audiobooks" else
+                                  {"podcasts_source_path": now["podcasts_source_path"]} if side == "podcasts" else {}))
+        if side == "audiobooks":
+            config.update_settings(audiobooks_source_path=now["audiobooks_source_path"])
+        if side == "music":
+            self.remember(chosen, self.found.facts["usual"])
+        return {"side": side, "chosen": chosen, "only_playlists": now["only_playlists"],
+                "may_remove": len(self.changes(chosen)[1]) if side != "music" or now["remove"] else -1}

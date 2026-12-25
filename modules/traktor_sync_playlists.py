@@ -43,7 +43,7 @@ def playlists_in(itunes_root):
         master, smart = 'Master' in values, 'Smart Info' in values
         kind = ("Master" if master else "System" if name in AUTO_GENERATED or name.startswith("Top 25 ") else "Smart" if smart else "User")
         found.append((name, {'id': values['Playlist ID'].text if 'Playlist ID' in values else None, 'track_count': len(items),
-                             'track_ids': track_ids, 'type': kind, 'is_smart': smart, 'is_master': master,
+                             'track_ids': track_ids, 'type': kind, 'is_smart': smart, 'is_master': master, 'is_folder': 'Folder' in values,
                              'new_track_count': 0}))       # calculated later
     return found
 
