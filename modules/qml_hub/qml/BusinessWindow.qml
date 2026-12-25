@@ -35,6 +35,7 @@ Window {
             else event.accepted = false
         }
     }
-    BusinessPlaces { x: 16; y: 16; business: own.hub.business }
+    PlacesBox { x: 16; y: 16; title: "BUSINESS"; rows: own.hub.business.places; active: own.hub.business.active
+                onPicked: index => own.hub.business.open(rows[index].key) }
     BusinessPage { id: page; anchors { fill: parent; leftMargin: 300 } hub: own.hub; alone: true; fallback: keys; onLeaving: keys.forceActiveFocus() }
 }

@@ -36,7 +36,7 @@ TABS = {"General": "dark light mode profile backup always on bottom", "Paths": "
         "Business": "webshop woocommerce orders bookkeeping quarter folders invoices numbering test mode", "Websites": "publish ftp login password server host winscp", "Photo": "affinity template", "Sidebar": "pipeline categories sections folder templates",
         "Startup apps": "autostart start with Windows monitors", "Workstation apps": "programs install catalog",
         "Setup": "environment install dependencies shortcut new computer"}
-SECTIONS = {"dashboard": ("Dashboard", "\U0001f4ca", "Invoices and money at a glance"), "compose": ("Compose", "\u2795", "Write a new invoice"),
+SECTIONS = {"dashboard": ("Dashboard", "\u25a3", "Invoices and money at a glance"), "compose": ("Compose", "\u2795", "Write a new invoice"),
             "outgoing": ("Outgoing", "\U0001f4e4", "Invoices you sent"),
             "incoming": ("Incoming", "\U0001f4e5", "Invoices and receipts you got: costs, expenses"),
             "orders": ("Orders", "\U0001f6d2", "Orders of the webshop"), "companies": ("Companies", "\U0001f3e2", "Your own companies")}

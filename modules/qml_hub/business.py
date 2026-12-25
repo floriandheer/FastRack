@@ -1,7 +1,7 @@
 """Business: the sections of the Invoice Manager, drawn by Qt Quick through tkqt.py.
 
 They run as they are (numbering, filing, WooCommerce, test mode), so there is one set of invoice rules. What is around them is the
-hub's: their names are in the sidebar (BusinessPlaces.qml), year and company beside the title (BusinessPage.qml), the selected invoice
+hub's: their names are at the bottom of the sidebar (dock.py), year and company beside the title (BusinessPage.qml), the selected invoice
 in the panel on the right (invoice_panel.py) and the settings on the Settings page (settings_pages.py). There is one
 Invoice Manager: popOut() moves it to a window of its own (BusinessWindow.qml) and back, with whatever was being typed in it.
 """
@@ -15,6 +15,7 @@ from shared_appdata import get_appdata_path
 from shared_logging import get_logger
 
 from . import invoice_panel, tkqt
+from .finder import SECTIONS
 
 logger = get_logger("pipeline")
 
@@ -250,7 +251,7 @@ class Business(BusinessContext, QObject):
 
     @Slot(str)
     def open(self, key):
-        """A click on its name in the sidebar."""
+        """Another section, where Business is now."""
         if self.invoice_manager is not None:
             self.invoice_manager.navigate(key)
 
@@ -288,11 +289,9 @@ class Business(BusinessContext, QObject):
 
     @Property("QVariantList", notify=drawn)
     def places(self):
-        manager = self.invoice_manager
-        if manager is None:
-            return []
-        return [{"key": key, "name": manager.sections[key].title, "icon": manager.sections[key].sidebar_icon, "count": manager.badges.get(key, 0)}
-                for key in self.LEFT]
+        """Its sections, also before it is opened."""
+        badges = self.invoice_manager.badges if self.invoice_manager else {}
+        return [{"key": key, "name": SECTIONS[key][0], "icon": SECTIONS[key][1], "count": badges.get(key, 0)} for key in self.LEFT]
 
     active = Property(str, lambda s: s.invoice_manager._active or "" if s.invoice_manager else "", notify=drawn)
     title = Property(str, lambda s: s.section.title if s.section else "Business", notify=drawn)

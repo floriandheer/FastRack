@@ -5,6 +5,21 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.0] - 2026-12-25
+
+### Added
+- **Business and the Data Manager are at the bottom of the sidebar, on every page.** They are one switch: the one you choose has its
+  list above it, Dashboard to Companies or the Data Manager's tools. The switch only changes that list, so the page and
+  the selected project stay as they are until you click a row. FastRack remembers which one you chose.
+- *Data map*, the first row of the Data Manager's list, opens its page. **Shift+B** and **Shift+D** still open Business and the
+  Data Manager at once.
+
+### Changed
+- The other list of tools says whose they are, such as *Audio tools*. Those of Business (Contacts, Channels, Inventory) show there while
+  Business is open.
+- In a low window the categories scroll and Business stays in view. **Down** from the last category goes on into the lists; there
+  **Left** and **Right** choose Business or the Data Manager.
+
 ## [0.19.1] - 2026-12-25
 
 ### Added

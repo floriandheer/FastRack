@@ -119,14 +119,16 @@ def test_tools_that_need_a_project_are_not_in_the_tools_list(env):
     env.hub.select("AUDIO", False)
     names = [t["name"] for t in env.hub.tools]
     assert "Traktor Stems" in names and names.count("Import Recording") == 1
-    # The keyboard isn't left in a list that is now empty.
+    # The keyboard isn't left at a tool that is gone: the list at the bottom is always there.
+    env.hub.dock.choose("BUSINESS")
+    env.window.setProperty("tool", 5)
     env.window.enter("tools")
     env.window.enter("content")
     assert env.window.property("lastLeft") == "tools"
     env.hub.select("PHOTO", False)
     assert env.hub.tools == [] and env.window.property("panel") == "content"
     key(env, Qt.Key_A)
-    assert env.window.property("panel") == "categories"
+    assert env.window.property("panel") == "tools" and 0 <= env.window.property("tool") < 6
     assert env.warnings == []
 
 
@@ -535,7 +537,7 @@ def test_sidebar_tiles_and_the_places_beside_the_title(env, monkeypatch):
     from ui_pipeline_categories import PIPELINE_CATEGORIES
     env.hub.select("PHOTO", False)
     QTest.qWait(60)
-    tiles = [named(env, "tile_" + k) for k in ("VISUAL", "SANDBOX", "DATA")]
+    tiles = [named(env, "tile_" + k) for k in ("VISUAL", "SANDBOX", "WEB")]
     assert {(t.width(), t.height()) for t in tiles} == {(130, 58)}
     assert named(env, "tools") is None              # Photo has none, so no empty box
     shown = lambda name: named(env, name)
@@ -557,6 +559,84 @@ def test_sidebar_tiles_and_the_places_beside_the_title(env, monkeypatch):
         QTest.qWait(80)
         env.window.grabWindow()
         assert bool(shown("notesButton")) and bool(shown("folderButton")) == (places == 2), page
+    assert env.warnings == []
+
+
+def test_business_and_the_data_manager_at_the_bottom_are_one_switch(env):
+    hub, w, dock = env.hub, env.window, env.hub.dock
+    make(env, "WEB", name="StaysSelected")
+    picked = env.tracker.selected
+    names = lambda: [r["name"] for r in dock.rows]
+    here = lambda: (hub.view, hub.session.categories, env.tracker.selected)
+    was = here()
+    for key_, title, first in (("DATA", "TOOLS", "Data map"), ("BUSINESS", "BUSINESS", "Dashboard"), ("BUSINESS", "BUSINESS", "Dashboard")):
+        click(env, named(env, "tile_" + key_))
+        assert dock.chosen == key_ and dock.title == title and names()[0] == first and dock.active == ""
+        assert here() == was, "the switch only changes the list"
+    assert hub.config_manager.config["sidebar_list"] == "BUSINESS"
+    assert not any(t["category"] == "DATA" for t in hub.tools)
+
+    dock.choose("DATA")
+    assert "Global Cleanup" in names()
+    click(env, named(env, "place-map"))
+    assert hub.view == "data" and dock.active == "map"
+    click(env, named(env, "place-global_cleanup"))
+    assert hub.frames.current.ref[2] == "global_cleanup" == dock.active
+    hub.frames.current.close()
+    key(env, Qt.Key_B, Qt.ShiftModifier)                    # a page brings its own list along
+    assert hub.view == "business" and dock.chosen == "BUSINESS"
+    hub.select("WEB", False)
+    assert dock.chosen == "BUSINESS" and env.tracker.selected == picked
+    assert env.warnings == []
+
+
+def test_the_keys_go_on_from_the_categories_into_the_lists(env):
+    hub, w, dock = env.hub, env.window, env.hub.dock
+    at = lambda: (w.property("panel"), w.property("tool"))
+    dock.choose("BUSINESS")
+    w.go("AUDIO")
+    tools = len(hub.tools)
+    w.go("WEB")
+    assert hub.tools == []
+    key(env, Qt.Key_Down)
+    assert at() == ("tools", 0) and hub.view == "projects"
+    key(env, Qt.Key_Down)
+    hub.select("AUDIO", False)
+    assert at() == ("tools", tools + 1), "still at Compose, now that there are tools above it"
+    key(env, Qt.Key_Right)
+    assert dock.chosen == "DATA" and at() == ("tools", tools + 1)
+    key(env, Qt.Key_Left)
+    assert dock.chosen == "BUSINESS" and hub.view == "projects"
+    hub.select("WEB", False)
+    key(env, Qt.Key_Up)
+    key(env, Qt.Key_Up)
+    assert at()[0] == "categories"
+    hub.select("DATA", False)
+    key(env, Qt.Key_Up)
+    assert hub.primary == hub._tiles[-1]
+    assert env.warnings == []
+
+
+def test_the_bottom_stays_in_view_in_a_low_window(env):
+    w, dock = env.window, env.hub.dock
+    size, log_was = (w.width(), w.height()), env.hub.logOpen
+    dock.choose("BUSINESS")
+    try:
+        w.resize(900, 600)
+        for log in (False, True):
+            env.hub.setLogOpen(log)
+            w.go("VISUAL")
+            QTest.qWait(80)
+            below, sidebar = named(env, "dock"), named(env, "dock").parentItem()
+            assert below.y() > sidebar.height() * 0.3 and below.y() + below.height() <= sidebar.height()
+            key(env, Qt.Key_W, Qt.ShiftModifier)            # the last tile: it scrolls into view above it
+            QTest.qWait(40)
+            tile = named(env, "tile_WEB")
+            y = tile.mapToItem(sidebar, QPointF(0, 0)).y()
+            assert 0 <= y and y + tile.height() <= below.y(), log
+    finally:
+        w.resize(*size)
+        env.hub.setLogOpen(log_was)
     assert env.warnings == []
 
 

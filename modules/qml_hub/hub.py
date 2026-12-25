@@ -30,6 +30,7 @@ from .behind import StayBehind
 from .business import Business
 from .creation import Creation
 from .datamap import DataMap
+from .dock import BELOW, Dock
 from .finder import Finder
 from .forms import Forms
 from .frames import Frames, has_frame
@@ -102,6 +103,7 @@ class Hub(HubCommands, QObject):
                                  self._app_names, all_tool_refs, self.settings.get_mapped_software_path,
                                  workstation_app_folders, self.settings.get_mapped_hardware_path, scan=live)
         self._business = Business(self)
+        self._dock = Dock(self)
         self._finder = Finder(self)
         self._behind = StayBehind()
         self._last_sync, self._settings_window = 0.0, None
@@ -249,8 +251,11 @@ class Hub(HubCommands, QObject):
         self._sidebar = [{"title": "", "items": [tile(n, slim=True) for n in top]}]
         for key, section in names.items():
             self._sidebar.append({"title": pipeline_layout.section_title(layout, key), "items": [
-                tile(n) for n in section if n not in ON_TOP and n.upper() in PIPELINE_CATEGORIES]})
-        self._keys = [i["key"] for s in self._sidebar for i in s["items"]]
+                tile(n) for n in section if n not in ON_TOP and n.upper() not in BELOW and n.upper() in PIPELINE_CATEGORIES]})
+        below = [tile(n) for section in names.values() for n in section if n.upper() in BELOW]
+        self._tiles = [i["key"] for s in self._sidebar for i in s["items"]]
+        self._keys = self._tiles + [i["key"] for i in below]
+        self._dock.put(below)
         # One grid for the arrow keys, as pipeline_layout lays the tiles out.
         self._grid, offset = [], 0
         for s in self._sidebar:
@@ -279,21 +284,25 @@ class Hub(HubCommands, QObject):
         if key in self._keys:
             self.session.toggle_category(key, additive and HOME not in (key, self.primary))
 
-    @Slot(int, int)
+    @Slot(int, int, result=bool)
     def moveCategory(self, dx, dy):
-        if self.primary not in self._keys:
-            return
-        current = self._keys.index(self.primary)
+        """The arrow keys over the tiles. False when there is nothing that way."""
+        if self.primary not in self._tiles:             # in Business or the Data Manager: they are under all of them
+            if dy < 0 and self._tiles:
+                self._pick(self._tiles[-1], False)
+            return dy <= 0
+        current = self._tiles.index(self.primary)
         row = next(i for i, r in enumerate(self._grid) if current in r)
         if dx:
             target = current + dx
         else:
             if not 0 <= row + dy < len(self._grid):
-                return
+                return False
             cells = self._grid[row + dy]
             target = cells[min(self._grid[row].index(current), len(cells) - 1)]
-        if 0 <= target < len(self._keys):
-            self._pick(self._keys[target], False)
+        if 0 <= target < len(self._tiles):
+            self._pick(self._tiles[target], False)
+        return True
 
     def _session_changed(self, change):
         if change == CHANGE_CATEGORIES:
@@ -315,6 +324,8 @@ class Hub(HubCommands, QObject):
         self._creation.cancel()
         self._tools = self._build_tools()
         self.toolsChanged.emit()
+        if self.view in ("business", "data"):
+            self._dock.choose(self.primary)
         self._tracker.listing, self._overview.shown = self.view == "projects", self.view == "overview"
         creative = [CREATIVE_CATEGORIES[k]["category_key"] for k in self.session.categories if k in CREATIVE_CATEGORIES]
         if creative:
@@ -391,9 +402,13 @@ class Hub(HubCommands, QObject):
     def _build_tools(self):
         """The rows of the Tools list: by category, headed groups last, then priority.
 
-        Not the tools that work on one project: those need its folder, and are in the Selected Project panel."""
+        Not the tools that work on one project: those need its folder, and are in the Selected Project panel. Nor those of
+        the Data Manager: they are at the bottom of the sidebar (dock.py)."""
+        return self.tool_rows(*[c for c in self.session.categories if c != "DATA"])
+
+    def tool_rows(self, *categories):
         out = []
-        for category in self.session.categories:
+        for category in categories:
             data, plain, headed = PIPELINE_CATEGORIES[category], [], {}
             for key, script in data["scripts"].items():
                 plain.append((key, "", script))
@@ -668,6 +683,8 @@ class Hub(HubCommands, QObject):
     scopes = Property("QVariantList", lambda s: sorted(s.session.scopes), notify=scopesChanged)
     sidebar = Property("QVariantList", lambda s: s._sidebar, notify=selectionChanged)
     tools = Property("QVariantList", lambda s: s._tools, notify=toolsChanged)
+    toolsTitle = Property(str, lambda s: f"{PIPELINE_CATEGORIES[s.primary]['name']} tools".upper() if len(s.session.categories) == 1 else "TOOLS",
+                          notify=selectionChanged)
     hasSettings = Property(bool, lambda s: has_category_settings(s.primary), notify=selectionChanged)
     hint = Property(str, lambda s: s._hint, notify=hintChanged)
     log = Property(QObject, lambda s: s._log, constant=True)
@@ -689,4 +706,5 @@ class Hub(HubCommands, QObject):
     dataMap = Property(QObject, lambda s: s._data_map, constant=True)
     sandbox = Property(QObject, lambda s: s._sandbox, constant=True)
     overview = Property(QObject, lambda s: s._overview, constant=True)
+    dock = Property(QObject, lambda s: s._dock, constant=True)
     business = Property(QObject, lambda s: s._business, constant=True)

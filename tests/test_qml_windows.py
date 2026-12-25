@@ -739,6 +739,22 @@ def test_the_hub_and_its_own_window(popped_out, monkeypatch):
     assert not env.warnings, env.warnings[:5]
 
 
+def test_the_list_at_the_bottom_opens_its_section(popped_out):
+    """In its own window when it has one, and else in the hub, with the selected project."""
+    env, dock = popped_out, popped_out.hub.dock
+    project = make(env, name="Leaflet")
+    dock.choose("BUSINESS")
+    dock.open([r["key"] for r in dock.rows].index("incoming"), False)
+    assert env.manager._active == "incoming" and env.hub.view == "projects" and dock.active == ""
+    env.own.close()
+    until(lambda: own_window() is None)
+    dock.open([r["key"] for r in dock.rows].index("outgoing"), False)
+    QTest.qWait(40)
+    assert env.hub.view == "business" and env.manager._active == dock.active == "outgoing"
+    assert env.hub.session.project["id"] == project["id"], "Compose starts with it"
+    assert not env.warnings, env.warnings[:5]
+
+
 def test_closing_the_hub_closes_its_own_window(popped_out, monkeypatch):
     from PySide6.QtCore import QCoreApplication
     env = popped_out

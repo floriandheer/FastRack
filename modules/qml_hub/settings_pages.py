@@ -665,7 +665,7 @@ class Sidebar(Page, PipelineSettingsMixin):
         for section in now["sections"]:
             title = layouts.section_title(now, section["key"])
             other = next(k for k in layouts.SECTION_KEYS if k != section["key"])
-            yield head(f"head-{section['key']}", title, words="pipeline")
+            yield head(f"head-{section['key']}", title, "Business and the Data Manager are always at the bottom of the sidebar, without this title" if section["key"] == "operations" else "", words="pipeline")
             yield row(f"title-{section['key']}", "Title", [cell("title", "text", title, 200, called=f"title of {title}")], words="section name")
             for i, key in enumerate(section["items"]):
                 name, color = layouts.item_value(now, key, "name"), layouts.item_value(now, key, "color")
