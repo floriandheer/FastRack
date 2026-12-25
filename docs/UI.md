@@ -85,7 +85,7 @@ A click selects, a double-click or Enter opens, a right-click shows the rest, Es
 - Text is 13 px, what belongs to it 12, hints 11, the title of a panel or form 18, of a page 22. Buttons and fields are 30 high with
   corners of 5, cards and forms have corners of 8. Only logs have letters of equal width.
 - Icons are flat and in one colour (`Glyph.qml`). No coloured emoji, and none in the text of a button.
-- A window is made of the parts that exist: `FlatButton`, `QuietButton` (a line of them, without boxes), `Field`, `Pick`, `Check`, `Segments`, `FormDialog`, `Question`, `NavPanel`,
+- A window is made of the parts that exist: `FlatButton`, `Field`, `Pick`, `Check`, `Segments`, `FormDialog`, `Question`, `NavPanel`,
   `InfoPanel` (the panel for what is selected), `MoreMenu`.
   A part that is missing is made once, next to these.
 

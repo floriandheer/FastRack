@@ -89,6 +89,7 @@ class Hub(HubCommands, QObject):
         self._overview = Overview(self._tracker, self._board_categories)
         self._tracker.on_star_changed = self._overview._draw
         self._tracker.pick_on_overview = self._overview.select
+        self._recents.at_hand = lambda pid: pid in self._overview._site_ids()
         self._overview.boardChanged.connect(self._recents.refresh)
         self._tracker.open_invoice_manager = lambda: self._business.front() or self.select("BUSINESS", False)
         self._sandbox = Sandbox(join_native_path(self.settings.get_work_drive(), "_Sandbox"), self.update_status, self.root)

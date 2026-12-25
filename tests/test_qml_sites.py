@@ -48,7 +48,7 @@ def names(env):
     return [[s["name"] for s in family] for family in env.hub.overview.sites]
 
 
-def test_they_have_a_fixed_place_above_the_board(env, sites):
+def test_they_have_a_fixed_place_below_the_board(env, sites):
     board = env.hub.overview
     assert names(env) == [["floriandheer", "hobi", "wiki"], ["alles"]]
     status = {s["name"]: (s["status"], s["waiting"]) for family in board.sites for s in family}
@@ -79,15 +79,24 @@ def test_a_click_shows_the_site_in_the_panel(env, sites):
 
 def test_by_keyboard(env, sites):
     board = env.hub.overview
-    first = board.rows.rows[0]["pid"]
+    last = board.rows.rows[-1]["pid"]
     env.window.metaObject().invokeMethod(env.window, "home")
-    board.select(first)
-    key(env, Qt.Key_Up)
+    board.select(last)
+    key(env, Qt.Key_Down)
     assert board.selected == sites["floriandheer"]["id"]
     key(env, Qt.Key_Right)
     assert board.selected == sites["hobi"]["id"] and board.filter == "*"
-    key(env, Qt.Key_Down)
-    assert board.selected == first
+    key(env, Qt.Key_Up)
+    assert board.selected == last
+
+
+def test_run_again_leaves_them_out(env, sites):
+    from ui_pipeline_categories import all_tool_refs
+    recents, ref = env.tracker.recents, next(r for r, _label in all_tool_refs() if r[2] == "publish_static")
+    recents.note(ref, sites["bakery"]["id"])
+    recents.note(ref, sites["wiki"]["id"])
+    assert [r["about"] for r in recents.rows if r["key"] == "publish_static"] == ["bakery"]
+    assert recents.list()[0]["about"] == "wiki"                     # Ctrl+K still has it
 
 
 def test_a_client_site_keeps_its_steps_until_you_say_so(env, sites):
@@ -108,9 +117,10 @@ def test_a_client_site_keeps_its_steps_until_you_say_so(env, sites):
     until(lambda: env.tracker.details["steps"])
 
 
-def test_they_are_on_one_line(env, sites):
-    tops = {named(env, "site-" + sites[name]["id"]).mapToScene(QPointF(0, 0)).y() for name in ("floriandheer", "hobi", "wiki", "alles")}
-    assert len(tops) == 1
+def test_they_stay_below_the_list(env, sites):
+    tile, row = named(env, "site-" + sites["wiki"]["id"]), named(env, "runAgain")
+    top = lambda item: item.mapToScene(QPointF(0, 0)).y()
+    assert top(named(env, "categoryFilter")) < top(tile) < top(row) <= env.window.height()
 
 
 def test_it_fits_a_small_window(env, sites):

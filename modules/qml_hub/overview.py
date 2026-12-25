@@ -85,7 +85,7 @@ class Overview(QObject):
         self.selectionChanged.emit()
 
     def _board_projects(self):
-        """All but the websites that have their own place above the board."""
+        """All but the websites that have their own place below the board."""
         return [p for p in self.tracker.db.data["projects"] if not website_family.on_the_board(p)]
 
     def _site_ids(self):
@@ -180,16 +180,16 @@ class Overview(QObject):
 
     @Slot(int, int, result=bool)
     def stepSite(self, dx, dy):
-        """An arrow key. Left and Right go through the websites, Up from the top of the board goes to them, Down goes back."""
+        """An arrow key. Left and Right go through the websites, Down from the end of the board goes to them, Up goes back."""
         ids, rows = self._site_ids(), [r["pid"] for r in self._rows.rows]
         if self.selected_id not in ids:
-            if not ids or dy >= 0 or self.selected_id not in rows[:1]:
+            if not ids or dy <= 0 or rows and self.selected_id != rows[-1]:
                 return False
             self.select(ids[0])
         elif dx:
             self.select(ids[max(0, min(len(ids) - 1, ids.index(self.selected_id) + dx))])
-        elif dy > 0 and rows:
-            self.select(rows[0])
+        elif dy < 0 and rows:
+            self.select(rows[-1])
         return True
 
     @Slot(str)

@@ -8,17 +8,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.11.0] - 2026-12-25
 
 ### Added
-- **Your own websites have a fixed place at the top of the Overview**, always in the same order and whatever
-  else is on the board. A dot says that a site has changes that aren't online yet.
-  Up from the top of the list goes to them, Left and Right go through them.
+- **Your own websites have a fixed place at the bottom of the Overview**, always in the same order and whatever
+  else is on the board. Each says when it was last published, or that it has changes that aren't online yet.
+  Down from the end of the list goes to them, Left and Right go through them.
 - **Ongoing websites** - a personal website has no progress steps any more, because it is never finished. The
   panel says what is online instead. A client's website keeps its steps. More switches either one.
 - **Sites under a site** - floriandheer.com/wiki sits next to floriandheer.com, from their website addresses or
   with "Put under..." in More. Each keeps its own Dev Server and Publish.
 
 ### Changed
-- **The top of the Overview is calmer** - your websites and "Run again" are two lines of plain words; only the
-  filter has a box.
+- **"Run again" is at the bottom of the Overview**, and leaves out your own websites: those are right above it.
 
 ### Fixed
 - **Publishing a website could remove other websites from the server** - Publish removes what is online but not

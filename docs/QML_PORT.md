@@ -60,7 +60,7 @@ How everything has to look and work is in [UI.md](UI.md).
 - The bar at the bottom names the keys that do something on the page in front (`keysHere` in `Main.qml`). Logs folder is there
   too. Exit only shows in fullscreen, where the window has no X.
 - The Overview has the same filter strip as the projects, with what is on the board behind the button next to it.
-- Ongoing websites (`website_family.py`: personal ones, unless changed) have a fixed place above the board (`sites.py`,
+- Ongoing websites (`website_family.py`: personal ones, unless changed) have a fixed place below the board (`sites.py`,
   `SiteTile.qml`) and aren't on it. Publish leaves the folders of the sites under one alone: `folders_to_keep()`.
 - Overview always opens on All projects; the filter is not saved here (the Tk hub saves its own). A project there has the icon
   and colour of its card in its own category.
