@@ -110,7 +110,7 @@ def open_in_affinity(docs: List[Path]):
     exe = shutil.which("Affinity")  # Store app: WindowsApps execution alias
     for doc in docs:
         if exe:
-            subprocess.Popen([exe, str(doc)])
+            subprocess.Popen([exe, str(doc)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         else:
             open_path(str(doc))  # .af file association
         logger.info(f"Opened {doc} in Affinity")

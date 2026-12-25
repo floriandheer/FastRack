@@ -1,6 +1,5 @@
 """Keeping a project's context: its invoices and drafts (project_context),
-its progress, the project you were on (per category, across refreshes and
-archiving) and the project record window. Everything lives in tmp_path."""
+its progress and the session's current project. Everything lives in tmp_path."""
 
 import sys
 from pathlib import Path
@@ -18,7 +17,6 @@ from contact_roles import Directory, Ref  # noqa: E402
 from invoice_manager.core.models import LineItem  # noqa: E402
 from invoice_manager.core.registry import InvoiceRegistry  # noqa: E402
 from shared_project_db import ProjectDatabase  # noqa: E402
-from test_project_explorer_grid import app, settle  # noqa: E402,F401  (fixture re-used)
 
 
 @pytest.fixture
@@ -175,83 +173,6 @@ def test_closing_a_project_invoice_keeps_a_draft_that_reopens(stores, tk_window)
         directory.db.close()
 
 
-# ---- the project you were on ------------------------------------------------
-
-def _select(app, window, name):
-    project = next(p for p in app.db.data["projects"] if p["project_name"] == name)
-    assert app.select_project_by_id(project["id"])
-    settle(window, 0.1)
-    return project
-
-
-def test_coming_back_to_a_category_selects_the_project_you_were_on(app, tk_window):
-    app.set_categories(["Photo"])
-    settle(tk_window, 0.2)
-    _select(app, tk_window, "Shoot5")
-    app.set_categories(["Visual"])
-    settle(tk_window, 0.2)
-    assert app.selected_project is None or app.selected_project["project_name"] != "Shoot5" \
-        or not app.tree_item_to_project
-    app.set_categories(["Photo"])
-    settle(tk_window, 0.2)
-    assert app.selected_project["project_name"] == "Shoot5"
-    assert app._details_shown_for is app.selected_project
-
-
-def test_a_refresh_keeps_the_selection(app, tk_window):
-    _select(app, tk_window, "Shoot3")
-    app.refresh_project_list()
-    settle(tk_window, 0.1)
-    assert app.selected_project["project_name"] == "Shoot3"
-    assert app.grid_projects[app.grid_selected_index]["project_name"] == "Shoot3"
-
-
-def test_the_remembered_project_survives_a_restart(app, tk_window):
-    _select(app, tk_window, "Shoot7")
-    settle(tk_window, 1.0)  # saved shortly after selecting
-    import json
-    saved = json.loads((app.tmp_path / "tracker_settings.json").read_text(encoding="utf-8"))
-    shoot7 = next(p["id"] for p in app.db.data["projects"] if p["project_name"] == "Shoot7")
-    assert shoot7 in saved["remembered_projects"].values()
-
-
-@pytest.fixture
-def no_dialogs(monkeypatch):
-    """Archiving asks, then reports: answer yes, show nothing."""
-    import project_commands
-    shown = []
-    monkeypatch.setattr(project_commands.messagebox, "askyesno", lambda *a, **k: True)
-    for name in ("showinfo", "showwarning", "showerror"):
-        monkeypatch.setattr(project_commands.messagebox, name, lambda *a, _n=name, **k: shown.append((_n, a)))
-    return shown
-
-
-def test_an_archived_project_stays_selected_until_you_move_on(app, tk_window, no_dialogs):
-    project = _select(app, tk_window, "Shoot2")
-    app._archive_project()
-    settle(tk_window, 0.2)
-    assert not [d for d in no_dialogs if d[0] == "showerror"], no_dialogs
-    assert app.selected_project["id"] == project["id"]
-    assert app.selected_project["status"] == "archived"
-    assert any(p["id"] == project["id"] for p in app.grid_projects)
-    assert app.unarchive_btn.winfo_manager() and not app.archive_btn.winfo_manager()
-
-    _select(app, tk_window, "Shoot4")
-    app.refresh_project_list()
-    settle(tk_window, 0.1)
-    if not app.filter_toggles["archived"].get():
-        assert all(p["id"] != project["id"] for p in app.grid_projects)
-
-
-def test_focus_project_brings_back_an_archived_project(app, tk_window, no_dialogs):
-    project = _select(app, tk_window, "Shoot1")
-    app._archive_project()
-    _select(app, tk_window, "Shoot6")
-    assert app.focus_project(project["id"])
-    settle(tk_window, 0.2)
-    assert app.selected_project["id"] == project["id"]
-
-
 # ---- the project record -----------------------------------------------------
 
 def _texts(widget):
@@ -263,22 +184,6 @@ def _texts(widget):
             pass
         out.extend(_texts(child))
     return out
-
-
-def test_the_record_shows_a_personal_project(app, tk_window):
-    project = _select(app, tk_window, "Shoot0")
-    window = app.open_project_record()
-    try:
-        settle(tk_window, 0.1)
-        assert window.project_id == project["id"]
-        assert "Shoot0" in window.title()
-        texts = _texts(window.body)
-        assert "PROGRESS" in texts and "INVOICING" in texts
-        assert "Personal project \u2014 not invoiced." in texts
-        assert app.open_project_record(project["id"]) is window   # one per project
-    finally:
-        window.close()
-    assert project["id"] not in app._record_windows
 
 
 # ---- the session's current project ------------------------------------------
@@ -325,8 +230,8 @@ def test_business_shows_the_project_you_came_from(tk_window):
 
 
 def test_back_to_project_picks_its_category():
-    import fastrack_hub_tk
-    key = fastrack_hub_tk.ProfessionalPipelineGUI._project_category_key
+    from hub_commands import HubCommands
+    key = HubCommands._project_category_key
     assert key(None, {"project_type": "Photo"}) == "PHOTO"
     assert key(None, {"project_type": "Audio-DJ"}) == "AUDIO"
     assert key(None, {"project_type": "Nonsense"}) is None

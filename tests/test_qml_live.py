@@ -20,7 +20,6 @@ import pytest
 pytest.importorskip("PySide6")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [p for p in (str(ROOT), str(ROOT / "modules")) if p not in sys.path]
-import qt_setup
 from test_qml_tools import SCREENS
 
 YEAR, MONTH = time.localtime().tm_year, time.localtime().tm_mon
@@ -211,7 +210,6 @@ def test_incoming_gets_its_name(run):
 def test_it_closes(run):
     assert run["exit"] == 0 and run["ended"] - run["closing"] < 4
     assert run["still_there"] == [], "this should go before the process ends"
-    assert run["then"] == [qt_setup.OLD_HUB.name], "which the button in Settings asked for"
     looks = "subst|Get-Module|-Action query"        # Settings, at the drives and at Startup Apps
     assert [b for b in run["blocked"] if not re.search(looks, b)] == []
     assert [t for t in run["said"] if not re.search("Monitoring stopped|subst", t)] == []

@@ -7,7 +7,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "modules"))
 
-import fastrack_project_explorer as fpe  # noqa: E402
 import project_commands  # noqa: E402
 import project_listing  # noqa: E402
 from pipeline_categories import kind_style  # noqa: E402
@@ -50,17 +49,3 @@ def test_every_kind_has_a_distinct_label_and_colour():
     styles = [kind_style("Physical", k) for k in ("3DPrint", "CNC", "Technical", "Arch")]
     assert len({s["badge"] for s in styles}) == 4 and len({s["color"] for s in styles}) == 4
     assert kind_style("Physical", "Nope") is None
-
-
-def test_card_shows_the_kind_tag(tk_window):
-    import tkinter as tk
-    app = fpe.ProjectTrackerApp.__new__(fpe.ProjectTrackerApp)
-    app.grid_canvas = tk.Canvas(tk_window)
-    app.grid_cards = []
-    project = {"project_type": "Physical", "project_name": "Uiltje", "client_name": "Saam",
-               "date_created": "2018-02-15", "status": "archived", "metadata": {},
-               "path": "D:/Archive/Physical/Project/2018-02-15_CNC_Saam_Uiltje"}
-    app._create_project_card(project, 0, 0)
-    canvas = app.grid_canvas
-    texts = [canvas.itemcget(i, "text") for i in canvas.find_all() if canvas.type(i) == "text"]
-    assert "CNC" in texts and "archived" in texts and "Uiltje" in texts

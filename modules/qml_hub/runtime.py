@@ -2,7 +2,7 @@
 
 FastRack's logic asks questions through tkinter.messagebox / simpledialog / filedialog and schedules work with
 root.after(). install() points those functions at QML popups, and Loop is a stand-in for the root, so the QML hub
-runs the same methods as the Tk hub without a Tk window.
+runs those methods without a Tk window.
 """
 import contextlib
 import threading

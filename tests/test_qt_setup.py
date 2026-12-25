@@ -118,13 +118,13 @@ def test_a_mac_too_old_for_it_is_told_so(monkeypatch):
     assert "macOS 13 or newer" in qt._why(OFFLINE.splitlines()[1:]).args[0]
 
 
-def test_what_is_started_does_not_look_like_the_hub_that_starts_it(monkeypatch):
+def test_what_is_started_starts_without_the_look_of_the_hub(monkeypatch):
     out = []
     monkeypatch.setattr(qt.subprocess, "Popen", lambda command: out.append(command))
     monkeypatch.setattr(qt.os, "execv", lambda _python, command: out.append(command))
     monkeypatch.setenv("FASTRACK_UI", "qml")
-    qt.start([qt.OLD_HUB])
-    assert out == [[sys.executable, str(qt.OLD_HUB)]] and "FASTRACK_UI" not in os.environ, "or the old hub's tools are Qt windows"
+    qt.start(["fastrack_hub.py"])
+    assert out == [[sys.executable, "fastrack_hub.py"]] and "FASTRACK_UI" not in os.environ
 
 
 @pytest.fixture

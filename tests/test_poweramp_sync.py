@@ -193,3 +193,15 @@ def test_a_sync_in_the_window_is_remembered_for_the_next_click(phone, tk_window,
 ])
 def test_playlists_in_the_music_folder(folder, root, inside):
     assert pa.PowerAmpSyncApp._path_inside(folder, root) == inside
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="only a Mac's paths start with /")
+@pytest.mark.parametrize("prefix", ["/Users/me/Music/", "Users/me/Music/"])
+def test_a_macs_paths_keep_their_first_slash(prefix):
+    app = SimpleNamespace(tracks_dict={}, source_prefix_var=SimpleNamespace(get=lambda: prefix))
+    tracks = "".join(f"<key>{i}</key><dict><key>Location</key><string>{where}</string></dict>" for i, where in enumerate(
+        ("file:///Users/me/Music/House/A%20b.mp3", "file://localhost/Users/me/Music/House/A%20b.mp3", "file://localhost/M:/House/c.mp3")))
+    pa.PowerAmpSyncApp._build_tracks_dict(app, pa.ET.fromstring(f"<dict><key>Tracks</key><dict>{tracks}</dict></dict>"))
+    assert [t["location"] for t in app.tracks_dict.values()] == ["/Users/me/Music/House/A b.mp3"] * 2 + ["M:/House/c.mp3"]
+    app._source_prefix = lambda path: pa.PowerAmpSyncApp._source_prefix(app, path)
+    assert pa.PowerAmpSyncApp._get_relative_path(app, "/Users/me/Music/House/A b.mp3") == "House/A b.mp3"

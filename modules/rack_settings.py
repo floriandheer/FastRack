@@ -302,11 +302,9 @@ class RackSettings:
         },
         # UI preferences
         "ui": {
-            "start_fullscreen": False,
             # When True, a click on the fullscreen hub does not bring it in
             # front of other windows; Alt+Tab and the taskbar still do.
-            # Windows only, and only the Qt hub (qml_hub/behind.py): the Tk
-            # hub does not do this any more.
+            # Windows only (qml_hub/behind.py).
             "always_on_bottom": True,
             # Remembered "WxH+X+Y" for the Settings dialog so the user's
             # manual resize sticks across sessions. Empty = use default
@@ -602,17 +600,6 @@ class RackSettings:
         self._save()
 
     # ==================== GETTERS ====================
-
-    def get_start_fullscreen(self) -> bool:
-        """Get whether the app should start in borderless fullscreen."""
-        return self.config.get("ui", {}).get("start_fullscreen", False)
-
-    def set_start_fullscreen(self, value: bool):
-        """Set whether the app should start in borderless fullscreen."""
-        if "ui" not in self.config:
-            self.config["ui"] = {}
-        self.config["ui"]["start_fullscreen"] = value
-        self._save()
 
     def get_always_on_bottom(self) -> bool:
         """Whether the fullscreen hub stays behind other windows when it is clicked."""

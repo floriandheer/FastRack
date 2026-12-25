@@ -20,7 +20,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 NEEDS = ROOT / "requirements-qml.txt"
-OLD_HUB = ROOT / "fastrack_hub_tk.py"
 VENV = ROOT / ".venv-qml"
 WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
 FIRST_USE = """import os
@@ -133,7 +132,7 @@ def _why(said):
 def start(args):
     """Python with these args: in place of this process where the system can do that."""
     command = [sys.executable, *(str(a) for a in args)]
-    os.environ.pop("FASTRACK_UI", None)         # each hub says for itself what its tools look like
+    os.environ.pop("FASTRACK_UI", None)         # FastRack says that itself, once it has PySide6
     if WINDOWS:
         subprocess.Popen(command)
     else:
@@ -261,10 +260,7 @@ class Window:
         self.bar.stop()
         self.bar.pack_forget()
         self.title["text"], self.text["text"], self.now["text"] = title, text, detail
-        self.buttons(("Try again", again), log and ("Open the log", self.log), self.old(), ("Close", self.close))
-
-    def old(self):
-        return OLD_HUB.is_file() and ("Open the old FastRack", lambda: self.leave([OLD_HUB]))
+        self.buttons(("Try again", again), log and ("Open the log", self.log), ("Close", self.close))
 
     def log(self):
         from shared_logging import LOG_DIR

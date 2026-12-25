@@ -57,5 +57,5 @@ def test_buttons_use_the_words(file):
 
 def test_the_green_button_is_the_panels():
     """Green is one thing to do. What a page has besides its panel is grey, except the last button of a form or question."""
-    may = {"PanelButtons.qml", "NewProject.qml", "FormDialog.qml", "Question.qml", "JobPanel.qml", "Theme.qml"}
+    may = {"PanelButtons.qml", "NewProject.qml", "FormDialog.qml", "Question.qml", "JobPanel.qml", "ToolFrame.qml", "Theme.qml"}
     assert [f.name for f in OWN if f.name not in may and any("Theme.green" in line for _n, line in code(f))] == []

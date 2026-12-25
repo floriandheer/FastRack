@@ -10,7 +10,6 @@ from PySide6.QtGui import QGuiApplication
 
 import folder_structure_extensions.photo as photo_extension
 import pipeline_layout
-import qt_setup
 from category_settings import has_settings as has_category_settings
 from hub_commands import HubCommands
 from pipeline_categories import CATEGORIES, apply_label_overrides
@@ -33,6 +32,7 @@ from .creation import Creation
 from .datamap import DataMap
 from .finder import Finder
 from .forms import Forms
+from .frames import Frames, has_frame
 from .jobs import Jobs
 from .overview import ALL, Overview
 from .recents import Recents
@@ -63,7 +63,6 @@ class Hub(HubCommands, QObject):
         """live=False (a throwaway copy): no folder sync, profile backup or reopen watch."""
         super().__init__()
         self.root, self.live = Loop(self), live
-        self.then = None                # what to start when this hub has closed
         self._closing = False
         self._dialogs = Dialogs(self)
         self._dialogs.install()
@@ -78,6 +77,7 @@ class Hub(HubCommands, QObject):
                                     config.get("filter_scopes") or sorted(BOTH))
         self._tracker = Tracker(self.root, self.session, self.update_status, self.set_hint)
         self._jobs = self._tracker.jobs = Jobs(self.update_status, self._open_for_job, self)
+        self._frames = self._tracker.frames = Frames(self._jobs, self.update_status, self._tracker._resolve_project_folder, self)
         self._tracker.show_in_category = self.showProject
         self._jobs.ended.connect(self._job_ended)
         self._jobs.changed.connect(self._tracker.detailsChanged)        # its buttons say what is running
@@ -191,8 +191,6 @@ class Hub(HubCommands, QObject):
         answer = self._dialogs.ask("message", "Close FastRack?", f"{' and '.join(names)} {verb} still running, and would stop.",
                                    buttons=("Stop and close", "Cancel"), level="question")
         self._closing = False
-        if answer != 0:
-            self.then = None            # the old hub, if it was to open in this one's place
         return answer == 0
 
     @Slot()
@@ -271,6 +269,7 @@ class Hub(HubCommands, QObject):
             self._business.front()
 
     def _pick(self, key, additive):
+        self._frames.leave()
         if key == HOME:
             self._overview.category = ALL       # home shows every project
         if key in self._keys:
@@ -305,6 +304,7 @@ class Hub(HubCommands, QObject):
             self.selectionChanged.emit()
 
     def _apply(self):
+        self._frames.leave()
         self._creation.cancel()
         self._tools = self._build_tools()
         self.toolsChanged.emit()
@@ -349,6 +349,9 @@ class Hub(HubCommands, QObject):
 
     def _start_tool(self, ref, script, args, config, direct_run):
         """One click on its name runs it with the last choices: a job in the bar at the bottom. Everything else has a window."""
+        if not direct_run and has_frame(script):
+            self._frames.open(ref)
+            return
         if not direct_run:
             super()._start_tool(ref, script, args, config, direct_run)
             return
@@ -371,7 +374,7 @@ class Hub(HubCommands, QObject):
         self._tracker.refresh_progress()
 
     def _build_tools(self):
-        """The rows of the Tools list, in the Tk hub's order: by category, headed groups last, then priority.
+        """The rows of the Tools list: by category, headed groups last, then priority.
 
         Not the tools that work on one project: those need its folder, and are in the Selected Project panel."""
         out = []
@@ -462,17 +465,11 @@ class Hub(HubCommands, QObject):
                 icon=PIPELINE_CATEGORIES.get(category, {}).get("icon", ""))
         else:
             with tkqt.standing_in():
-                dialog = tkqt.load("ui_settings_dialog").SettingsDialog(
-                    tkqt.desk(), self.settings, on_open_old=self.open_old if qt_setup.OLD_HUB.is_file() else None)
+                dialog = tkqt.load("ui_settings_dialog").SettingsDialog(tkqt.desk(), self.settings)
             if tab:
                 dialog.show_tab(tab)
         self._settings_window, self._show_tab = dialog.dialog, None if category else dialog.show_tab
         dialog.dialog.bind("<Destroy>", lambda _e: self.root.after(0, self._settings_closed, dialog, category))
-
-    def open_old(self):
-        """The Tk hub in place of this one, until it is removed. It starts when this one has closed (main() does that)."""
-        self.then = [qt_setup.OLD_HUB]
-        tkqt.main_window().close()
 
     def _settings_closed(self, dialog=None, category=""):
         """Something may have been saved: read the files again, in place (others hold the same object)."""
@@ -492,7 +489,9 @@ class Hub(HubCommands, QObject):
     def refresh(self):
         """F5: what is on screen, from disk."""
         view = self.view
-        if view == "overview":
+        if self._frames.current is not None:
+            self._frames.refresh()
+        elif view == "overview":
             self._last_sync = time.monotonic()
             if self.live:
                 self._tracker.sync_projects(on_done=lambda _stats: self._overview.refresh(rescan=True))
@@ -515,6 +514,7 @@ class Hub(HubCommands, QObject):
     def activated(self):
         """The window came to the front: projects may have changed on disk or a step may be done."""
         self.refreshTools()
+        self._frames.look_again()
         if self.live and time.monotonic() - self._last_sync > 5 and not self._creation.active:
             self._last_sync = time.monotonic()
             self._tracker.sync_projects(on_done=lambda s: self._overview.refresh() if s and any(s.values())
@@ -531,6 +531,7 @@ class Hub(HubCommands, QObject):
     def newProject(self):
         creative = [k for k in self.session.categories if k in CREATIVE_CATEGORIES]
         if len(creative) == 1:
+            self._frames.leave()
             self._creation.start(CREATIVE_CATEGORIES[creative[0]]["category_key"])
             self.selectionChanged.emit()
 
@@ -551,6 +552,7 @@ class Hub(HubCommands, QObject):
         if project is None:
             return
         origin = (self.primary, self._overview.category) if self.view in ("overview", "business") else None
+        self._frames.leave()
         self._tracker.focus_project(pid)
         category = self._project_category_key(project)
         if category:
@@ -638,6 +640,7 @@ class Hub(HubCommands, QObject):
     tracker = Property(QObject, lambda s: s._tracker, constant=True)
     creation = Property(QObject, lambda s: s._creation, constant=True)
     jobs = Property(QObject, lambda s: s._jobs, constant=True)
+    frames = Property(QObject, lambda s: s._frames, constant=True)
     recents = Property(QObject, lambda s: s._recents, constant=True)
     finder = Property(QObject, lambda s: s._finder, constant=True)
     forms = Property(QObject, lambda s: s._forms, constant=True)

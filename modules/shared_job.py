@@ -1,7 +1,7 @@
 """How a tool that runs without a window tells the bar at the bottom of FastRack how it goes (qml_hub/jobs.py).
 
 FastRack starts such a tool with FASTRACK_JOB=1 and reads what it prints: the lines made here are for the bar, the rest is the job's
-output. Started in another way, from a terminal or by the old hub, `active` is False and these functions do nothing.
+output. Started in another way, from a terminal for example, `active` is False and these functions do nothing.
 
     shared_job.progress(3, 10)                          "3 of 10", and a line that grows
     shared_job.result("3 playlists synced, 1 skipped")  how it ended: one line with the numbers
@@ -11,11 +11,13 @@ import json
 import os
 import re
 import sys
+import tempfile
 import threading
 import time
 
 MARK = "\x1e"           # "record separator": no program prints it by itself
 active = os.environ.pop("FASTRACK_JOB", "") == "1"      # taken out: what the tool starts is not a job
+ORDER = "--order"
 stopping = threading.Event()                            # Stop was pressed, for a tool that called on_stop()
 
 COLOURS = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
@@ -91,6 +93,27 @@ def open_tool(script, *args):
     """Opens another tool of FastRack, to go on in. What a job starts itself ends with it, so the hub does this. False outside a job."""
     _tell(open=str(script), args=list(args))
     return active
+
+
+def write_order(**what):
+    """What was chosen on a tool's page in FastRack (qml_hub/frames.py), in a file: a list of files can be too long for a command line.
+    Returns the arguments for the tool."""
+    with tempfile.NamedTemporaryFile("w", suffix=".json", prefix="fastrack-order-", delete=False, encoding="utf-8") as file:
+        json.dump(what, file)
+    return [ORDER, file.name]
+
+
+def order():
+    """The tool's side of write_order(): what was chosen, or None when it was started in another way. Only the first time."""
+    if ORDER not in sys.argv[:-1]:
+        return None
+    at = sys.argv.index(ORDER)
+    path = sys.argv[at + 1]
+    del sys.argv[at:at + 2]
+    with open(path, encoding="utf-8") as file:
+        what = json.load(file)
+    os.remove(path)
+    return what
 
 
 def on_stop(fn=None, seconds=6):

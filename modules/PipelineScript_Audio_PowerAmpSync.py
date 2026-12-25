@@ -1886,6 +1886,9 @@ TROUBLESHOOTING
                                     location = urllib.parse.unquote(location[8:])
                                 elif location.startswith('file://'):
                                     location = urllib.parse.unquote(location[7:])
+                                # "Users/...": the first / went with the start of the address
+                                if sys.platform != "win32" and location[1:2] != ":":
+                                    location = "/" + location.lstrip("/")
                                 track_info['location'] = location
                         elif key == 'Name':
                             track_info['name'] = value_element.text
@@ -2196,9 +2199,16 @@ TROUBLESHOOTING
         # Close button
         ttk.Button(preview_window, text="Close", command=preview_window.destroy).pack(pady=10)
 
+    def _source_prefix(self, path: str) -> str:
+        """The music folder as it is filled in. On a Mac it may have been saved without its first /, as the paths once were."""
+        prefix = self.source_prefix_var.get().replace('\\', '/')
+        if path.startswith('/') and prefix[:1] not in ('', '/') and prefix[1:2] != ':':
+            prefix = '/' + prefix
+        return prefix
+
     def _get_relative_path(self, source_path: str) -> str:
         """Get relative path from source prefix for file organization."""
-        source_prefix = self.source_prefix_var.get().replace('\\', '/')
+        source_prefix = self._source_prefix(source_path)
         path = source_path.replace('\\', '/')
 
         if path.lower().startswith(source_prefix.lower()):
@@ -2521,7 +2531,7 @@ TROUBLESHOOTING
             return self._apply_opus_extension(os.path.basename(path))
 
         # Replace source prefix with Android prefix
-        source_prefix = self.source_prefix_var.get().replace('\\', '/')
+        source_prefix = self._source_prefix(path)
         android_prefix = self.android_prefix_var.get()
 
         # Case-insensitive prefix replacement

@@ -1,10 +1,17 @@
 """The Data Manager's rules: editing the map, and reading and filling the pipeline and device folders.
 
-DataMapCommands is a mixin without widgets, used by the Qt hub (qml_hub/datamap.py) and by the old tkinter panel
-(ui_data_map_panel.py, whose top says how it all works) until that is removed. The class it is mixed into has `data`,
+DataMapCommands is a mixin without widgets, used by the hub (qml_hub/datamap.py). The class it is mixed into has `data`,
 `selected`, the callbacks it was given (`_status`, `_app_names`, `_tool_refs`, ...), the three editors as PlaceDialog,
 DatasetDialog and ListManagerDialog, and refresh(), _in_background(), _refresh_row_links(), _reset_detail_pages() and
 _build_detail() to show what changed.
+
+The map is a matrix: datasets (music library, notes vault, Kodi database...) are the rows, places (workstation, laptop, NAS, phone,
+cloud...) the columns, and a cell says what that copy is for and what moves it there. The user sets all of it up (shared_data_map).
+Rows are in groups: Collections is data that is yours, Software setups is what an app works from.
+
+Every folder in the pipeline folder (P:\\Software) becomes a Software setup, linked to the app its name looks like
+(shared_pipeline_files). In a "hardware" group a dataset is a device, with its own folder in P:\\Hardware (driver, saved preferences,
+manuals). That path is read but never turned into datasets: the user adds the devices they want (shared_hardware).
 """
 import os
 import shutil
@@ -33,7 +40,7 @@ LINK_SLOTS = ("Pipeline", "Program", "AppData", "Configure")
 
 
 class DataMapCommands:
-    """Mixed into the data map of either hub: see the top of this file."""
+    """Mixed into the data map of the hub: see the top of this file."""
 
     # ----- the map
 
@@ -390,10 +397,3 @@ class DataMapCommands:
             out.append(("Configure", ds["configure"],
                         f"{hw.app_label(ds, 'configure')}: {ds['configure']}"))
         return out
-
-    def _link_slots(self):
-        """The row shortcut slots in use: Configure only when some dataset
-        has a settings app."""
-        if any(ds.get("configure") for ds in self.data["datasets"]):
-            return LINK_SLOTS
-        return tuple(s for s in LINK_SLOTS if s != "Configure")

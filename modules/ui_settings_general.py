@@ -2,7 +2,6 @@
 UI Settings General - the General tab, with the profile backup section.
 """
 
-import os
 import sys
 import tkinter as tk
 from tkinter import font
@@ -15,17 +14,12 @@ import environment_status as env_status
 class GeneralSettingsMixin:
     """General tab and profile backup."""
 
-    _on_open_old = None         # see SettingsDialog
-
     def _build_general_tab(self, parent):
         """Build the General settings tab."""
         content_frame = self._scrolling(parent)
 
-        self.start_fullscreen_var = tk.BooleanVar(value=self.settings.get_start_fullscreen())
         self.always_on_bottom_var = tk.BooleanVar(value=self.settings.get_always_on_bottom())
         choices = []
-        if os.environ.get("FASTRACK_UI") != "qml":      # the Qt hub opens the way it was closed
-            choices.append(("Start in fullscreen (borderless)", self.start_fullscreen_var))
         if sys.platform == "win32":
             choices.append(("In fullscreen, stay behind other windows when clicked (stick to background)", self.always_on_bottom_var))
         if choices:
@@ -94,20 +88,6 @@ class GeneralSettingsMixin:
             padx=15,
             pady=6
         ).pack(side=tk.LEFT, padx=(10, 0))
-
-        if self._on_open_old:
-            make_button(
-                setup_row,
-                text="Open the old FastRack",
-                command=self._on_open_old,
-                bg=COLORS["bg_secondary"],
-                fg=COLORS["text_primary"],
-                font=font.Font(family="Segoe UI", size=10),
-                relief=tk.FLAT,
-                cursor="hand2",
-                padx=15,
-                pady=6
-            ).pack(side=tk.LEFT, padx=(10, 0))
 
         # Environment Setup: one button per step in setup_environment.py.
         # "Run All" preserves the original behaviour; the per-step buttons

@@ -2,7 +2,7 @@
 UI Pipeline Categories — adapter that produces the legacy menu shape from the
 unified pipeline_categories.CATEGORIES tree.
 
-The menu format consumed by fastrack_hub_tk / ui_keyboard_navigator is:
+The menu format consumed by the hub (qml_hub/hub.py) is:
 
     {
         "AUDIO": {
@@ -36,7 +36,7 @@ SCRIPTS_DIR = os.path.join(SCRIPT_FILE_DIR, "modules")
 # Application constants
 APP_NAME = "FastRack"
 # Raised with every change; CHANGELOG.md, "Version Numbering", says how.
-APP_VERSION = "0.11.0"
+APP_VERSION = "0.12.0"
 APP_ICON = None
 LOGO_PATH = os.path.join(SCRIPT_FILE_DIR, "assets", "Logo_FlorianDheer_LogoWhite.png")
 DEFAULT_CONFIG_PATH = str(get_appdata_path() / "config.json")
@@ -101,7 +101,7 @@ def _build_menu_entry(category_name: str, cat: Dict[str, Any]) -> Dict[str, Any]
     entry: Dict[str, Any] = {
         "name": cat["display_name"],
         # The canonical mixed-case key (e.g. "RealTime") pipeline_categories.py
-        # and fastrack_project_explorer.py route on. Kept separate from
+        # and project_commands.py route on. Kept separate from
         # "name" (display text) since the two can now differ - a display
         # rename must not change what callers pass to set_categories().
         "category_key": category_name,

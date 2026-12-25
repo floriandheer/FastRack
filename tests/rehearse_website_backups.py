@@ -52,7 +52,6 @@ def exercise(source, home):
     import PipelineScript_Web_Backups as ui
     import PipelineScript_Web_DevBackup as wp
     import PipelineScript_Web_PublishStatic as pub
-    import fastrack_project_explorer as explorer
     assert Path(wp.DevBackupConfig().get_backup_root()) == root
     report = web_backups.connect_existing(sites, profile, root)
     web_backups.connect_existing(sites, profile, root, report["sha256"])
@@ -69,9 +68,6 @@ def exercise(source, home):
         assert web_backups.collection(row) == location
         assert Path(pub.WebPublishConfig().get_site_backup_dir(folder.name)) == location
         assert Path(wp.DevBackupConfig().get_site_backup_dir(folder.name)) == location
-        tracker = object.__new__(explorer.ProjectTrackerApp)
-        actions = tracker._project_actions(row)
-        assert any(key == "website_backups" for _, key, _, _ in actions)
         window = ui.tk.Toplevel(main)
         window.withdraw()
         print(folder.name, flush=True)

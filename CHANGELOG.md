@@ -5,6 +5,30 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-25
+
+### Added
+- **The same page for every tool**, starting with Photo: the tool's name, its settings in one line, a list to
+  choose from, and one button at the bottom right that says what it will do ("Import 13 shots") and is Stop
+  while it runs. It opens inside FastRack, Ctrl+D gives it a window of its own. The other tools follow.
+- **Import from card shows every shot** and lets you leave some out. A JPG and its RAW file are one shot. A card
+  that you put in shows by itself.
+
+### Changed
+- **RAW Cleanup moves files to the Recycle Bin** instead of deleting them for good, and lets you keep some.
+  When none of the RAW files has a JPG it chooses nothing by itself.
+- **Open in Darktable, Open export in IrfanView and Edit in Affinity** say what is wrong in the bar at the
+  bottom instead of in a message box.
+
+### Fixed
+- **Sync to PowerAmp on a Mac** reported every track missing, because it dropped the first / of their paths.
+- FastRack did not start with Python 3.9, 3.10 or 3.11, although it says those are enough.
+
+### Removed
+- **The old FastRack**, now that the new one runs on Windows and on the Mac: its window, its project browser and
+  the button for it in Settings > General. Settings, projects and invoices stay as they are.
+- **Start in fullscreen** in Settings, which only did something in the old one. FastRack opens the way you left it.
+
 ## [0.11.0] - 2026-12-25
 
 ### Added

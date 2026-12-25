@@ -307,7 +307,7 @@ def test_overview_removed_in_settings(env, monkeypatch):
 def test_overview_always_opens_on_all_projects(env):
     hub, board = env.hub, env.hub.overview
     make(env, name="OnTheBoard")
-    env.tracker.settings.set("overview_category", "Audio")          # the Tk hub's own filter
+    env.tracker.settings.set("overview_category", "Audio")          # what an earlier version kept
     tile = named(env, "tile_OVERVIEW")
     ways = {"tile": lambda: click(env, tile), "tile again": lambda: click(env, tile),
             "keys": lambda: key(env, Qt.Key_O, Qt.ShiftModifier),

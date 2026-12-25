@@ -29,6 +29,7 @@ from ui_script_runner import console_python
 from ui_session_state import CHANGE_SCOPES
 
 from . import cards, covers, panel, tkqt
+from .frames import has_frame
 from .panel import button
 from .runtime import RowsModel, Var
 from .sites import Sites
@@ -75,7 +76,7 @@ class Tracker(ProjectCommands, QObject):
         self.root, self.session = root, session
         self.status_callback, self.hint_callback = status, hint
         self.db, self.settings = ProjectDatabase(), TrackerSettings()
-        self.creation = self.jobs = self.recents = None     # set by the hub
+        self.creation = self.jobs = self.recents = self.frames = None     # set by the hub
         self.on_star_changed = self.open_invoice_manager = self.on_show_project = None
         self.show_in_category = None                # set by the hub
         self.sites = Sites(self)
@@ -91,7 +92,7 @@ class Tracker(ProjectCommands, QObject):
         self._remember_job = self._keep_visible_id = self._details_shown_for = None
         self._sync_running = False
         saved = self.settings.get("filter_statuses") or ["active"]
-        # One status or all of them. The Tk hub can also save two: then all, so that nothing you saw there is hidden.
+        # One status or all of them. An earlier version could save two: then all, so that nothing you saw there is hidden.
         self.filter_toggles = {k: Var(value=len(saved) > 1 or k in saved) for k in ("active", "sandbox", "archived")}
         self.filter_scopes = set(session.scopes)
         self.filter_physical_subtype = Var(value="all")
@@ -606,6 +607,9 @@ class Tracker(ProjectCommands, QObject):
         """In the bar at the bottom if it can do without a window. window: arguments to open the window it also has."""
         ref = next(ref for ref, _label in all_tool_refs() if resolve_tool_ref(ref)[3] is script)
         self.recents.note(ref, project["id"], window=window is not None)
+        if has_frame(script):
+            self.frames.open(ref, project)
+            return
         category = PIPELINE_CATEGORIES[ref[0]]["category_key"]
         args = list(script.get("script_args") or [])
         if not script.get("job") or window is not None:

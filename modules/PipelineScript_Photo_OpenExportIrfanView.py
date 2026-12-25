@@ -107,7 +107,7 @@ def main():
         sys.exit(1)
 
     try:
-        subprocess.Popen([exe, str(first_image)])
+        subprocess.Popen([exe, str(first_image)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         logger.info(f"Opened {first_image} in IrfanView ({exe})")
     except OSError as e:
         logger.error(f"Failed to launch IrfanView: {e}")

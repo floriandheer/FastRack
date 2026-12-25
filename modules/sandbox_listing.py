@@ -1,6 +1,6 @@
 """What the Sandbox browser lists and how it looks up files, without widgets.
 
-Used by the Qt hub (qml_hub/sandbox.py) and by the old tkinter browser (ui_sandbox_browser.py) until that is removed.
+Used by the hub (qml_hub/sandbox.py).
 """
 import os
 from typing import List, Tuple
@@ -79,7 +79,7 @@ class SandboxViewSettings:
 
 
 class SandboxListing:
-    """Mixed into the browser of either hub. It has `root_path` and `tag_store`."""
+    """Mixed into the Sandbox browser, which has `root_path` and `tag_store`."""
 
     def _is_inside_root(self, path: str) -> bool:
         root = os.path.normcase(os.path.abspath(self.root_path))

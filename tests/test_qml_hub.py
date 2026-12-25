@@ -103,8 +103,7 @@ def env(tmp_path_factory):
     patch.setattr(jobs, "Program", Program)
     import ui_script_runner
     ran = []                                # and the tools with a window: never open one for real, it would stay
-    for name in ("run_script", "run_in_console"):
-        patch.setattr(ui_script_runner.ScriptRunner, name, staticmethod(lambda path, *_a, **_k: ran.append(Path(path).stem) or True))
+    patch.setattr(ui_script_runner.ScriptRunner, "run_script", staticmethod(lambda path, *_a, **_k: ran.append(Path(path).stem) or True))
     warnings = []
     previous = qInstallMessageHandler(lambda _kind, _context, text: text in NOT_OURS or warnings.append(text))
     import fastrack_hub
@@ -459,15 +458,14 @@ def test_sandbox_versions_tags_and_notes(env):
 def test_running_a_tool_uses_the_script_runner(env, monkeypatch):
     runs = []
     import ui_script_runner
-    for name in ("run_script", "run_in_console"):
-        monkeypatch.setattr(ui_script_runner.ScriptRunner, name, staticmethod(lambda path, *a, _n=name, **k: runs.append((_n, path)) or True))
+    monkeypatch.setattr(ui_script_runner.ScriptRunner, "run_script", staticmethod(lambda path, *a, **k: runs.append(path) or True))
     env.hub.select("AUDIO", False)
     index = next(i for i, t in enumerate(env.hub.tools) if t["direct"])
     env.hub.runTool(index, True)            # its window
     until(lambda: runs)
     env.hub.runTool(index, False)           # a click on its name: without one, see test_qml_jobs.py
-    assert [n for n, _path in runs] == ["run_script"] and Path(runs[0][1]).is_file()
-    assert Program.started[0].command[-2:] == [runs[0][1], "--auto-run"]
+    assert len(runs) == 1 and Path(runs[0]).is_file()
+    assert Program.started[0].command[-2:] == [runs[0], "--auto-run"]
 
 
 def test_settings_changes_are_picked_up(env):

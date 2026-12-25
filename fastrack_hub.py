@@ -5,8 +5,7 @@
 
 The first time it opens a window that installs what it needs (modules/qt_setup.py). When FastRack is open already, that one
 comes to the front (modules/only_one.py). --copy works on a throwaway copy of the profile, next to the one that is open: nothing
-is saved and folders are not synced. The hub itself is in modules/qml_hub/. The one from before is fastrack_hub_tk.py, until it
-is removed.
+is saved and folders are not synced. The hub itself is in modules/qml_hub/.
 """
 import faulthandler
 import os
@@ -91,7 +90,7 @@ def run(copy):
     except Exception as why:
         logger.exception("FastRack could not start")
         return qt_setup.show(sys.argv, said[0] if said else f"{type(why).__name__}: {why}")
-    # With a title bar, unless it was left in fullscreen (F11). The setting for this is the Tk hub's.
+    # With a title bar, unless it was left in fullscreen (F11).
     if hub.config_manager.config.get("qml_fullscreen"):
         window.showFullScreen()
     else:
@@ -105,8 +104,6 @@ def run(copy):
     from qml_hub import tkqt
     tkqt.finish()       # before the objects its bindings use
     qInstallMessageHandler(None)
-    if hub.then:
-        qt_setup.start(hub.then)
     return code
 
 

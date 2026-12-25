@@ -208,7 +208,7 @@ def main():
         export_dir = root / "_export"
         export_dir.mkdir(exist_ok=True)
         command = build_command(exe, write_lua_script(import_folder), export_dir)
-        subprocess.Popen(command)
+        subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         logger.info(f"Launched Darktable to import {import_folder}: {command}")
     except OSError as e:
         logger.error(f"Failed to launch Darktable: {e}")

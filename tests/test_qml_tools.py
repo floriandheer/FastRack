@@ -526,7 +526,6 @@ def test_every_way_to_start_a_tool(monkeypatch, tmp_path):
     import PipelineScript_Audio_TraktorDriveSync as drive
     import PipelineScript_Business_Channels as channels
     import project_commands
-    import shared_console_runner
     import shared_tool_command as stc
     import ui_script_runner
     monkeypatch.setenv(stc.ENV, "qml")
@@ -539,9 +538,7 @@ def test_every_way_to_start_a_tool(monkeypatch, tmp_path):
     script.write_text("")
     with monkeypatch.context() as m:
         m.setattr(subprocess, "Popen", popen)
-        m.setattr(subprocess, "call", lambda command: started.append(command) or 0)
         ui_script_runner.ScriptRunner.run_script(str(script), ["a"])
-        shared_console_runner.main(["title", "0", str(script), "a"])
         tracker = SimpleNamespace(_resolve_project_folder=lambda _p: "folder", _update_status=print)
         m.setattr(project_commands.messagebox, "showerror", lambda *a: None)
         project_commands.ProjectCommands._run_project_action_for(tracker, {}, {"path": str(script), "name": "X"})
@@ -549,7 +546,7 @@ def test_every_way_to_start_a_tool(monkeypatch, tmp_path):
         for call in (lambda: drive.open_playlist_review("f", "d"), lambda: channels.ChannelsApp.open_import(SimpleNamespace())):
             with pytest.raises(OSError):
                 call()
-    assert len(started) == 5
+    assert len(started) == 4
     assert all(c[:2] == [sys.executable, str(stc.HOST)] and "PipelineScript_" in c[2] for c in started), started
 
 

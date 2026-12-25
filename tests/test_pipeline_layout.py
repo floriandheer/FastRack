@@ -154,18 +154,6 @@ def test_grid_rows_give_banners_a_row_of_their_own():
     assert rows == [[0, 1], [2], [3, 4], [5]]
 
 
-def test_keyboard_rows_follow_the_layout_styles():
-    from ui_keyboard_navigator import KeyboardNavigatorMixin
-
-    class Nav(KeyboardNavigatorMixin):
-        CATEGORY_ORDER = ["VISUAL", "SANDBOX", "AUDIO"]
-        OPERATIONS_ORDER = ["BUSINESS", "DATA"]
-        _banner_keys = {"DATA"}
-
-    # Sandbox styled as a tile here: it pairs up; Data as a banner sits alone.
-    assert Nav()._category_grid_rows() == [[0, 1], [2], [3], [4]]
-
-
 def _bare_pipeline_tab(window, layout):
     """The Pipeline tab built on its own (no full Rack Settings dialog)."""
     from ui_settings_dialog import SettingsDialog

@@ -6,7 +6,7 @@ Author: Florian Dheer
 Description: Start the VitePress dev server (or run a production build) for a
 non-WordPress web project. In the hub it is a job in the bar at the bottom
 (shared_job.py), which shows npm's output, stops it, and opens the address the
-server gives in the browser. Started by the old hub or from a terminal it
+server gives in the browser. Started from a terminal it
 spawns a new console window, and opens the default VitePress URL.
 
 Usage:

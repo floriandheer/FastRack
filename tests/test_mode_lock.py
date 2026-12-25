@@ -47,13 +47,12 @@ def test_locked_tool_keeps_its_mode(tmp_path, module):
 
 @pytest.mark.parametrize("module", TOOLS)
 def test_hub_switch_respects_the_lock(tmp_path, monkeypatch, module):
-    import fastrack_hub_tk as hub
+    from hub_commands import HubCommands as cls
 
     mod = __import__(module)
     path = str(tmp_path / "cfg.json")
     real_config = mod.ConfigManager
     monkeypatch.setattr(mod, "ConfigManager", lambda: real_config(path))
-    cls = next(v for v in vars(hub).values() if isinstance(v, type) and hasattr(v, "_set_traktor_mode"))
     hub_like = object.__new__(cls)
 
     assert cls._set_traktor_mode(hub_like, module, "import") is True

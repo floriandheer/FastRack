@@ -18,10 +18,11 @@ import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+import shared_job
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_photo_import import (
     RAW_FOLDER_NAME, find_card_dcim, import_with_progress_window, load_delete_from_card,
-    plan_import, save_delete_from_card,
+    group_shots, plan_import, run_import, save_delete_from_card,
 )
 from shared_window_icon import apply_category_icon
 
@@ -122,11 +123,44 @@ class ImportFromCardDialog:
         self.root.destroy()
 
 
+def run_order(project_dir, wanted):
+    """Without a window: what was chosen on its page in FastRack. What is in the project by now is skipped."""
+    shared_job.on_stop(seconds=120)         # after the file it is on: that can be a long video
+    if not os.path.isdir(wanted["source"]):
+        shared_job.problem("The card is gone. Put it in again, then import once more.")
+        return 1
+    plan, chosen = plan_import(wanted["source"], project_dir), set(wanted["files"])
+    plan.copies = [(src, dest) for src, dest in plan.copies if src in chosen]
+    shots = len(group_shots(src for src, _dest in plan.copies))
+    logger.info(f"Importing {len(plan.copies)} file(s) from {plan.source} into {project_dir}"
+                f"{' (deleting from card)' if wanted['delete'] else ''}")
+    try:
+        done = run_import(plan, lambda i, total, name: (shared_job.progress(i - 1, total), print(name)), wanted["delete"])
+    except shared_job.Stopped:
+        return 1
+    for line in done.errors:
+        logger.warning(line)
+    said = [f"{shared_job.many(shots, 'shot')} imported ({shared_job.many(done.copied, 'file')})" if done.copied else "Nothing copied"]
+    if done.deleted:
+        said.append(f"{shared_job.many(done.deleted, 'file')} deleted from the card")
+    if done.protected:
+        said.append(f"{shared_job.many(done.protected, 'protected file')} left on the card")
+    if done.write_protected:
+        said.append("The card is locked, so everything is still on it")
+    if done.errors:
+        said.append(f"{shared_job.many(len(done.errors), 'file')} went wrong: {done.errors[0]}")
+    shared_job.result(". ".join(said), attention=bool(done.errors or done.write_protected))
+    return 0
+
+
 def main():
     setup_shared_logging("photo_import_card")
+    wanted = shared_job.order()
     if len(sys.argv) < 2 or not os.path.isdir(sys.argv[1]):
         logger.error("Usage: PipelineScript_Photo_ImportFromCard.py <project_folder>")
         sys.exit(1)
+    if wanted is not None:
+        sys.exit(run_order(os.path.normpath(sys.argv[1]), wanted))
 
     root = tk.Tk()
     apply_category_icon(root, "Photo")

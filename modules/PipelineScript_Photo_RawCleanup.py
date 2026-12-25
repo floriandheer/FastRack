@@ -2,15 +2,12 @@ import os
 import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+
+import shared_job
+from shared_logging import setup_logging
+from shared_raw_cleanup import find_orphans
+from shared_trash import BIN, TrashError, to_trash
 from shared_window_icon import apply_category_icon
-
-# Common RAW extensions (case-insensitive matching is used)
-RAW_EXTENSIONS = {
-    ".cr2", ".cr3", ".nef", ".arw", ".raf", ".orf",
-    ".rw2", ".dng", ".pef", ".srw", ".raw", ".3fr",
-}
-
-JPG_EXTENSIONS = {".jpg", ".jpeg"}
 
 
 class PhotoRawCleanup:
@@ -112,35 +109,7 @@ class PhotoRawCleanup:
         self.status_var.set("Scanning...")
         self.root.update_idletasks()
 
-        # Collect all files grouped by directory
-        jpg_stems_by_dir = {}  # dir -> set of lowercase stems
-        raw_files_by_dir = {}  # dir -> list of (full_path, stem_lower)
-
-        if self.recursive_var.get():
-            for dirpath, _, filenames in os.walk(folder):
-                self._index_dir(dirpath, filenames, jpg_stems_by_dir, raw_files_by_dir)
-        else:
-            try:
-                filenames = os.listdir(folder)
-            except OSError:
-                filenames = []
-            self._index_dir(folder, filenames, jpg_stems_by_dir, raw_files_by_dir)
-
-        # Find orphaned RAW files (no JPG with same stem in the same directory,
-        # or - for a RAW subfolder - in the project folder above it)
-        self.orphaned_files = []
-        for dirpath, raw_list in raw_files_by_dir.items():
-            jpg_stems = set(jpg_stems_by_dir.get(dirpath, set()))
-            if os.path.basename(os.path.normpath(dirpath)).lower() == "raw":
-                parent = os.path.dirname(os.path.normpath(dirpath))
-                if parent not in jpg_stems_by_dir:
-                    self._index_parent(parent, jpg_stems_by_dir)
-                jpg_stems |= jpg_stems_by_dir.get(parent, set())
-            for full_path, stem_lower in raw_list:
-                if stem_lower not in jpg_stems:
-                    self.orphaned_files.append(full_path)
-
-        self.orphaned_files.sort()
+        self.orphaned_files = find_orphans(folder, self.recursive_var.get()).files
 
         # Display results
         self.results_text.config(state=tk.NORMAL)
@@ -169,49 +138,20 @@ class PhotoRawCleanup:
 
         self.results_text.config(state=tk.DISABLED)
 
-    @staticmethod
-    def _index_dir(dirpath, filenames, jpg_stems_by_dir, raw_files_by_dir):
-        for fname in filenames:
-            ext = os.path.splitext(fname)[1].lower()
-            stem = os.path.splitext(fname)[0].lower()
-            if ext in JPG_EXTENSIONS:
-                jpg_stems_by_dir.setdefault(dirpath, set()).add(stem)
-            elif ext in RAW_EXTENSIONS:
-                full = os.path.join(dirpath, fname)
-                raw_files_by_dir.setdefault(dirpath, []).append((full, stem))
-
-    @staticmethod
-    def _index_parent(parent, jpg_stems_by_dir):
-        """Index JPGs of a RAW folder's parent (it may be outside the scan)."""
-        try:
-            names = os.listdir(parent)
-        except OSError:
-            names = []
-        jpg_stems_by_dir[parent] = {
-            os.path.splitext(n)[0].lower() for n in names
-            if os.path.splitext(n)[1].lower() in JPG_EXTENSIONS
-        }
-
     def delete_orphaned(self):
         if not self.orphaned_files:
             return
 
         count = len(self.orphaned_files)
-        if not messagebox.askyesno(
-            "Confirm Deletion",
-            f"Are you sure you want to permanently delete {count} RAW file(s)?\n\n"
-            "This cannot be undone."
-        ):
+        if not messagebox.askyesno("RAW Cleanup", f"Move {count} RAW file(s) to the {BIN}?"):
             return
 
-        deleted = 0
-        errors = []
-        for f in self.orphaned_files:
-            try:
-                os.remove(f)
-                deleted += 1
-            except OSError as e:
-                errors.append(f"{f}: {e}")
+        try:
+            errors = [f"{path}: {why}" for path, why in to_trash(self.orphaned_files)]
+        except TrashError as e:
+            messagebox.showerror("RAW Cleanup", str(e))
+            return
+        deleted = count - len(errors)
 
         self.orphaned_files.clear()
         self.delete_btn.config(state=tk.DISABLED)
@@ -231,7 +171,37 @@ class PhotoRawCleanup:
         self.results_text.config(state=tk.DISABLED)
 
 
+def run_order(wanted):
+    """Without a window: what was chosen on its page in FastRack, as far as those files still have no picture."""
+    logger = setup_logging("photo_raw_cleanup")
+    shared_job.on_stop(seconds=60)
+    there = set(find_orphans(wanted["folder"], wanted["recursive"]).files)
+    files = [f for f in wanted["files"] if f in there]
+    try:
+        failed = to_trash(files, lambda done, total: shared_job.progress(done, total))
+    except TrashError as e:
+        shared_job.problem(str(e))
+        return 1
+    except shared_job.Stopped:
+        shared_job.result(f"Stopped. What was deleted is in the {BIN}")
+        return 1
+    left = {path for path, _why in failed}
+    for path in files:
+        if path not in left:
+            logger.info(f"To the {BIN}: {path}")
+    for path, why in failed:
+        logger.warning(f"{path}: {why}")
+    skipped = len(wanted["files"]) - len(files)
+    shared_job.result(f"{shared_job.many(len(files) - len(failed), 'RAW file')} moved to the {BIN}"
+                      + (f", {len(failed)} could not be moved" if failed else "")
+                      + (f", {skipped} left alone: changed since you chose" if skipped else ""), attention=bool(failed or skipped))
+    return 0
+
+
 if __name__ == "__main__":
+    chosen = shared_job.order()
+    if chosen is not None:
+        sys.exit(run_order(chosen))
     initial_dir = sys.argv[1] if len(sys.argv) > 1 else None
     root = tk.Tk()
     apply_category_icon(root)

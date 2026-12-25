@@ -4,7 +4,7 @@ Windows brings a window to the front when it is clicked. The hub then becomes th
 over it stays in sight. Alt+Tab and its taskbar button do bring it to the front: then you ask for the hub itself.
 
 It isn't pushed down, only not lifted, and that matters: Windows hides the taskbar under a fullscreen window that has no other
-program over it on that monitor. Pushed to the bottom at every click and key, as the Tk hub used to do, it had the taskbar
+program over it on that monitor. Pushed to the bottom at every click and key, as an earlier version did, it had the taskbar
 over it all the time.
 """
 import ctypes

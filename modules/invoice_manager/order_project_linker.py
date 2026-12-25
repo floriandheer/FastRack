@@ -375,7 +375,7 @@ def merge_project_with_order(db, project_row: Dict, order_row: Dict, order: Dict
 # Document access — Project Details / Order Details / Invoice
 # ============================================================
 #
-# Used by the Project Tracker's details panel (fastrack_project_explorer.py)
+# Used by the Selected Project panel and record (project_commands.py)
 # to open a project's own documentation, for any category. Physical
 # projects linked to a WooCommerce order additionally get order details
 # and an invoice. Project Details lives in _LIBRARY, or the project root

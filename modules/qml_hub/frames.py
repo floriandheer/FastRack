@@ -1,0 +1,370 @@
+"""The one window every tool gets (ToolFrame.qml): its name, its settings in one line, a list to choose from, and one button.
+
+A Frame is one tool that is open, inside the hub or popped out. It looks at the disk on a thread and never changes anything itself:
+its button starts the tool's own script as a job (jobs.py), with what was chosen in a file (shared_job.write_order). So a long job
+can't freeze the hub, goes on when the page closes, and shows in the bar at the bottom like every other one.
+
+A tool gets a page by a class in photo_tools.py (or a file like it) that is listed in FRAMES, by the name of its script. Such a class
+says in look() what there is, in verb() what the button says and in order() what the script has to do. Only that: the rest is here.
+"""
+import os
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+
+import project_focus
+import shared_job
+from pipeline_categories import category_color
+from shared_logging import get_logger
+from shared_open_path import open_path
+from ui_pipeline_categories import PIPELINE_CATEGORIES
+from ui_script_runner import console_python
+
+from .runtime import RowsModel
+
+logger = get_logger("pipeline")
+FRAMES = {}                 # {name of the script: its Frame class}
+
+
+def frame_for(*scripts):
+    def add(cls):
+        FRAMES.update(dict.fromkeys(scripts, cls))
+        return cls
+    return add
+
+
+def has_frame(script):
+    return Path(script.get("path") or "").stem in FRAMES
+
+
+def size(count):
+    """1234567 as "1.2 MB"."""
+    for unit in ("bytes", "KB", "MB"):
+        if count < 1000:
+            break
+        count /= 1000
+    else:
+        unit = "GB"
+    return f"{count:.0f} {unit}" if unit == "bytes" or count >= 100 else f"{count:.1f} {unit}"
+
+
+def row(key, name, about="", detail="", path=""):
+    """One line of the list. path: what Enter opens."""
+    return {"key": key, "name": name, "about": about, "detail": detail, "path": path, "on": True}
+
+
+def option(name, kind, label, hint=""):
+    """One setting. kind: "folder" or "check"."""
+    return {"name": name, "kind": kind, "label": label, "hint": hint}
+
+
+@dataclass
+class Found:
+    """What look() saw. rows: to choose from. says: one line about it, empty: in place of the list. warn: that line is a warning.
+    off: nothing is chosen yet, because all of it at once is unlikely to be meant. facts: for verb() and order()."""
+    rows: list = field(default_factory=list)
+    says: str = ""
+    empty: str = ""
+    warn: bool = False
+    off: bool = False
+    facts: dict = field(default_factory=dict)
+
+
+class Frame(QObject):
+    changed = Signal()
+    front = Signal()                    # it was opened again: its window to the front
+    closed = Signal()
+    _looked = Signal(int, object)
+
+    OPTIONS = ()                        # option()s
+    WATCH = 0                           # ms: look again this often as long as there is nothing (a card that is put in)
+    TOO_SOON = 0.7                      # seconds: a second press was meant for what the button said before
+
+    def __init__(self, frames, ref, script, project, folder):
+        super().__init__(frames)
+        self._frames, self.ref, self.script = frames, ref, script
+        self.project, self.folder = project, folder
+        self.key = f"{project['id']}/{ref[2]}" if project else "/".join(filter(None, ref))
+        self.values = self.begin()
+        self.found, self.busy, self.popped_, self._at_it = Found(), True, False, False
+        self._off, self._known, self._turn, self._said, self._turned = set(), set(), 0, ("", ""), 0.0
+        self.job = frames.jobs.find(self.key)
+        self.rows_ = RowsModel(("key", "name", "about", "detail", "path", "on"), self, id_key="key")
+        self._looked.connect(self._accept)
+        self._watch = QTimer(self, interval=self.WATCH or 1000)
+        self._watch.timeout.connect(self._look_out)
+        if self.WATCH:
+            self._watch.start()
+        if self.job is not None:
+            self.job.changed.connect(self.changed)
+
+    # ----- what a tool says about itself
+
+    def begin(self):
+        """The values of its settings when it opens."""
+        return {}
+
+    def settled(self):
+        """The settings in one line."""
+        return ""
+
+    def look(self, values):
+        """What there is: a Found. On a thread, so it uses only what it gets and what never changes."""
+        raise NotImplementedError
+
+    def verb(self, chosen):
+        """What the button says for this many rows. "" when there is nothing to do."""
+        raise NotImplementedError
+
+    def order(self, chosen):
+        """For the script: what it has to do, with these rows. Remember the settings here."""
+        raise NotImplementedError
+
+    # ----- looking
+
+    @Slot()
+    def refresh(self, quiet=False):
+        """quiet: nobody asked, so what there is stays in use until the new one is known. The script looks for itself anyway."""
+        self._turn += 1
+        turn, values, self._at_it = self._turn, dict(self.values), True
+        if not quiet:
+            self.busy = True
+            self.changed.emit()
+
+        def work():
+            try:
+                found = self.look(values)
+            except Exception as why:
+                logger.exception(f"{self.script['name']} could not look at what there is")
+                found = Found(empty=f"This can't be read: {why}", warn=True)
+            try:
+                self._looked.emit(turn, found)
+            except RuntimeError:        # the page is gone
+                pass
+        threading.Thread(target=work, name="tool-look", daemon=True).start()
+
+    @Slot(int, object)
+    def _accept(self, turn, found):
+        if turn != self._turn:
+            return                      # a setting changed since: another look is under way
+        self.found, self.busy, self._at_it = found, False, False
+        there = {r["key"] for r in found.rows}
+        # What you chose stays; only what wasn't there before gets the usual answer.
+        self._off = (self._off & there) | (there - self._known if found.off else set())
+        self._known = there
+        self._draw()
+
+    def _look_out(self):
+        if not self._at_it and not self.found.rows and not self.running_:
+            self.refresh(quiet=True)
+
+    def _draw(self):
+        self.rows_.set_rows([{**r, "on": r["key"] not in self._off} for r in self.found.rows])
+        self.changed.emit()
+
+    @property
+    def chosen(self):
+        return [r["key"] for r in self.found.rows if r["key"] not in self._off]
+
+    # ----- what the page does
+
+    @Slot(str, "QVariant")
+    def put(self, name, value):
+        """A setting changed."""
+        if self.running_ or self.values.get(name) == value:
+            return
+        self.values[name], self._said = value, ("", "")
+        self.refresh()
+
+    @Slot(str)
+    def browse(self, name):
+        from tkinter import filedialog
+        picked = filedialog.askdirectory(title=next(o["label"] for o in self.OPTIONS if o["name"] == name), initialdir=self.values.get(name) or "")
+        if picked:
+            self.put(name, os.path.normpath(picked))
+
+    @Slot(str)
+    def tick(self, key):
+        if not self.running_:
+            self._off ^= {key}
+            self._draw()
+
+    @Slot()
+    def tickAll(self):
+        if not self.running_:
+            self._off = {r["key"] for r in self.found.rows} if not self._off else set()
+            self._draw()
+
+    @Slot(int)
+    def openRow(self, index):
+        path = self.rows_.get(index).get("path")
+        if path and not open_path(path):
+            self._frames.status(f"Could not open {os.path.basename(path)}", "error")
+
+    @Slot()
+    def go(self):
+        """Its button: do it, or Stop."""
+        if time.monotonic() - self._turned < self.TOO_SOON:
+            return
+        if self.running_:
+            self._frames.jobs.stop(self.job.id)
+            return
+        chosen = self.chosen
+        if self.busy or not self.verb(len(chosen)):
+            return
+        self._turned, self._said = time.monotonic(), ("", "")
+        command = [console_python(), self.script["path"], *([self.folder] if self.project else []), *shared_job.write_order(**self.order(chosen))]
+        self.job = self._frames.jobs.start(self.key, self.script["name"], command, about=self.about_, icon=self.script["icon"], color=self.color_,
+                                           project=self.project["id"] if self.project else "", again=self._frames.opener(self.ref, self.project))
+        self.job.changed.connect(self.changed)
+        if self.project:
+            project_focus.note_activity(self.project, f"Ran {self.script['name']}")
+        self.changed.emit()
+
+    def ended(self, job):
+        """Its job has: say how it went, and look what there is now."""
+        self._turned, self.job = time.monotonic(), None
+        self._said = (job.words, {"failed": "error", "attention": "warning", "stopped": "warning"}.get(job.state_, "good"))
+        self.refresh()
+
+    @Slot()
+    def close(self):
+        self._frames.close(self)
+
+    @Slot()
+    def popOut(self):
+        """In a window of its own, or back into the hub."""
+        self._frames.move(self)
+
+    # ----- what the page shows
+
+    @property
+    def running_(self):
+        return self.job is not None and self.job.running
+
+    @property
+    def about_(self):
+        return (self.project.get("project_name") or "") if self.project else ""
+
+    @property
+    def color_(self):
+        return category_color(PIPELINE_CATEGORIES[self.ref[0]]["category_key"])
+
+    @property
+    def button(self):
+        if self.running_:
+            return "Stopping\u2026" if self.job.state_ == "stopping" else "Stop"
+        return self.verb(len(self.chosen)) or self.verb(1).split(" ")[0]
+
+    title = Property(str, lambda s: s.script["name"], constant=True)
+    icon = Property(str, lambda s: s.script["icon"], constant=True)
+    color = Property(str, lambda s: s.color_, constant=True)
+    about = Property(str, lambda s: s.about_, constant=True)
+    hint = Property(str, lambda s: s.script.get("description", ""), constant=True)
+    removes = Property(bool, lambda s: s.button.startswith("Delete"), notify=changed)       # red
+    options = Property("QVariantList", lambda s: list(s.OPTIONS), constant=True)
+    rows = Property(QObject, lambda s: s.rows_, constant=True)
+    popped = Property(bool, lambda s: s.popped_, notify=changed)
+    now = Property("QVariantMap", lambda s: dict(s.values), notify=changed)
+    summary = Property(str, lambda s: s.settled(), notify=changed)
+    reading = Property(bool, lambda s: s.busy, notify=changed)
+    says = Property(str, lambda s: s.found.says, notify=changed)
+    empty = Property(str, lambda s: "Looking\u2026" if s.busy else s.found.empty, notify=changed)
+    warns = Property(bool, lambda s: s.found.warn, notify=changed)
+    picked = Property(int, lambda s: len(s.chosen), notify=changed)
+    green = Property(str, lambda s: s.button, notify=changed)
+    can = Property(bool, lambda s: s.running_ and s.job.state_ == "running" or not s.running_ and not s.busy and bool(s.verb(len(s.chosen))), notify=changed)
+    running = Property(bool, lambda s: s.running_, notify=changed)
+    progress = Property(str, lambda s: s.job.words if s.running_ else "", notify=changed)
+    part = Property(float, lambda s: s.job.part_ if s.running_ else -1.0, notify=changed)
+    result = Property(str, lambda s: s._said[0], notify=changed)
+    tone = Property(str, lambda s: s._said[1], notify=changed)
+
+
+class Frames(QObject):
+    """The tools that are open: at most one inside the hub, and any number popped out."""
+    changed = Signal()
+    popAsked = Signal(QObject)          # give this one a window
+
+    def __init__(self, jobs, status, folder_of, parent=None):
+        """folder_of(project): where it is on the disk."""
+        super().__init__(parent)
+        from . import photo_tools       # noqa: F401  fills FRAMES
+        self.jobs, self.status, self._folder_of = jobs, status, folder_of
+        self._inside, self._popped = None, []
+        jobs.ended.connect(self._ended)
+
+    @property
+    def open_ones(self):
+        return [*([self._inside] if self._inside else []), *self._popped]
+
+    def opener(self, ref, project):
+        return lambda: self.open(ref, project)
+
+    def open(self, ref, project=None):
+        """The page of this tool, for this project if it works on one. An open one comes to the front."""
+        from ui_pipeline_categories import resolve_tool_ref
+        script = resolve_tool_ref(ref)[3]
+        key = f"{project['id']}/{ref[2]}" if project else "/".join(filter(None, ref))
+        there = next((f for f in self.open_ones if f.key == key), None)
+        if there is None:
+            self.leave()
+            there = self._inside = FRAMES[Path(script["path"]).stem](self, ref, script, project, self._folder_of(project) if project else "")
+            there.refresh()
+        there.front.emit()
+        self.changed.emit()
+        return there
+
+    @Slot()
+    def leave(self):
+        """You go somewhere else in the hub. Its job goes on in the bar."""
+        if self._inside is not None:
+            self.close(self._inside)
+
+    def close(self, frame):
+        if frame not in self.open_ones:
+            return
+        if frame is self._inside:
+            self._inside = None
+        else:
+            self._popped.remove(frame)
+        frame._turn += 1                # what it still reads is not for anyone
+        frame._watch.stop()
+        self.changed.emit()
+        frame.closed.emit()
+        frame.deleteLater()
+
+    def move(self, frame):
+        if frame is self._inside:
+            self._inside, frame.popped_ = None, True
+            self._popped.append(frame)
+            frame.changed.emit()
+            self.changed.emit()
+            self.popAsked.emit(frame)
+        elif frame in self._popped:
+            self.leave()
+            self._popped.remove(frame)
+            self._inside, frame.popped_ = frame, False
+            frame.changed.emit()
+            self.changed.emit()
+
+    @Slot()
+    def refresh(self):
+        if self._inside is not None:
+            self._inside.refresh()
+
+    def look_again(self):
+        """You come back to FastRack: files may have changed."""
+        for frame in self.open_ones:
+            if not frame.running_ and not frame._at_it:
+                frame.refresh(quiet=True)
+
+    def _ended(self, job):
+        for frame in self.open_ones:
+            if frame.key == job.key:
+                frame.ended(job)
+
+    current = Property(QObject, lambda s: s._inside, notify=changed)

@@ -34,7 +34,7 @@ class Overview(QObject):
         self.auto = bool(s.get(SETTING_AUTO, True))
         self.recent_days = int(s.get(SETTING_RECENT, project_focus.DEFAULT_RECENT_DAYS))
         self.few = int(s.get(SETTING_FEW, project_focus.DEFAULT_FEW))
-        self.category = ALL                 # each time you come home; the Tk hub remembers its own filter
+        self.category = ALL                 # each time you come home
         self.board, self.selected_id = None, ""
         self.shown = False                  # the board is in front (set by the hub)
         tracker.worked.connect(self._worked)
