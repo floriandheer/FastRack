@@ -25,7 +25,7 @@ ApplicationWindow {
         return row && row.command ? "R: " + row.text + "  \u00b7  " : ""
     }
     readonly property string keysHere: jobPanel.opened ? "Left / Right + Enter: its buttons  \u00b7  Up / Down: scroll" + (hub.jobs.count > 1 ? "  \u00b7  J: the next job" : "") + "  \u00b7  Esc: close"
-      : creating ? "Ctrl+Enter: create  \u00b7  Esc: cancel"
+      : creating ? "Ctrl+Enter: create  \u00b7  " + (hub.creation.subtypes.length > 1 ? "Ctrl+1 to " + hub.creation.subtypes.length + ": the kind  \u00b7  " : "") + "Esc: back"
       : working ? (toolPage.item ? toolPage.item.keysHere + "  \u00b7  " : "") + "Ctrl+K: find anything  \u00b7  F1: help"
       : (hub.backLabel ? "Backspace: back to " + hub.backLabel + "  \u00b7  " : "") + green + (
         hub.view === "projects" ? "Arrows + Enter: select and open  \u00b7  Shift+Enter: more  \u00b7  F: star  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual

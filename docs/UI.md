@@ -24,6 +24,8 @@ windows in the new colours.
    deletes, Stop while it runs. Smaller grey buttons beside it are for what goes before it (*Look what changes*). A long list has a
    search box, a print shows its paper beside the list, and *More…* opens the tool's own window for what is rarely needed.
    It opens inside the hub and can pop out to the other screen.
+   New project (`NewProject.qml`) looks the same, for every kind of project: one line per thing you fill in, its name on the left.
+   Fields have a fixed width: a field in a layout that is as wide as its text moves everything while you type.
 5. **Jobs run in the bar at the bottom.** It shows progress and the result, and can stop them. No console, no "Done" box. What went
    well leaves by itself, what went wrong stays until you click it away, and a click shows what the job printed.
 6. **One Settings page, with search, that saves by itself. [4]**
@@ -80,7 +82,7 @@ A click selects, a double-click or Enter opens, a right-click shows the rest, Es
 | Red | takes something away, or went wrong | `error` |
 | Amber | needs attention | `warning` |
 | Grey | everything else | `button`, `card`, `raised`, `line`, `muted` |
-| A category's own colour | its tile, its icons and the bar over its New Project form, nothing else | from `pipeline_categories.py` |
+| A category's own colour | its tile and its icons, nothing else | from `pipeline_categories.py` |
 
 - Every colour is in `Theme.qml`, once for dark and once for light mode. Don't write one anywhere else (`tests/test_ui_rules.py`
   looks for them). A word or sign always says
