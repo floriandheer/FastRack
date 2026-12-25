@@ -20,6 +20,7 @@ from tkinter import filedialog, ttk
 from typing import Dict, List, Optional
 
 import shared_dialogs as dialogs
+import shared_job
 import shared_musicbee_playlists as mb
 from shared_appdata import get_appdata_path
 from shared_logging import get_logger, setup_logging as setup_shared_logging
@@ -589,25 +590,51 @@ class CleanupApp:
             filetypes=[("CSV", "*.csv")])
         if not path:
             return
-        data = self.scan_data
-        with open(path, "w", newline="", encoding="utf-8-sig") as f:
-            w = csv.writer(f)
-            w.writerow(["Section", "Artist or playlist", "Title or problem", "Album or entry", "Path or fix"])
-            for r in self.rows.values():
-                w.writerow(["Playlist", r.playlist, r.problem,
-                            f"{r.entry}  [{r.detail.as_text()}]" if r.detail else r.entry, r.fix_text])
-            for t in data.missing:
-                w.writerow(["Missing file", t.artist, t.title, t.album, t.path])
-            for group in data.dup_songs:
-                for t in group:
-                    w.writerow(["Song in several files", t.artist, t.title, t.album, t.path])
-            for name in data.empty:
-                w.writerow(["Empty playlist", name, "", "", ""])
+        write_report(path, self.scan_data, self.rows.values())
         self.status_var.set(f"Report saved to {path}")
+
+
+def write_report(path: str, data: mb.FullScan, rows) -> None:
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["Section", "Artist or playlist", "Title or problem", "Album or entry", "Path or fix"])
+        for r in rows:
+            w.writerow(["Playlist", r.playlist, r.problem,
+                        f"{r.entry}  [{r.detail.as_text()}]" if r.detail else r.entry, r.fix_text])
+        for t in data.missing:
+            w.writerow(["Missing file", t.artist, t.title, t.album, t.path])
+        for group in data.dup_songs:
+            for t in group:
+                w.writerow(["Song in several files", t.artist, t.title, t.album, t.path])
+        for name in data.empty:
+            w.writerow(["Empty playlist", name, "", "", ""])
+
+
+def run_order(rows: List[dict]) -> int:
+    """Applies the fixes chosen on the page in FastRack (qml_hub/audio_tools.py)."""
+    try:
+        done = mb.apply_edits(mb.edits_from_rows(mb.FixRow(**row, checked=True) for row in rows), apply=True)
+    except mb.MusicBeeRunningError:
+        shared_job.problem("MusicBee is open, and would write its playlists over the fixes. Close it first.")
+        return 1
+    except Exception as e:
+        logger.exception("Fix failed")
+        shared_job.problem(f"Not everything is fixed: {e}. The playlists as they were are in {mb.default_backup_root()}")
+        return 1
+    for file, why in done.skipped:
+        print(f"{file} is left alone: {why}")
+    if done.backup_dir:
+        print(f"The playlists as they were: {done.backup_dir}")
+    shared_job.result(shared_job.numbers(**{"playlists changed": len(done.files_changed), "entries replaced": done.replaced,
+                                            "removed": done.removed + done.dropped, "playlists left alone": len(done.skipped)}), attention=bool(done.skipped))
+    return 0
 
 
 def main() -> int:
     setup_shared_logging("musicbee_cleanup")
+    order = shared_job.order()
+    if order is not None:
+        return run_order(**order)
     root = tk.Tk()
     apply_category_icon(root)
     CleanupApp(root)

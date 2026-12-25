@@ -101,6 +101,7 @@ class Frame(QObject):
     FIND = False                        # True: a box to search the list, for a long one
     UNFOLDED = False                    # True: the settings are open, because they are chosen each time
     MORE = ""                           # what its own window has that this page hasn't: a button opens it
+    LOOK_AGAIN = True                   # False: when you come back to FastRack it doesn't look again by itself, because that takes long
     WATCH = 0                           # ms: look again this often as long as there is nothing (a card that is put in)
     TOO_SOON = 0.7                      # seconds: a second press was meant for what the button said before
 
@@ -170,6 +171,10 @@ class Frame(QObject):
         """What the button says for this many rows. "" when there is nothing to do."""
         raise NotImplementedError
 
+    def idle(self):
+        """What the button says when it can't do anything now. "": then there is no button."""
+        return self.verb(1).split(" ")[0]
+
     def order(self, chosen):
         """For the script: what it has to do, with these rows. Remember the settings here."""
         raise NotImplementedError
@@ -206,12 +211,14 @@ class Frame(QObject):
     def _accept(self, turn, found):
         if turn != self._turn:
             return                      # a setting changed since: another look is under way
-        before = self.options_()
+        before, had = self.options_(), bool(self.chosen)
         self.found, self.busy, self._at_it = found, False, False
         there = {r["key"] for r in found.rows}
         # What you chose stays; only what wasn't there before gets the usual answer.
         self._off = (self._off & there) | {r["key"] for r in found.rows if r["key"] not in self._known and (found.off or not r["on"])}
         self._known = there
+        if self.ONE and had and there and there <= self._off:
+            self._off.discard(found.rows[0]["key"])         # what was chosen is done
         self._draw()
         if self.options_() != before:
             self.turned.emit()
@@ -366,7 +373,7 @@ class Frame(QObject):
     def button(self):
         if self.running_:
             return "Stopping\u2026" if self.job.state_ == "stopping" else "Stop"
-        return self.verb(len(self.chosen)) or self.verb(1).split(" ")[0]
+        return self.verb(len(self.chosen)) or self.idle()
 
     title = Property(str, lambda s: s.script["name"], constant=True)
     icon = Property(str, lambda s: s.script["icon"], constant=True)
@@ -412,7 +419,7 @@ class Frames(QObject):
     def __init__(self, jobs, status, folder_of, open_tool, parent=None):
         """folder_of(project): where it is on the disk. open_tool(script, args): opens the window it has by itself."""
         super().__init__(parent)
-        from . import music_tools, paper_tools, photo_tools      # noqa: F401  they fill FRAMES
+        from . import music_tools, paper_tools, photo_tools, visual_tools      # noqa: F401  they fill FRAMES
         self.jobs, self.status, self._folder_of, self.open_tool = jobs, status, folder_of, open_tool
         self._inside, self._popped = None, []
         jobs.ended.connect(self._ended)
@@ -493,7 +500,7 @@ class Frames(QObject):
     def look_again(self):
         """You come back to FastRack: files may have changed."""
         for frame in self.open_ones:
-            if not frame.running_ and not frame._at_it:
+            if frame.LOOK_AGAIN and not frame.running_ and not frame._at_it:
                 frame.refresh(quiet=True)
 
     def _ended(self, job):

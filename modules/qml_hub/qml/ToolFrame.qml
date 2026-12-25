@@ -207,6 +207,7 @@ FocusScope {
             }
             FlatButton {
                 objectName: "toolGo"
+                visible: text !== ""
                 implicitWidth: Math.max(170, implicit.advanceWidth + 40); implicitHeight: 34; bold: true
                 text: page.frame.green; enabledLook: page.frame.can
                 base: page.frame.running ? Theme.button : page.frame.removes ? Theme.close : Theme.green
