@@ -207,7 +207,8 @@ def test_the_hub_passes_a_tools_own_arguments(monkeypatch):
     fake = SimpleNamespace(
         update_status=lambda *a, **k: None,
         config_manager=SimpleNamespace(get_script_config=lambda c, k: {},
-                                       update_script_config=lambda *a: None))
+                                       update_script_config=lambda *a: None),
+        _start_tool=lambda *a: hub_commands.HubCommands._start_tool(fake, *a))
     hub_commands.HubCommands.run_script(fake, "BUSINESS", "channel_hyphenv", "CHANNELS")
     assert ran == [("PipelineScript_Business_Channels.py", ["--channel", "hyphenv"])]
 

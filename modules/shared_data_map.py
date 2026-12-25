@@ -191,7 +191,8 @@ def _tool_ref(raw) -> Optional[List]:
     if not isinstance(raw, (list, tuple)) or len(raw) != 3 or not raw[0] or not raw[2]:
         return None
     cat, sub, key = raw
-    return [str(cat).upper(), str(sub).upper() if sub else None, str(key)]
+    from pipeline_categories import current_tool_ref
+    return current_tool_ref([str(cat).upper(), str(sub).upper() if sub else None, str(key)])
 
 
 def _str(item, field) -> str:

@@ -57,7 +57,7 @@ Flickable {
                             Row {
                                 anchors.centerIn: parent
                                 spacing: tile.banner ? 12 : 7
-                                Glyph { id: mark; anchors.verticalCenter: parent.verticalCenter; text: tile.modelData.icon; size: tile.banner ? 24 : 20; color: tile.on ? Theme.light ? Theme.on(tile.modelData.color) : "white" : Theme.tint(tile.modelData.color) }
+                                Glyph { id: mark; anchors.verticalCenter: parent.verticalCenter; text: tile.modelData.icon; size: tile.banner ? 24 : 20; color: tile.on ? Theme.light ? Theme.on(tile.modelData.color) : Theme.onColor : Theme.tint(tile.modelData.color) }
                                 Text { anchors.verticalCenter: parent.verticalCenter; width: Math.min(implicitWidth, tile.width - mark.width - parent.spacing - 6); elide: Text.ElideRight
                                        text: tile.banner ? tile.modelData.name.toUpperCase() : tile.modelData.name; color: tile.on ? Theme.on(tile.modelData.color) : Theme.fg; font { pixelSize: tile.banner ? 16 : 13; bold: true } }
                             }
@@ -133,7 +133,7 @@ Flickable {
                                     readonly property bool on: entry.modelData.mode === modelData[0]
                                     x: 1; y: 1 + index * 15; width: 30; height: 15; radius: 3
                                     color: on ? modelData[2] : "transparent"
-                                    Text { anchors.centerIn: parent; text: half.modelData[1]; color: half.on ? Theme.bg : entry.modelData.locked ? Theme.off : Theme.fg; font { pixelSize: 10; bold: half.on } }
+                                    Text { anchors.centerIn: parent; text: half.modelData[1]; color: half.on ? Theme.bg : entry.modelData.locked ? Theme.off : Theme.fg; font { pixelSize: 11; bold: half.on } }
                                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (entry.modelData.locked) flash.restart(); else bar.hub.setMode(entry.index, half.modelData[0]) }
                                 }
                             }

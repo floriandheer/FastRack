@@ -18,22 +18,27 @@ ApplicationWindow {
                                  : extra.item && extra.item.side ? extra.item.side : null
 
     // The keys that do something here, in the bar at the bottom.
-    readonly property string usual: "WASD: panels  \u00b7  Q / E: fold panels  \u00b7  F1: help"
-    readonly property string keysHere: (hub.backLabel && !creating ? "Backspace: back to " + hub.backLabel + "  \u00b7  " : "") + (
-        creating ? "Ctrl+Enter: create  \u00b7  Esc: cancel"
-        : hub.view === "projects" ? "Arrows + Enter: select and open  \u00b7  F: star  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual
-        : hub.view === "overview" ? "Arrows: project and category  \u00b7  Enter: show in its category  \u00b7  G: its folder  \u00b7  F: star  \u00b7  " + usual
-        : hub.view === "sandbox" ? "Arrows + Enter: select and open  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual
-        : hub.view === "data" ? "Arrows + Enter: select and edit  \u00b7  " + usual
+    readonly property string usual: "Ctrl+K: find anything  \u00b7  WASD: panels  \u00b7  Q / E: fold panels  \u00b7  F1: help"
+    readonly property string green: {            // what R does
+        const row = side && side.chosen ? side.p.green : null
+        return row && row.command ? "R: " + row.text + "  \u00b7  " : ""
+    }
+    readonly property string keysHere: jobPanel.opened ? "Left / Right + Enter: its buttons  \u00b7  Up / Down: scroll" + (hub.jobs.count > 1 ? "  \u00b7  J: the next job" : "") + "  \u00b7  Esc: close"
+      : creating ? "Ctrl+Enter: create  \u00b7  Esc: cancel"
+      : (hub.backLabel ? "Backspace: back to " + hub.backLabel + "  \u00b7  " : "") + green + (
+        hub.view === "projects" ? "Arrows + Enter: select and open  \u00b7  Shift+Enter: more  \u00b7  F: star  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual
+        : hub.view === "overview" ? "Arrows: project and category  \u00b7  Enter: its folder  \u00b7  Shift+Enter: more  \u00b7  F: star  \u00b7  " + usual
+        : hub.view === "sandbox" ? "Arrows + Enter: select and open  \u00b7  Shift+Enter: more  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual
+        : hub.view === "data" ? "Arrows + Enter: select and edit  \u00b7  Shift+Enter: more  \u00b7  " + usual
         : hub.business.apart ? "Enter: show Business  \u00b7  Ctrl+D: put it back here  \u00b7  " + usual
-        : "Left / Right: section  \u00b7  Down: into it, Esc: back  \u00b7  / : search  \u00b7  Ctrl+D: pop out  \u00b7  Q: fold the sidebar  \u00b7  F1: help")
+        : "Left / Right: section  \u00b7  Down: into it, Esc: back  \u00b7  / : search  \u00b7  Ctrl+D: pop out  \u00b7  Ctrl+K: find anything  \u00b7  Q: fold the sidebar  \u00b7  F1: help")
 
     width: 1400; height: 900
     minimumWidth: 900; minimumHeight: 600
     title: "FastRack"
     flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowSystemMenuHint | Qt.WindowMinMaxButtonsHint | Qt.WindowCloseButtonHint
     color: Theme.bg
-    onClosing: hub.closing()
+    onClosing: close => { if (hub.mayClose()) hub.closing(); else close.accepted = false }
     property bool shown: false
     onVisibleChanged: if (visible) shown = true
     // A Mac's green button goes from fullscreen to a normal window.
@@ -59,6 +64,7 @@ ApplicationWindow {
     function activate(shift) {
         if (panel === "tools") hub.runTool(tool, shift)
         else if (panel === "side" && side) side.press(shift)
+        else if (panel === "content" && shift && side) side.openMore(false)
         else if (panel === "content" && page) page.activate()
     }
     function openDeck(pid) {
@@ -70,6 +76,12 @@ ApplicationWindow {
     }
     function selectedAction(name) { if (hub.view === "overview" || hub.view === "projects") hub.tracker.do(name) }
     function back() { if (hub.backLabel) { hub.goBack(); enter("content") } }
+    function find() {
+        if (findBox.opened) { findBox.close(); return }
+        if (!hub.toFront()) return
+        jobPanel.close()
+        findBox.open()
+    }
 
     Binding { target: Theme; property: "light"; value: root.hub.light }
     Binding { target: Theme; property: "mac"; value: root.hub.mac }
@@ -79,6 +91,9 @@ ApplicationWindow {
     Loader { active: root.hub.dialogs.over !== null; sourceComponent: QuestionWindow { dialogs: root.hub.dialogs } }
     Loader { active: root.hub.business.apart; sourceComponent: BusinessWindow { hub: root.hub } }
     FormDialog { forms: root.hub.forms; onClosedAgain: Qt.callLater(root.home) }
+    JobPanel { id: jobPanel; objectName: "jobPanel"; hub: root.hub; above: root.footer.height; onClosedAgain: Qt.callLater(root.home) }
+    Connections { target: root.hub.jobs; function onShowAsked() { jobPanel.toggle() } }
+    FindBox { id: findBox; hub: root.hub; onChosen: panel => { if (panel) root.enter(panel) } }
     Connections { target: root.hub.tracker; function onDeckRequested(pid) { root.openDeck(pid) } }
     Connections {
         target: root.hub
@@ -130,15 +145,20 @@ ApplicationWindow {
                 case Qt.Key_E: hub.tracker.setSetting("details_collapsed", root.sideOpen); if (!root.sideOpen && root.panel === "side") root.enter("content"); break
                 case Qt.Key_T: if (hub.view === "projects") hub.tracker.setSetting("view_mode", hub.tracker.gridView ? "list" : "grid"); else if (root.page && root.page.toggleView) root.page.toggleView(); break
                 case Qt.Key_F: if (hub.view === "projects" || hub.view === "overview") hub.tracker.star(); break
+                case Qt.Key_R: if (root.side && root.side.source && !event.isAutoRepeat) root.side.source.do("green"); break
+                case Qt.Key_Menu: if (root.side && root.side.openMore) root.side.openMore(false); break
                 case Qt.Key_G: case Qt.Key_0: hub.view === "overview" ? hub.tracker.do("open") : hub.openCategoryFolder(); break
                 case Qt.Key_N: case Qt.Key_Period: hub.openNotes(); break
+                case Qt.Key_J: if (hub.jobs.count) jobPanel.open(); break
                 case Qt.Key_Backspace: root.back(); break
                 case Qt.Key_Slash: if (root.page && root.page.search) root.page.search(); break
                 default: event.accepted = false
             }
         }
     }
-    component Hot: Shortcut { enabled: !root.hub.dialogs.current.kind && !root.hub.forms.spec.title }
+    component Hot: Shortcut { enabled: !root.hub.dialogs.current.kind && !root.hub.forms.spec.title && !findBox.opened }
+    // Also from the windows beside the hub: Business, a project's pop-out, Settings.
+    Shortcut { sequence: "Ctrl+K"; context: Qt.ApplicationShortcut; enabled: !root.hub.dialogs.current.kind && !root.hub.forms.spec.title && !root.creating; onActivated: root.find() }
     Hot { sequence: "F1"; onActivated: root.hub.openHelp() }
     Hot { sequences: Theme.mac ? ["F5", "Ctrl+R"] : ["F5"]; onActivated: root.hub.refresh() }
     Hot { sequence: Theme.mac ? "Meta+Ctrl+F" : "F11"; onActivated: if (root.hub.f11Pressed()) root.visibility = root.visibility === Window.FullScreen ? Window.Maximized : Window.FullScreen }
@@ -159,11 +179,27 @@ ApplicationWindow {
             Text { text: "FASTRACK"; color: Theme.fg; font { pixelSize: 20; bold: true } }
             Text { text: root.hub.version; color: Theme.muted; font.pixelSize: 13 }
             Item { Layout.fillWidth: true }
+            Rectangle {
+                id: findButton
+                objectName: "findButton"
+                Layout.preferredWidth: 340; Layout.minimumWidth: 110; Layout.fillWidth: true; Layout.maximumWidth: 340
+                implicitHeight: 30; radius: 5
+                opacity: root.creating ? 0.45 : 1
+                color: findArea.containsMouse ? Theme.hover : Theme.field
+                border.color: Theme.line
+                Text { anchors { left: parent.left; leftMargin: 12; right: findKeys.left; rightMargin: 8; verticalCenter: parent.verticalCenter }
+                       elide: Text.ElideRight; text: "Find or start anything"; color: Theme.dim; font.pixelSize: 13 }
+                Text { id: findKeys; anchors { right: parent.right; rightMargin: 10; verticalCenter: parent.verticalCenter }
+                       text: Theme.keys("Ctrl+K"); color: Theme.dim; font.pixelSize: 12 }
+                MouseArea { id: findArea; anchors.fill: parent; enabled: !root.creating; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                            onEntered: root.hub.set_hint("Projects, tools, folders and settings, the last jobs first"); onExited: root.hub.set_hint(""); onClicked: root.find() }
+            }
+            Item { Layout.fillWidth: true }
             FlatButton { text: "Refresh"; hint: "Refresh what's on screen (F5)"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.refresh() }
             FlatButton { objectName: "theme"; text: Theme.light ? "Dark mode" : "Light mode"; hint: "Switch between dark and light colours"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.setLight(!root.hub.light) }
             FlatButton { text: "Settings"; hint: "Settings (Ctrl+,)"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.openSettings("") }
             FlatButton { text: "Help"; hint: "Keyboard shortcuts (F1)"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.openHelp() }
-            FlatButton { objectName: "exit"; visible: root.visibility === Window.FullScreen; text: "Exit"; base: "#8e2a2a"; onClicked: root.close() }
+            FlatButton { objectName: "exit"; visible: root.visibility === Window.FullScreen; text: "Exit"; base: Theme.close; onClicked: root.close() }
         }
     }
 
@@ -187,37 +223,35 @@ ApplicationWindow {
                         onEntered: root.hub.set_hint("Open the logs folder (Ctrl+L)"); onExited: root.hub.set_hint(""); onClicked: root.hub.openLogs() }
         }
         Text {
+            id: jobsText
+            objectName: "jobs"
+            visible: root.hub.jobs.count > 0
+            anchors { left: logs.right; leftMargin: 24 }
+            height: 36; verticalAlignment: Text.AlignVCenter
+            text: "Jobs"; color: jobsArea.containsMouse ? Theme.fg : Theme.muted; font.pixelSize: 13
+            MouseArea { id: jobsArea; anchors { fill: parent; margins: -4 } hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onEntered: root.hub.set_hint("What ran, and what it said (J)"); onExited: root.hub.set_hint(""); onClicked: jobPanel.toggle() }
+        }
+        JobBar { id: jobBar; hub: root.hub; y: 5; anchors { left: jobsText.right; leftMargin: 14 } room: (root.width - x) * 0.7 }
+        Text {
             objectName: "keysHere"
-            anchors { left: logs.right; leftMargin: 40; right: parent.right; rightMargin: 20 }
+            anchors { left: jobsText.visible ? jobBar.right : logs.right; leftMargin: 26; right: parent.right; rightMargin: 20 }
             height: 36; verticalAlignment: Text.AlignVCenter; horizontalAlignment: Text.AlignRight
             elide: Text.ElideRight; textFormat: Text.PlainText
-            text: Theme.keys(root.hub.hint || !root.hub.logOpen && root.hub.lastLine || root.keysHere)
-            color: Theme.muted; font.pixelSize: 12
+            text: Theme.keys(root.hub.hint || says && root.hub.lastLine || root.keysHere)
+            color: says && !root.hub.hint ? ({error: Theme.error, warning: Theme.warning})[root.hub.lastKind] || Theme.muted : Theme.muted; font.pixelSize: 12
+            // A new line of the log shows for a while, then the keys again.
+            property bool says: false
+            readonly property int lines: root.hub.log.count
+            onLinesChanged: { says = !root.hub.logOpen; lineTime.interval = root.hub.lastKind === "error" ? 60000 : 10000; lineTime.restart() }
+            Timer { id: lineTime; objectName: "lineTime"; onTriggered: parent.says = false }
         }
         Rectangle { anchors { fill: logView; leftMargin: -10; topMargin: -8; bottomMargin: -8 } color: Theme.bg; visible: logView.visible }
-        ListView {
+        LogView {
             id: logView
             anchors { fill: parent; topMargin: 44; leftMargin: 30; rightMargin: 20; bottomMargin: 18 }
             visible: root.hub.logOpen
             model: visible ? root.hub.log : null
-            clip: true
-            ScrollBar.vertical: ScrollBar {}
-            onCountChanged: Qt.callLater(positionViewAtEnd)
-            delegate: Item {
-                id: entry
-                required property string time
-                required property string line
-                required property string kind
-                width: ListView.view.width - 20; height: message.height
-                Text { text: "[" + entry.time + "]"; color: Theme.muted; font: message.font }
-                Text {
-                    id: message
-                    x: 78; width: parent.width - 78; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                    text: Theme.keys(entry.line)
-                    color: ({success: Theme.good, warning: Theme.warning, error: Theme.error})[entry.kind] || Theme.fg
-                    font { family: Theme.mono; pixelSize: 12 }
-                }
-            }
         }
     }
 
@@ -239,8 +273,8 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Rectangle { z: 3; width: 3; height: parent.height; color: Theme.accent; visible: root.panel === "content" && !root.creating }
-            OverviewPage { id: overview; anchors { fill: parent; margins: 20 } visible: root.hub.view === "overview"; hub: root.hub; onTouched: root.enter("content") }
-            ProjectsPage { id: projects; anchors { fill: parent; margins: 20 } visible: root.hub.view === "projects" && !root.creating; hub: root.hub; onTouched: root.enter("content"); onBack: root.back() }
+            OverviewPage { id: overview; anchors { fill: parent; margins: 20 } visible: root.hub.view === "overview"; hub: root.hub; onTouched: root.enter("content"); onMoreAsked: at => { details.pointer = at; details.openMore(true) } }
+            ProjectsPage { id: projects; anchors { fill: parent; margins: 20 } visible: root.hub.view === "projects" && !root.creating; hub: root.hub; onTouched: root.enter("content"); onBack: root.back(); onMoreAsked: at => { details.pointer = at; details.openMore(true) } }
             Loader {
                 id: extra
                 anchors.fill: parent
@@ -261,6 +295,6 @@ ApplicationWindow {
             }
         }
 
-        DetailsPanel { id: details; Layout.fillHeight: true; hub: root.hub; visible: root.hub.view === "overview" || root.hub.view === "projects" && !root.creating; open: root.sideOpen; active: visible && root.panel === "side" }
+        DetailsPanel { id: details; Layout.fillHeight: true; hub: root.hub; visible: root.hub.view === "overview" || root.hub.view === "projects" && !root.creating; open: root.sideOpen; active: visible && root.panel === "side"; onKeysFree: root.home() }
     }
 }

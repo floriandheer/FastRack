@@ -10,6 +10,7 @@ import urllib.parse
 import subprocess
 import tempfile
 
+import shared_job
 from shared_musicbee_playlists import merge_track_ids
 from traktor_sync_config import VALID_EXTENSIONS, source_changed_since_export
 from traktor_sync_names import plan_destinations, record_names
@@ -454,12 +455,15 @@ class LibraryUpdateMixin:
     def create_path_mapping(self, tracks, dj_library, convert_to_flac=True):
         """The file in the DJ library of every track (see traktor_sync_names), without copying anything.
         Used by the sync, Export XML and Update Tags. Empty when cancelled."""
+        def progress(done, total):
+            shared_job.progress(done, total, f"Checking file names: {done} of {total}")
+            if done % 20 == 0 or done == total:
+                self.status_var.set(f"Checking file names: {done}/{total}")
         return plan_destinations(
             tracks, dj_library, convert_to_flac, self.get_track_title,
             expected=self._keep_expected,
             cancelled=lambda: self.cancel_requested,
-            progress=lambda done, total: done % 20 and done != total or self.status_var.set(
-                f"Checking file names: {done}/{total}"))
+            progress=progress)
 
     def update_dj_library(self, tracks, dj_library, skip_existing=True, convert_to_flac=True, preserve_album_art=True, source_path_to_playlists=None):
         """Update the DJ Library by copying tracks and optionally converting to FLAC with album art.
@@ -500,6 +504,7 @@ class LibraryUpdateMixin:
             for i, track_path in enumerate(track_list):
                 if self.cancel_requested:
                     break
+                shared_job.progress(i, total_tracks)
                 try:
                     file_ext = os.path.splitext(track_path)[1].lower()
                     dest_path = plan[track_path]
@@ -639,6 +644,7 @@ class LibraryUpdateMixin:
             except:
                 pass
         
+        self.counts = {"copied": copied_count, "unchanged": skipped_count, "failed": error_count}
         self.append_to_text_widget(self.sync_text, f"\n=== UPDATE SUMMARY ===\n")
         self.append_to_text_widget(self.sync_text, f"Total tracks processed: {total_tracks}\n")
         self.append_to_text_widget(self.sync_text, f"Files copied: {copied_count}\n")

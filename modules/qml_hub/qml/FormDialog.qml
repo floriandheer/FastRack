@@ -160,7 +160,7 @@ Popup {
             Item { Layout.fillWidth: true }
             Text { text: Theme.keys("Ctrl+Enter: save  \u00b7  Esc: cancel"); color: Theme.dim; font.pixelSize: 11 }
             FlatButton { text: "Cancel"; onClicked: form.done("") }
-            FlatButton { text: "Save"; base: Theme.primary; onClicked: form.done("save") }
+            FlatButton { text: "Save"; base: Theme.green; onClicked: form.done("save") }
         }
     }
 }

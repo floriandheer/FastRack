@@ -499,12 +499,12 @@ def test_a_tool_over_a_fullscreen_hub_has_no_icon_in_the_dock(tmp_path):
     script, config = tmp_path / "PipelineScript_X.py", tmp_path / "config.json"
     script.write_text(f"""import json, tkinter as tk
 from pathlib import Path
-from qml_hub.system import _mac
+from shared_mac import objc
 root, seen, hub = tk.Tk(), [], Path({str(config)!r})
 root.withdraw()
 
 def look(then=None):
-    seen.append("without" if _mac(_mac(b"NSApplication", b"sharedApplication"), b"activationPolicy") else "with")
+    seen.append("without" if objc(objc(b"NSApplication", b"sharedApplication"), b"activationPolicy") else "with")
     root.after(1300, look) if then else root.destroy()
     if then:
         hub.write_text(json.dumps(then))

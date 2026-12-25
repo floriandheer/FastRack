@@ -55,6 +55,8 @@ python -m pytest --cov=modules tests/
   hidden window for tests that need Tk).
 - `qml_*_driver.py`: what `test_qml_tools.py`, `test_qml_work.py` and `test_qml_live.py` start, walled in: no writing outside the
   temporary folder, no programs, no network.
+- `ftp_stand_in.py`: a small FTP server on this computer, so that `test_qml_jobs_tools.py` can publish a made-up site with the real
+  WinSCP. Those tests skip themselves without WinSCP or Node.js.
 - `rehearse_*.py` and `benchmark_*.py`: scripts to run by hand; pytest doesn't collect them.
 
 ## Writing Tests

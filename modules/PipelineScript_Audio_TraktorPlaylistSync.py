@@ -35,6 +35,7 @@ from tkinter import filedialog, messagebox, ttk, simpledialog
 from dataclasses import dataclass, asdict, field
 from typing import Optional, Dict, List, Any, Tuple
 
+import shared_job
 from shared_window_icon import apply_category_icon
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_json_store import read_json, write_json
@@ -2033,6 +2034,17 @@ class TraktorPlaylistSyncUI:
 # HEADLESS EXECUTION (--auto-run)
 # ============================================================================
 
+def _missing(settings, machine_profile, action) -> Optional[str]:
+    """What has to be set up in the window first; None when all of it is there."""
+    if not settings.collection_nml_path or not os.path.exists(settings.collection_nml_path):
+        logger.error(f"{action}: collection.nml not configured or missing — open the tool to set it up.")
+        return "choose your collection.nml first"
+    if not machine_profile.is_configured:
+        logger.error(f"{action}: 'This Machine' profile isn't set up — open the tool to configure it.")
+        return "set up 'This Machine' first"
+    return None
+
+
 def run_headless_export(config_manager) -> bool:
     return export_playlist_file(config_manager) is not None
 
@@ -2043,12 +2055,12 @@ def export_playlist_file(config_manager, output_dir: Optional[str] = None) -> Op
     settings = config_manager.settings
     machine_profile = (MachineProfile.from_dict(settings.this_machine) if settings.this_machine
                         else MachineProfile(name=socket.gethostname()))
+    own_run = output_dir is None        # not a part of Drive Sync, which tells the hub how it went itself
 
-    if not settings.collection_nml_path or not os.path.exists(settings.collection_nml_path):
-        logger.error("Export: collection.nml not configured or missing — open the tool to set it up.")
-        return None
-    if not machine_profile.is_configured:
-        logger.error("Export: 'This Machine' profile isn't set up — open the tool to configure it.")
+    missing = _missing(settings, machine_profile, "Export")
+    if missing:
+        if own_run:
+            shared_job.needs_window(missing)
         return None
 
     tree = load_nml(settings.collection_nml_path)
@@ -2068,6 +2080,8 @@ def export_playlist_file(config_manager, output_dir: Optional[str] = None) -> Op
         nodes = list(all_nodes)  # Default (Auto) = everything, including playlists created since the last save
     if not nodes:
         logger.error("Export: no playlists/smart lists selected — open the tool to choose some first.")
+        if own_run:
+            shared_job.needs_window("choose some playlists first")
         return None
 
     output_dir = output_dir or settings.export_output_dir or default_export_dir(settings.collection_nml_path)
@@ -2086,6 +2100,9 @@ def export_playlist_file(config_manager, output_dir: Optional[str] = None) -> Op
     logger.info(f"Exported to: {output_path}")
     logger.info(f"Playlists exported: {stats.playlists_exported}, smart lists: {stats.smartlists_exported}, "
                 f"tracks: {stats.tracks_exported}")
+    if own_run:
+        shared_job.result(f"{shared_job.many(stats.playlists_exported + stats.smartlists_exported, 'playlist')} exported, "
+                          f"{shared_job.many(stats.tracks_exported, 'track')}")
     if stats.tracks_skipped_outside_library:
         logger.warning(f"{stats.tracks_skipped_outside_library} track(s) skipped - outside "
                        f"{machine_profile.name}'s registered library root.")
@@ -2102,11 +2119,9 @@ def run_headless_import(config_manager) -> bool:
     machine_profile = (MachineProfile.from_dict(settings.this_machine) if settings.this_machine
                         else MachineProfile(name=socket.gethostname()))
 
-    if not settings.collection_nml_path or not os.path.exists(settings.collection_nml_path):
-        logger.error("Import: collection.nml not configured or missing — open the tool to set it up.")
-        return False
-    if not machine_profile.is_configured:
-        logger.error("Import: 'This Machine' profile isn't set up — open the tool to configure it.")
+    missing = _missing(settings, machine_profile, "Import")
+    if missing:
+        shared_job.needs_window(missing)
         return False
 
     output_dir = settings.export_output_dir or default_export_dir(settings.collection_nml_path)
@@ -2171,6 +2186,8 @@ def run_headless_import(config_manager) -> bool:
     logger.info(f"Playlists: {stats.playlists_added} added, {stats.playlists_replaced} replaced; "
                 f"smart lists: {stats.smartlists_added} added, {stats.smartlists_replaced} replaced; "
                 f"tracks merged: {stats.tracks_merged}")
+    shared_job.result("Playlists: " + shared_job.numbers(added=stats.playlists_added + stats.smartlists_added,
+                                                         replaced=stats.playlists_replaced + stats.smartlists_replaced))
     if stats.tracks_skipped_outside_library:
         logger.warning(f"{stats.tracks_skipped_outside_library} track(s) skipped - outside "
                        f"{src_profile.name}'s registered library root.")

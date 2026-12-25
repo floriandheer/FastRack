@@ -32,6 +32,11 @@ QtObject {
     readonly property color star: light ? "#b07600" : "#e3b341"
     readonly property color error: light ? "#cf222e" : "#f85149"
     readonly property color warning: light ? "#8f5f00" : "#d29922"
+    readonly property color onColor: "#ffffff"          // on a category's colour, or on primary
+    readonly property color knob: light ? muted : "#c9d1d9"
+    readonly property color close: "#8e2a2a"
+    readonly property color none: "#000000"             // of a card without a project, which doesn't show
+    readonly property var plain: ["#0d1117", "#161b22"]     // backgrounds from Python on which a button gets a button's colour
     readonly property color shade: light ? "#60000000" : "#a0000000"        // over the hub, behind a question
 
     // A text of the app, with the keys as a Mac's keyboard has them.

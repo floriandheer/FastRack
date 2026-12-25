@@ -12,14 +12,14 @@ Rectangle {
     Keys.onEscapePressed: { form.cancel(); closed() }
     Keys.onPressed: e => {
         if (e.key === Qt.Key_Return && (e.modifiers & Qt.ControlModifier)) { form.create(); e.accepted = true }
-        else if (e.key >= Qt.Key_1 && e.key <= Qt.Key_9 && !form.ready) {
+        else if (e.key >= Qt.Key_1 && e.key <= Qt.Key_9 && (e.modifiers & Qt.ControlModifier)) {
             const s = form.subtypes[e.key - Qt.Key_1]
             if (s) { form.choose(s.key); e.accepted = true }
         }
     }
     function begin() {
-        if (!form.ready) { page.forceActiveFocus(); return }
-        client.forceActiveFocus()
+        if (!form.ready) page.forceActiveFocus()
+        else (client.enabled ? client : project).forceActiveFocus()
     }
     Connections { target: page.form; function onChanged() { if (page.form.active) Qt.callLater(page.begin) } }
 
@@ -29,23 +29,21 @@ Rectangle {
         id: bar
         width: parent.width; height: 48
         color: page.form.color
-        FlatButton { x: 10; anchors.verticalCenter: parent.verticalCenter; text: "\u2039 Back"; base: "transparent"; ink: "white"; onClicked: { page.form.cancel(); page.closed() } }
-        Text { anchors.centerIn: parent; text: page.form.title; color: "white"; font { pixelSize: 17; bold: true } }
-    }
-    Column {
-        visible: !page.form.ready
-        anchors { top: bar.bottom; topMargin: 40; horizontalCenter: parent.horizontalCenter }
-        spacing: 8
-        Text { text: "What kind of project?"; color: Theme.fg; font.pixelSize: 16; bottomPadding: 8 }
-        Repeater {
-            model: page.form.subtypes
-            FlatButton { required property var modelData; required property int index; width: 300; height: 42; text: (index + 1) + "   " + modelData.name; alignLeft: true; onClicked: page.form.choose(modelData.key) }
-        }
+        FlatButton { x: 10; anchors.verticalCenter: parent.verticalCenter; text: "\u2039 Back"; base: "transparent"; ink: Theme.onColor; onClicked: { page.form.cancel(); page.closed() } }
+        Text { anchors.centerIn: parent; text: page.form.title; color: Theme.onColor; font { pixelSize: 18; bold: true } }
     }
     ColumnLayout {
         visible: page.form.ready
         anchors { top: bar.bottom; left: parent.left; right: parent.right; bottom: parent.bottom; margins: 20 }
         spacing: 14
+        Segments {              // the kinds of this category, the one made last chosen
+            objectName: "kinds"
+            visible: page.form.subtypes.length > 1
+            options: page.form.subtypes.map((s, i) => [s.key, s.name, "Ctrl+" + (i + 1) + "  \u00b7  What you typed stays"])
+            value: page.form.subtype
+            onPicked: key => page.form.choose(key)
+            onHinted: t => page.hub.set_hint(t)
+        }
         RowLayout {
             spacing: 14
             ColumnLayout {
@@ -79,7 +77,7 @@ Rectangle {
             ColumnLayout {
                 visible: page.form.kind !== "photo"; spacing: 3
                 Label { text: "Project" }
-                Field { Layout.fillWidth: true; text: page.v.project || ""; onTextEdited: page.form.set("project", text); onAccepted: page.form.create() }
+                Field { id: project; Layout.fillWidth: true; text: page.v.project || ""; onTextEdited: page.form.set("project", text); onAccepted: page.form.create() }
             }
             ColumnLayout {
                 visible: page.form.kind === "photo"; spacing: 3
@@ -150,7 +148,7 @@ Rectangle {
                     Layout.fillWidth: true; Layout.fillHeight: true
                     background: Rectangle { color: Theme.raised; radius: 5 }
                     TextArea { id: notes; color: Theme.fg; wrapMode: Text.Wrap; font.pixelSize: 13; onTextChanged: if (page.form.ready) page.form.set("notes", text)
-                               Connections { target: page.form; function onChanged() { notes.clear() } } }
+                               Connections { target: page.form; function onChanged() { notes.text = page.form.notes } } }
                 }
             }
             ColumnLayout {
@@ -164,7 +162,7 @@ Rectangle {
             }
         }
         RowLayout {
-            Label { Layout.fillWidth: true; text: Theme.keys("Ctrl+Enter: create  \u00b7  Esc: back") }
+            Label { Layout.fillWidth: true; text: Theme.keys("Ctrl+Enter: create  \u00b7  " + (page.form.subtypes.length > 1 ? "Ctrl+1 to " + page.form.subtypes.length + ": the kind  \u00b7  " : "") + "Esc: back") }
             FlatButton { text: "Browse\u2026"; onClicked: page.form.browse() }
             FlatButton { text: "Create project"; base: Theme.green; onClicked: page.form.create() }
         }

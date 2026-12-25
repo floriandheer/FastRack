@@ -14,6 +14,7 @@ Item {
     property int detail: 2          // 0: only the name, 1: also the client and the kind's icon, 2: all of it
     signal clicked(var mouse)
     signal opened()
+    signal moreAsked(point at)
 
     height: body.y + body.height
     component Cell: Text {
@@ -29,7 +30,9 @@ Item {
         x: row.byDate ? 96 * row.unit : 0; y: row.apart ? 18 * row.unit : 0
         width: parent.width - x; height: 36 * row.unit; radius: 6
         color: row.chosen ? Theme.picked : area.containsMouse ? Theme.raised : "transparent"
-        MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; onClicked: m => row.clicked(m); onDoubleClicked: row.opened() }
+        MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: m => m.button === Qt.RightButton ? row.moreAsked(mapToItem(null, m.x, m.y)) : row.clicked(m)
+                    onDoubleClicked: m => { if (m.button === Qt.LeftButton) row.opened() } }
     }
     Item {
         y: body.y; width: parent.width; height: body.height

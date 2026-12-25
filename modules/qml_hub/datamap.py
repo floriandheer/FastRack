@@ -12,6 +12,7 @@ from shared_logging import get_logger
 from ui_pipeline_categories import resolve_tool_ref
 
 from .forms import choices
+from .panel import button
 
 logger = get_logger("pipeline")
 
@@ -217,12 +218,26 @@ class DataMap(DataMapCommands, QObject):
     def launch(self):
         self._launch_app(self._dataset(self.selected)["app"])
 
+    def _run_tool(self, tool, window):
+        category, key, sub, script = tool
+        self._run(category, key, sub, script.get("direct_run", False) and not window)
+
+    @Slot(str)
     @Slot(str, bool)
-    def runTool(self, ref, window):
-        found = self._resolve_tool(json.loads(ref))
-        if found:
-            category, key, sub, script = found
-            self._run(category, key, sub, script.get("direct_run", False) and not window)
+    def do(self, command, other=False):
+        """A button of the panel, by name (see panel.py)."""
+        ds = self._dataset(self.selected or "")
+        if ds is None:
+            return
+        if command == "green":
+            command = self._buttons(ds)["green"]["command"]
+        kind, _, what = command.partition(":")
+        if kind == "tool":
+            self._run_tool(self._tools(ds)[int(what)], other)
+        elif kind == "path":
+            self._open(what)
+        else:
+            {"edit": lambda: self._edit_dataset(ds), "launch": self.launch}[kind]()
 
     @Slot()
     def createFolder(self):
@@ -307,17 +322,34 @@ class DataMap(DataMapCommands, QObject):
                              "path": f"{path}\\{e.name}" if "\\" in path else f"{path}/{e.name}",
                              "size": "" if e.is_dir else pf.human_size(e.size)} for e in found.entries[:14]]}
 
+    def _tools(self, ds):
+        """The tools linked to the dataset, then those of what moves it."""
+        refs = list(ds["tools"])
+        used = {p["transport"] for p in ds["places"] if p["transport"]}
+        refs += [t["tool"] for t in self.data["transports"] if t["key"] in used and t.get("tool") and t["tool"] not in refs]
+        return [tool for tool in map(self._resolve_tool, refs) if tool]
+
+    def _buttons(self, ds):
+        """green, usual and more: see panel.py."""
+        tools = [button(f"tool:{i}", script["name"], script.get("icon", ""), script.get("description", ""),
+                        other="its window" if script.get("direct_run") else "") for i, (*_ref, script) in enumerate(self._tools(ds))]
+        app = [button("launch", f"Open {ds['app']}", "\u25b6", "The app this data belongs to")] if ds.get("app") else []
+        edit = button("edit", "Edit\u2026", "\u270f", "What it is, where it lives and which tools go with it (Enter)")
+        dirs = self._app_dirs(ds)
+        paths = [(hw.app_label(ds, f), ds[f]) for f in ("configure", "utility") if ds.get(f)] + [
+            (label, dirs[k]) for k, label in (("program", "Program folder"), ("appdata", "AppData folder")) if dirs.get(k)]
+        links = [button(f"path:{path}", text, "\U0001f4c2", path) for text, path in paths]
+        for group in (tools, links):
+            if group:
+                group[0] = {**group[0], "apart": True}
+        green = (tools + app + [edit])[0]
+        return {"green": green, "usual": [{**edit, "icon": ""}] + tools[1:3], "more": [edit, *app, *tools, *links]}
+
     @Property("QVariantMap", notify=selectionChanged)
     def details(self):
         ds = self._dataset(self.selected or "")
         if ds is None:
             return {}
-        refs = list(ds["tools"])
-        used = {p["transport"] for p in ds["places"] if p["transport"]}
-        refs += [t["tool"] for t in self.data["transports"] if t["key"] in used and t.get("tool") and t["tool"] not in refs]
-        tools = [(r, self._resolve_tool(r)) for r in refs]
-        apps = [{"text": hw.app_label(ds, f), "path": ds[f]} for f in ("configure", "utility") if ds.get(f)]
-        dirs = self._app_dirs(ds)
         places = []
         for location in self.data["locations"]:
             place = dm.place_at(ds, location["key"])
@@ -327,12 +359,8 @@ class DataMap(DataMapCommands, QObject):
                 places.append({"key": location["key"], "icon": location["icon"], "name": location["name"], "color": ROLE_COLORS.get(place["role"], "#a5b1c2"), "path": place["path"],
                                "role": role + (f" via {transport['name']}" if transport else ""), "notes": place["notes"]})
         return {"key": ds["key"], "icon": ds["icon"], "name": ds["name"], "sub": ds.get("description", ""),
-                "app": ds.get("app", ""), "notes": ds.get("notes", ""), "gaps": self._warnings(ds), "places": places,
-                "tools": [{"ref": _tool(r), "name": t[3]["name"], "icon": t[3].get("icon", ""),
-                           "gear": bool(t[3].get("direct_run"))} for r, t in tools if t],
-                "links": apps + [{"text": label, "path": dirs[k]} for k, label in
-                                 (("program", "Program folder"), ("appdata", "AppData folder")) if dirs.get(k)],
-                "files": self._files(ds)}
+                "notes": ds.get("notes", ""), "gaps": self._warnings(ds), "places": places,
+                "files": self._files(ds), **self._buttons(ds)}
 
     selectedKey = Property(str, lambda s: s.selected or "", notify=selectionChanged)
     scanHint = Property(str, lambda s: s._pipeline_hint(), notify=changed)

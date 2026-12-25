@@ -222,6 +222,11 @@ def test_sidebar_shift_click_and_header(env):
     assert list(env.hub.session.categories) == ["AUDIO"]
 
 
+def offered(env, command):
+    """Is this in the More menu of the selected project?"""
+    return any(row["command"] == command for row in env.tracker.details.get("more", []))
+
+
 def named(env, name):
     env.window.grabWindow()         # lays everything out, also on a locked screen
     return next(iter(items(env.window.contentItem(), lambda i: i.objectName() == name)), None)
@@ -566,7 +571,7 @@ def test_one_panel_for_the_overview_and_the_categories(env):
     until(lambda: not board.busy)
     board.select(starred)
     assert env.tracker.details["pid"] == starred and env.tracker.selected == board.selected == starred
-    assert env.hub.session.project["id"] == starred and named(env, "showInCategory")
+    assert env.hub.session.project["id"] == starred and offered(env, "category")
     env.hub.refresh()
     until(lambda: not board.busy)
     env.hub.activated()
@@ -580,7 +585,7 @@ def test_one_panel_for_the_overview_and_the_categories(env):
     until(lambda: not board.busy)
     assert env.tracker.details["name"] == board.rows.get(board.rows.find(starred))["name"] == "Renamed here"
     env.hub.select("VISUAL", False)
-    assert env.tracker.selected == other and named(env, "showInCategory") is None       # where you left Visual
+    assert env.tracker.selected == other and not offered(env, "category")       # where you left Visual
     make(env, "AUDIO", name="Later")
     env.hub.select("OVERVIEW", False)
     board.select(starred)
@@ -603,7 +608,12 @@ def test_back_to_where_you_came_from(env):
     board.setCategory("Audio")
     board.select(pid)
     env.window.metaObject().invokeMethod(env.window, "enter", Q_ARG("QVariant", "content"))
-    key(env, Qt.Key_Return)
+    opened = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(env.tracker, "_open_in_file_manager", opened.append)
+        key(env, Qt.Key_Return)             # Enter opens its folder, as in its category
+    assert hub.view == "overview" and [p.name for p in opened] == [Path(env.tracker.selected_project["path"]).name]
+    env.tracker.do("category")
     assert hub.view == "projects" and env.tracker.selected == pid and hub.backLabel == "Overview"
     assert "back to Overview" in env.window.property("keysHere") and named(env, "back")
     key(env, Qt.Key_Backspace)

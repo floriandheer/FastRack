@@ -28,6 +28,15 @@ to know about a category and its subtypes:
       show_in_tools        — False keeps a tool out of the sidebar Tools
                              panel (it's reached elsewhere, e.g. from a
                              Data Manager app card). Defaults to True.
+      direct_run           — True when a click on its name runs it with the
+                             last choices (--auto-run); its window is the
+                             icon next to the name.
+      job                  — a project-context tool that runs without a
+                             window, in the bar at the bottom of the Qt hub.
+                             True, or "window" when it also has one: a
+                             right-click opens it (--window). Such a tool
+                             reports with shared_job.py. The Tk hub ignores
+                             this: there it opens its window or a console.
       applies_when         — optional predicate name (see PROJECT_ACTION_PREDICATES
                              in fastrack_project_explorer). Evaluated against the
                              resolved project folder; the action is hidden when
@@ -377,6 +386,14 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                         "mode_switch": True,
                     },
                     {
+                        "key": "poweramp_sync",
+                        "name": "Sync to PowerAmp",
+                        "module": "PipelineScript_Audio_PowerAmpSync",
+                        "description": "Sync the MusicBee playlists and their music to PowerAmp on the phone",
+                        "icon": "📱",
+                        "direct_run": True,
+                    },
+                    {
                         "key": "traktor_stems",
                         "name": "Traktor Stems",
                         "module": "PipelineScript_Audio_TraktorStems",
@@ -637,6 +654,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "description": "Run `npm run docs:dev` in 02_Development and open the site in the browser",
                 "icon": "▶️",
                 "context": "project",
+                "job": True,
                 "applies_when": "vitepress",
             },
             {
@@ -646,6 +664,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "description": "Run `npm run docs:build` in 02_Development",
                 "icon": "📦",
                 "context": "project",
+                "job": True,
                 "applies_when": "vitepress",
                 "script_args": ["--build"],
             },
@@ -656,6 +675,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "description": "Upload Staatic exports to FTP, sync DokuWiki, and verify dated backups",
                 "icon": "🚀",
                 "context": "project",
+                "job": "window",
             },
             {
                 "key": "website_backups",
@@ -817,14 +837,6 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "icon": "🧹",
             },
             {
-                "key": "poweramp_sync",
-                "show_in_tools": False,
-                "name": "Sync to PowerAmp",
-                "module": "PipelineScript_Audio_PowerAmpSync",
-                "description": "Export MusicBee playlists to M3U8 format for PowerAmp on Android",
-                "icon": "📱",
-            },
-            {
                 "key": "open_syncthing",
                 "show_in_tools": False,
                 "name": "Syncthing",
@@ -895,8 +907,8 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
         # <appdata>/data_map.json. Each entry lists the tools that move
         # that software's data between devices/instances.
         # A tool is referenced by (category, subtype or None, script key),
-        # so it can live in any category (e.g. Traktor's sync tools stay
-        # under Audio > DJ). Sync helpers (Syncthing) are tools, not apps.
+        # so it can live in any category (e.g. the Traktor and PowerAmp syncs
+        # are under Audio > DJ). Sync helpers (Syncthing) are tools, not apps.
         # "launch" names the workstation_apps catalog entry the card's
         # header starts when clicked.
         "apps": [
@@ -908,7 +920,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "description": "Music library and playlists",
                 "tools": [
                     ("Data", None, "backup_musicbee"),
-                    ("Data", None, "poweramp_sync"),
+                    ("Audio", "DJ", "poweramp_sync"),
                     ("Data", None, "musicbee_cleanup"),
                     ("Data", None, "format_genres"),
                     ("Data", None, "format_titles"),
@@ -1006,9 +1018,21 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
 }
 
 
+# Tools that were in another place before: old reference -> new one, both as saved in the data map and in "Run again"
+# ([CATEGORY, SUBTYPE or None, key]).
+MOVED_TOOLS = {
+    ("DATA", None, "poweramp_sync"): ("AUDIO", "DJ", "poweramp_sync"),
+}
+
+
 # ============================================================================
 # DERIVED HELPERS
 # ============================================================================
+
+def current_tool_ref(ref):
+    """A saved reference to a tool, with the place that tool has now."""
+    return list(MOVED_TOOLS.get(tuple(ref), ref)) if isinstance(ref, (list, tuple)) and all(isinstance(r, (str, type(None))) for r in ref) else ref
+
 
 # Categories that own at least one folder-creator subtype
 _CREATIVE_KEYS = ("Visual", "RealTime", "Audio", "Physical", "Photo", "Web")

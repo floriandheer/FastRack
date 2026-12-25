@@ -18,6 +18,7 @@ from shared_color_button import ColorButton
 import subprocess
 
 # Setup logging using shared utility
+import shared_job
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_mode_lock import make_header_title, add_header_lock
 from shared_action_bar import ActionBar
@@ -106,6 +107,7 @@ class PlaylistSyncUI(
 
         self.syncing = False
         self.cancel_requested = False   # set by Cancel; the running worker stops at its next step
+        self.counts = {}                # what the last run did, for the hub's bar (shared_job.numbers)
         self.importing = False
         self.headless = False
         self._doctor_extras = {}
@@ -703,7 +705,8 @@ class PlaylistSyncUI(
         self.update_tags_btn.config(state=tk.DISABLED)
         self.cancel_btn.config(state=tk.NORMAL)
         self.syncing = True
-        self.cancel_requested = False
+        self.cancel_requested = shared_job.stopping.is_set()
+        self.counts = {}
 
         self.analysis_text.delete(1.0, tk.END)
         self.sync_text.delete(1.0, tk.END)
@@ -749,6 +752,7 @@ class PlaylistSyncUI(
             self._keep_expected = {}
 
             self.status_var.set("Step 1: Analyzing iTunes Library...")
+            shared_job.progress(0, 0, "Reading the iTunes library")
             self.append_to_text_widget(self.analysis_text, "===== STEP 1: ANALYZING ITUNES LIBRARY =====\n")
             self.results_notebook.select(0)
             
@@ -791,6 +795,7 @@ class PlaylistSyncUI(
                 self._stop_if_cancelled()
                 if synced_tracks:
                     self.status_var.set("Step 3: Creating updated XML...")
+                    shared_job.progress(1, 1, "Writing the XML")
                     self.append_to_text_widget(self.xml_text, "===== STEP 3: CREATING UPDATED XML =====\n")
                     self.results_notebook.select(2)
 
@@ -811,6 +816,7 @@ class PlaylistSyncUI(
                 self.status_var.set("Deleting removed tracks...")
 
                 deleted_count = self.delete_removed_tracks(dj_library, export_xml)
+                self.counts["removed"] = deleted_count
 
                 delete_time = time.time() - delete_start
                 self.append_to_text_widget(self.sync_text, f"Step 4 completed in {delete_time:.2f} seconds - Deleted {deleted_count} file(s)\n\n")
@@ -876,13 +882,27 @@ class PlaylistSyncUI(
         except:
             return False
 
+def _stop_when_asked(app):
+    """Stop in the hub's bar: like Cancel here, after the file it is on. Converting one can take a while."""
+    shared_job.on_stop(lambda: setattr(app, "cancel_requested", True), seconds=60)
+
+
+def _tell_hub(app, outcome):
+    """How the run went, in one line for the hub's bar."""
+    if shared_job.stopping.is_set():
+        shared_job.result(outcome["said"])
+    elif outcome["success"]:
+        shared_job.result(shared_job.numbers(**app.counts), attention=bool(app.counts.get("failed")))
+
+
 def run_headless_sync(args=None) -> bool:
     """Run a full sync with no visible window, using saved settings from
     ConfigManager. Returns True on success, False on failure/abort."""
-    outcome = {"success": True}
+    outcome = {"success": True, "said": ""}
 
     def _showerror(title="", message="", *a, **kw):
         logger.error(f"{title}: {message}")
+        shared_job.problem(message)
         outcome["success"] = False
 
     def _showwarning(title="", message="", *a, **kw):
@@ -890,6 +910,7 @@ def run_headless_sync(args=None) -> bool:
 
     def _showinfo(title="", message="", *a, **kw):
         logger.info(f"{title}: {message}")
+        outcome["said"] = message
 
     def _askquestion(title="", message="", *a, **kw):
         logger.error(f"{title}: {message} (no one to confirm in direct-run mode — "
@@ -916,9 +937,11 @@ def run_headless_sync(args=None) -> bool:
 
     if not app.itunes_xml_var.get() or not os.path.exists(app.itunes_xml_var.get()):
         logger.error("No iTunes XML library configured — open the tool (gear icon) to set it up first.")
+        shared_job.needs_window("choose the iTunes XML first")
         root.destroy()
         return False
 
+    _stop_when_asked(app)
     app.load_playlists()
 
     orig_enable_buttons = app.enable_buttons
@@ -936,6 +959,7 @@ def run_headless_sync(args=None) -> bool:
 
     root.mainloop()
     root.destroy()
+    _tell_hub(app, outcome)
     return outcome["success"]
 
 
@@ -943,10 +967,11 @@ def run_headless_import(args=None) -> bool:
     """Run a folder import with no visible window, using saved settings from
     ConfigManager (the Import source folder, and the Export tab's DJ Library
     Folder / Export XML as the destination). Returns True on success."""
-    outcome = {"success": True}
+    outcome = {"success": True, "said": ""}
 
     def _showerror(title="", message="", *a, **kw):
         logger.error(f"{title}: {message}")
+        shared_job.problem(message)
         outcome["success"] = False
 
     def _showwarning(title="", message="", *a, **kw):
@@ -954,6 +979,7 @@ def run_headless_import(args=None) -> bool:
 
     def _showinfo(title="", message="", *a, **kw):
         logger.info(f"{title}: {message}")
+        outcome["said"] = message
 
     messagebox.showerror = _showerror
     messagebox.showwarning = _showwarning
@@ -966,8 +992,11 @@ def run_headless_import(args=None) -> bool:
 
     if not app.import_source_dir_var.get() or not os.path.isdir(app.import_source_dir_var.get()):
         logger.error("No import source folder configured — open the tool (gear icon) to set it up first.")
+        shared_job.needs_window("choose the folder to import from first")
         root.destroy()
         return False
+
+    _stop_when_asked(app)
 
     app._run_import_autodetect()
     if not app._import_detected_dj_library_dir or not app._import_detected_xml_path:
@@ -990,6 +1019,7 @@ def run_headless_import(args=None) -> bool:
 
     root.mainloop()
     root.destroy()
+    _tell_hub(app, outcome)
     return outcome["success"]
 
 

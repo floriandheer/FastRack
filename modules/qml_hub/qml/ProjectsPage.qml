@@ -10,6 +10,9 @@ ColumnLayout {
     readonly property var chosen: tracker.selectedIds
     signal touched()
     signal back()
+    signal moreAsked(point at)
+    // A right-click on one of the selected ones is about all of them; on another it selects that one first.
+    function more(pid, at) { touched(); if (!chosen.includes(pid)) tracker.choose(pid, ""); moreAsked(at) }
     spacing: 12
 
     function reveal(fresh) {
@@ -104,18 +107,18 @@ ColumnLayout {
             anchors { right: parent.right; bottom: parent.bottom; rightMargin: 26; bottomMargin: 20 }
             width: plusArea.containsMouse ? 60 + plusLabel.implicitWidth : 44; height: 44; radius: 10
             visible: page.tracker.canCreate
-            color: plusArea.containsMouse ? Theme.lit(Theme.green) : Theme.green
+            color: plusArea.containsMouse ? Theme.lit(Theme.button) : Theme.button
             Behavior on width { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             Behavior on color { ColorAnimation { duration: 90 } }
             Rectangle { z: -1; anchors { fill: parent; margins: -3 } radius: 13; color: Theme.bg }      // clear of the card under it
-            Rectangle { x: 14; y: 21; width: 16; height: 2; radius: 1; color: Theme.on(Theme.green) }
-            Rectangle { x: 21; y: 14; width: 2; height: 16; radius: 1; color: Theme.on(Theme.green) }
+            Rectangle { x: 14; y: 21; width: 16; height: 2; radius: 1; color: Theme.on(Theme.button) }
+            Rectangle { x: 21; y: 14; width: 2; height: 16; radius: 1; color: Theme.on(Theme.button) }
             Text { id: plusLabel; x: 44; width: Math.max(0, parent.width - x); height: parent.height; verticalAlignment: Text.AlignVCenter; clip: true
-                   text: "New project"; color: Theme.on(Theme.green); font.pixelSize: 13 }
+                   text: "New project"; color: Theme.on(Theme.button); font.pixelSize: 13 }
             MouseArea { id: plusArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         onEntered: page.hub.set_hint("New project (Ctrl+N)"); onExited: page.hub.set_hint(""); onClicked: page.hub.newProject() }
         }
-        Text { visible: page.tracker.count === 0; anchors.horizontalCenter: parent.horizontalCenter; y: 40; text: "No projects found"; color: Theme.muted; font.pixelSize: 14 }
+        Text { visible: page.tracker.count === 0; anchors.horizontalCenter: parent.horizontalCenter; y: 40; text: "No projects found"; color: Theme.muted; font.pixelSize: 13 }
 
         ListView {                  // a line of cards each, under the heading of its year (or client)
             id: grid
@@ -146,7 +149,7 @@ ColumnLayout {
                 required property var cells
                 readonly property real above: heading ? (index ? 42 : 28) : 0
                 width: grid.room; height: above + grid.cardHeight + grid.gap
-                Text { id: title; visible: !!line.heading; y: line.above - 28; text: line.heading; textFormat: Text.PlainText; color: Theme.fg; font { pixelSize: 15; weight: Font.DemiBold } }
+                Text { id: title; visible: !!line.heading; y: line.above - 28; text: line.heading; textFormat: Text.PlainText; color: Theme.fg; font { pixelSize: 13; weight: Font.DemiBold } }
                 Text { visible: title.visible; anchors { left: title.right; leftMargin: 10; baseline: title.baseline } text: line.count; color: Theme.faint; font.pixelSize: 13 }
                 Repeater {
                     model: grid.columns
@@ -159,6 +162,7 @@ ColumnLayout {
                         cover: grid.covers; unit: grid.unit
                         onClicked: m => { page.touched(); page.tracker.choose(p.pid, page.modifier(m)) }
                         onOpened: page.tracker.openFolderOf(p.pid)
+                        onMoreAsked: at => page.more(p.pid, at)
                     }
                 }
             }
@@ -210,6 +214,7 @@ ColumnLayout {
                     byDate: list.byDate; at: list.at; unit: list.unit; detail: list.detail
                     onClicked: m => { page.touched(); page.tracker.choose(p.pid, page.modifier(m)) }
                     onOpened: page.tracker.openFolderOf(p.pid)
+                        onMoreAsked: at => page.more(p.pid, at)
                 }
             }
         }

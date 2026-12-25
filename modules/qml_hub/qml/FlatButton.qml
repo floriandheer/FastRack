@@ -12,6 +12,7 @@ Rectangle {
     property bool alignLeft: false
     property color base: Theme.button
     property color ink: Theme.on(base)
+    property color iconInk: label.color
     property int size: 13
     property bool bold: false
     property bool navigable: true
@@ -28,7 +29,7 @@ Rectangle {
     border { width: focused ? 2 : 0; color: Theme.accent }
     Behavior on color { enabled: button.animated; ColorAnimation { duration: 90 } }
 
-    Glyph { id: mark; anchors { right: label.left; rightMargin: button.text ? 6 : 0; verticalCenter: parent.verticalCenter } text: button.icon; color: label.color; size: button.size }
+    Glyph { id: mark; anchors { right: label.left; rightMargin: button.text ? 6 : 0; verticalCenter: parent.verticalCenter } text: button.icon; color: button.iconInk; size: button.size }
     Text {
         id: label
         readonly property int room: button.icon ? mark.width + mark.anchors.rightMargin : 0

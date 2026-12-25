@@ -8,6 +8,7 @@ Description: Upload Staatic exports to FTP via WinSCP, sync DokuWiki, and create
 """
 
 import os
+import _thread
 import re
 import sys
 import json
@@ -26,6 +27,7 @@ from typing import Dict, Optional, List, Tuple
 from urllib.parse import quote
 
 # Setup logging using shared utility
+import shared_job
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_json_store import read_json, write_json
 import shared_secrets as secrets
@@ -34,6 +36,8 @@ from shared_wordpress import is_wordpress_folder
 from rack_settings import get_rack_settings, join_native_path
 from shared_appdata import get_appdata_path
 from shared_color_button import make_button
+import website_family
+from website_family import STALE_TOLERANCE_SECONDS, newest_export_file, newest_source_change
 
 # Get logger reference (configured in main())
 logger = get_logger("web_publish_static")
@@ -256,18 +260,6 @@ class WebPublishConfig:
 
 BUILD_SCRIPT = "docs:build"
 
-# Folders under 02_Development that are not site source: dependencies, VCS,
-# editor state (Obsidian rewrites .obsidian/ just by being open), VitePress
-# caches/output, and the DokuWiki copy the publish itself downloads into
-# brainii/ (which would otherwise make every next publish look stale).
-SOURCE_SKIP_DIRS = {
-    "node_modules", ".git", ".claude", ".obsidian", ".temp", ".cache",
-    "cache", "dist", "dist-check", "__pycache__", "brainii",
-}
-
-# Ignore differences smaller than this (filesystem timestamp granularity).
-STALE_TOLERANCE_SECONDS = 2.0
-
 
 def find_build_dir(site_cfg: Dict) -> Optional[str]:
     """Return the dev folder if the site is built with `npm run docs:build`
@@ -286,40 +278,6 @@ def find_build_dir(site_cfg: Dict) -> Optional[str]:
         logger.warning(f"Could not parse {pkg}: {e}")
         return None
     return dev_dir if BUILD_SCRIPT in scripts else None
-
-
-def newest_source_change(dev_dir: str, exclude_dir: str = "") -> Tuple[float, str]:
-    """Return (mtime, path) of the most recently modified source file."""
-    exclude = os.path.normcase(os.path.abspath(exclude_dir)) if exclude_dir else ""
-    newest, newest_path = 0.0, ""
-    for dirpath, dirs, files in os.walk(dev_dir):
-        dirs[:] = [
-            d for d in dirs
-            if d not in SOURCE_SKIP_DIRS
-            and os.path.normcase(os.path.abspath(os.path.join(dirpath, d))) != exclude
-        ]
-        for name in files:
-            path = os.path.join(dirpath, name)
-            try:
-                mtime = os.path.getmtime(path)
-            except OSError:
-                continue
-            if mtime > newest:
-                newest, newest_path = mtime, path
-    return newest, newest_path
-
-
-def newest_export_file(export_dir: str) -> float:
-    newest = 0.0
-    if not os.path.isdir(export_dir):
-        return newest
-    for dirpath, _dirs, files in os.walk(export_dir):
-        for name in files:
-            try:
-                newest = max(newest, os.path.getmtime(os.path.join(dirpath, name)))
-            except OSError:
-                pass
-    return newest
 
 
 def check_export_freshness(dev_dir: str, export_dir: str) -> Tuple[bool, str]:
@@ -349,6 +307,7 @@ def npm_build_command() -> List[str]:
 # Upload protocols, as WinSCP session URL schemes: FTP over TLS, SFTP, and
 # plain FTP, which sends the password (and the files) unencrypted.
 PROTOCOLS = ("ftpes", "sftp", "ftp")
+SCRIPT_PREFIX = "fastrack_winscp_"
 
 
 def protocol_warning(protocol: str) -> str:
@@ -357,6 +316,15 @@ def protocol_warning(protocol: str) -> str:
         return ("Plain FTP sends the password unencrypted. Choose ftpes (FTP over TLS) "
                 "if the host supports it.")
     return ""
+
+
+def _end_tree(process):
+    """End it with what it started: npm and WinSCP work in a process below their own."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)],
+                       capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    else:
+        process.terminate()
 
 
 class WinSCPManager:
@@ -370,6 +338,7 @@ class WinSCPManager:
 
     def __init__(self, config: WebPublishConfig):
         self.config = config
+        self.process = None         # the one that is running
 
     def find_winscp(self) -> Optional[str]:
         """Find winscp.com binary. Returns path or None."""
@@ -404,11 +373,14 @@ class WinSCPManager:
         return f'open "{url}" -passive=on -timeout=60'
 
     def build_upload_script(self, ftp_cfg: Dict, local_dir: str, remote_path: str,
-                            exclude_wiki: bool = False) -> str:
+                            exclude_wiki: bool = False, by_size_too: bool = False, keep=()) -> str:
         """Build WinSCP script for uploading (synchronize remote -delete).
 
         Uses synchronize with -delete to make the remote match the local,
         ensuring a completely fresh upload. Wiki folder is excluded when needed.
+        by_size_too: after an upload that was cut off. The half file it left on
+        the server is newer than the local one, so by time alone it would stay.
+        keep: folders online that belong to other sites (website_family.folders_to_keep). Without them -delete removes those sites.
         """
         lines = [
             "option batch abort",
@@ -418,9 +390,10 @@ class WinSCPManager:
         ]
         # synchronize remote -delete makes the remote match the local,
         # removing any extra files on the server for a fresh upload
-        excludes = ""
-        if exclude_wiki:
-            excludes = ' -filemask="|brainii/"'
+        masks = (["brainii/"] if exclude_wiki else []) + website_family.keep_masks(keep, local_dir, remote_path)
+        excludes = f' -filemask="|{";".join(masks)}"' if masks else ""
+        if by_size_too:
+            lines.append(f'synchronize remote -delete -criteria=size "{local_dir}" "{remote_path}"{excludes}')
         lines.append(f'synchronize remote -delete "{local_dir}" "{remote_path}"{excludes}')
         lines.append("exit")
         return "\n".join(lines)
@@ -446,9 +419,16 @@ class WinSCPManager:
     def execute_script(self, winscp_path: str, script_content: str,
                        on_output=None) -> int:
         """Execute a WinSCP script. Returns exit code."""
-        # Write script to temp file
+        # The script has the password in it. It goes when WinSCP is done; one
+        # is only left when this program was ended meanwhile: remove it now.
+        for left in Path(tempfile.gettempdir()).glob(f"{SCRIPT_PREFIX}*.txt"):
+            try:
+                if time.time() - left.stat().st_mtime > 3600:
+                    left.unlink()
+            except OSError:
+                pass
         script_file = tempfile.NamedTemporaryFile(
-            mode='w', suffix='.txt', delete=False, encoding='utf-8'
+            mode='w', prefix=SCRIPT_PREFIX, suffix='.txt', delete=False, encoding='utf-8'
         )
         try:
             script_file.write(script_content)
@@ -460,8 +440,11 @@ class WinSCPManager:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                encoding="utf-8",       # what WinSCP writes when it isn't a console
+                errors="replace",
                 bufsize=1
             )
+            self.process = process
 
             for line in iter(process.stdout.readline, ''):
                 if on_output:
@@ -469,6 +452,7 @@ class WinSCPManager:
 
             return process.wait()
         finally:
+            self.process = None
             try:
                 os.unlink(script_file.name)
             except OSError:
@@ -478,6 +462,14 @@ class WinSCPManager:
 # ====================================
 # PUBLISH WORKFLOW
 # ====================================
+
+def website_projects() -> Tuple[List[Dict], Dict[str, str]]:
+    """Every website project, also an archived one: it can still be online. And their live addresses, by id."""
+    from invoice_manager.order_project_linker import get_website_url
+    from shared_project_db import ProjectDatabase
+    projects = [p for p in ProjectDatabase().get_all_projects(status="all") if website_family.is_website(p)]
+    return projects, {p["id"]: get_website_url(p) for p in projects}
+
 
 class PublishWorkflow:
     """Orchestrates the publish pipeline in a background thread."""
@@ -502,6 +494,8 @@ class PublishWorkflow:
         self.cb = callbacks
 
         self._cancel = threading.Event()
+        self._build = None          # npm, while it builds
+        self.keep = []              # folders online that belong to other sites (_validate)
 
     @staticmethod
     def steps_for(site_cfg: Dict) -> List[str]:
@@ -530,7 +524,11 @@ class PublishWorkflow:
         return self.steps_for(self.site_cfg)
 
     def cancel(self):
+        """Stop. An upload or build that is running ends now."""
         self._cancel.set()
+        for process in (self.winscp_mgr.process, self._build):
+            if process is not None and process.poll() is None:
+                _end_tree(process)
 
     def _cancelled(self) -> bool:
         return self._cancel.is_set()
@@ -717,12 +715,15 @@ class PublishWorkflow:
             self._complete(False, "Build failed: npm not found")
             return False
 
-        ansi = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
+        self._build = process
         for line in iter(process.stdout.readline, ""):
-            line = ansi.sub("", line).rstrip()
+            line = shared_job.plain(line).rstrip()
             if line:
                 self._output(f"  {line}")
         code = process.wait()
+        self._build = None
+        if self._cancelled():
+            return False
         if code != 0:
             self._output(f"Build failed (exit code {code}) - nothing was uploaded")
             self._complete(False, f"Build failed (exit code {code})")
@@ -748,6 +749,18 @@ class PublishWorkflow:
         if not ftp_cfg.get("host") or not ftp_cfg.get("username"):
             self._output("FTP credentials not configured. Open Settings to configure.")
             self._complete(False, "Validation failed: FTP not configured")
+            return False
+        try:
+            self.keep = website_family.folders_to_keep(
+                self.site_key, self.config.config["sites"], *website_projects())
+        except website_family.SamePlace as other:
+            self._output(f"{self.site_key} and {other} have the same server, login and remote path in Settings. Publishing one "
+                         "would remove the other: give each its own remote path.")
+            self._complete(False, f"Nothing was uploaded: {other} is uploaded to the same folder. Change the remote path of one")
+            return False
+        except Exception as exc:
+            logger.exception("Could not read which sites are in this one's folder")
+            self._complete(False, f"Nothing was uploaded: couldn't check which other sites are in the same place ({exc})")
             return False
         warning = protocol_warning(ftp_cfg.get("protocol", "ftp"))
         if warning:
@@ -814,29 +827,50 @@ class PublishWorkflow:
         remote_path = ftp_cfg.get("remote_path", "/")
         winscp_path = self.winscp_mgr.find_winscp()
 
-        script = self.winscp_mgr.build_upload_script(ftp_cfg, export_dir, remote_path, exclude_wiki)
+        cut_off = self.site_cfg.get("upload_cut_off", False)
+        self._note_upload(True)         # until it's complete, also when FastRack or the computer stops
         self._output(f"Uploading to {ftp_cfg['host']}:{remote_path} ...")
+        if cut_off:
+            self._output("(the last upload was cut off: comparing every file's size too)")
         if exclude_wiki:
             self._output("(excluding /brainii/ directory)")
+        if self.keep:
+            self._output("(leaving the other sites in there alone: " + ", ".join(f"/{name}/" for name in self.keep) + ")")
+        content = newest_export_file(export_dir)
 
         max_attempts = 3
         for attempt in range(1, max_attempts + 1):
             if attempt > 1:
                 self._output(f"Retry attempt {attempt}/{max_attempts} ...")
+            script = self.winscp_mgr.build_upload_script(ftp_cfg, export_dir, remote_path, exclude_wiki,
+                                                         by_size_too=cut_off or attempt > 1, keep=self.keep)
             exit_code = self.winscp_mgr.execute_script(
                 winscp_path, script, on_output=self._output
             )
             if exit_code == 0:
+                self.site_cfg.update(published_at=time.time(), published_content=content)     # for the Overview
+                self._note_upload(False)
                 self._output("FTP upload completed")
                 return True
+            if self._cancelled():
+                return False
             if attempt < max_attempts:
                 wait_sec = attempt * 10
                 self._output(f"FTP upload failed (exit code {exit_code}), retrying in {wait_sec}s ...")
-                time.sleep(wait_sec)
+                if self._cancel.wait(wait_sec):
+                    return False
 
         self._output(f"FTP upload failed after {max_attempts} attempts (exit code {exit_code})")
         self._complete(False, f"FTP upload failed (exit code {exit_code})")
         return False
+
+    def _note_upload(self, running: bool):
+        """In the settings: an upload has begun, or is complete."""
+        if running:
+            self.site_cfg["upload_cut_off"] = True
+        else:
+            self.site_cfg.pop("upload_cut_off", None)
+        self.config.save()
 
     def _download_wiki(self) -> bool:
         """Download wiki from server into 02_Development/brainii.
@@ -868,7 +902,8 @@ class PublishWorkflow:
                 wait_sec = attempt * 10
                 self._output(f"Wiki download failed (exit code {exit_code}), "
                              f"retrying in {wait_sec}s ... ({attempt}/{max_attempts})")
-                time.sleep(wait_sec)
+                if self._cancel.wait(wait_sec):
+                    return False
 
             self._output(f"Syncing wiki from {wiki_remote} to {os.path.basename(wiki_local)}/ ...")
             exit_code = self.winscp_mgr.execute_script(
@@ -1495,11 +1530,108 @@ class PublishStaticUI:
 
 
 # ====================================
+# WITHOUT A WINDOW
+# ====================================
+
+class _AtOnce:
+    """What the workflow asks of its window, in a job: do it now."""
+
+    @staticmethod
+    def after(_ms, fn, *args):
+        fn(*args)
+
+
+def find_site(config: WebPublishConfig, project_folder: str) -> str:
+    """The site of this project folder: the one with the same name, "" if there is none."""
+    name = os.path.basename(os.path.normpath(project_folder))
+    return name if name in config.get_site_keys() else ""
+
+
+def run_job(project_folder: str) -> int:
+    """Publish this project's site, in the bar at the bottom of FastRack. Only what is missing opens the window."""
+    config = WebPublishConfig()
+    winscp_mgr = WinSCPManager(config)
+    site_key = find_site(config, project_folder)
+    if not site_key:
+        shared_job.needs_window("no site is called like this project's folder: choose one")
+        return 0
+    if sys.platform != "win32":
+        shared_job.problem("Uploading needs WinSCP, which only Windows has. Build makes the site here")
+        return 1
+    ftp = config.get_site_config(site_key).get("ftp", {})
+    if not ftp.get("host") or not ftp.get("username"):
+        shared_job.needs_window("where to upload it isn't filled in yet", "--settings")
+        return 0
+    if not winscp_mgr.find_winscp():
+        shared_job.needs_window("WinSCP wasn't found: install it, or choose it in Settings", "--settings")
+        return 0
+
+    site = config.get_site_config(site_key)
+    steps = PublishWorkflow.steps_for(site)
+    upload = next(i for i, name in enumerate(steps) if "Upload" in name)
+    ended, uploaded, removed, at = {}, [], [], [0]
+
+    def files(which):
+        return shared_job.many(len(which), "file")
+
+    def show():
+        counted = f", {files(uploaded)}" if uploaded and at[0] == upload else ""
+        shared_job.progress(at[0], len(steps), f"Step {at[0] + 1} of {len(steps)}: {steps[at[0]]}{counted}")
+
+    def said(line):
+        line = line.replace(site["export_dir"] + os.sep, "")
+        logger.info(line)
+        if at[0] == upload:             # what WinSCP says about each file
+            if re.search(r"\|\s*100%\s*$", line):
+                uploaded.append(line)
+                show()
+            elif re.fullmatch(r"'.+' deleted", line):
+                removed.append(line)
+
+    def start_step(index, name):
+        logger.info(f"--- {name}")
+        at[0] = index
+        show()
+
+    workflow = PublishWorkflow(config, winscp_mgr, site_key, _AtOnce, {
+        "on_step_start": start_step, "on_step_done": lambda _index, _ok: None, "on_output": said,
+        "on_complete": lambda ok, message: ended.update(ok=ok, message=message)})
+
+    def stop():
+        _thread.interrupt_main()        # like Ctrl+C, once what runs below has ended: a half backup goes too
+        workflow.cancel()
+
+    shared_job.on_stop(stop, seconds=20)
+    config.set_last_selected_site(site_key)
+    try:
+        workflow.run()
+    except KeyboardInterrupt:
+        pass
+    if ended.get("ok"):
+        shared_job.result(", ".join(["Published"] + ([f"{files(uploaded)} uploaded"] if uploaded else []) +
+                                    ([f"{files(removed)} removed"] if removed else []) +
+                                    ([] if uploaded or removed else ["nothing had changed"])))
+        return 0
+    if shared_job.stopping.is_set():
+        shared_job.result("Stopped before the upload: nothing changed online" if at[0] < upload else
+                          "Stopped during the upload: publish again to finish" if at[0] == upload else
+                          "Stopped after the upload: its backup is not made")
+    else:
+        shared_job.problem(ended.get("message", "It stopped before the end"))
+    return 1
+
+
+# ====================================
 # MAIN
 # ====================================
 
 def main():
     setup_shared_logging("web_publish_static")
+    # --window: only open it, on the site of the project; --settings: and its settings.
+    options = [a for a in sys.argv[1:] if a.startswith("--")]
+    folders = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if shared_job.active and folders:
+        return run_job(folders[0])
 
     root = tk.Tk()
     apply_category_icon(root)
@@ -1509,8 +1641,8 @@ def main():
     # The user can still pick a different site from the combobox.
     # When the folder name matches a configured site key exactly, kick off
     # the publish workflow automatically so the launcher acts as a one-click.
-    if len(sys.argv) > 1 and sys.argv[1]:
-        site_key = os.path.basename(os.path.normpath(sys.argv[1]))
+    if folders and folders[0]:
+        site_key = os.path.basename(os.path.normpath(folders[0]))
         label = next(
             (lbl for lbl, key in ui.site_labels_map.items() if key == site_key),
             None,
@@ -1518,11 +1650,14 @@ def main():
         if label:
             ui.site_var.set(label)
             ui._on_site_changed()
-            # Defer until the window is mapped so the UI shows progress as it runs.
-            root.after(200, ui._start_publish)
-            logger.info(f"Auto-starting publish for matched site '{site_key}'")
+            if "--window" not in options:
+                # Defer until the window is mapped so the UI shows progress as it runs.
+                root.after(200, ui._start_publish)
+                logger.info(f"Auto-starting publish for matched site '{site_key}'")
         else:
             logger.info(f"No matching site for {site_key}; keeping last selection")
+    if "--settings" in options and ui.site_labels_map:
+        root.after(200, ui._open_settings)
 
     root.mainloop()
     return 0

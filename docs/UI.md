@@ -1,22 +1,29 @@
 # One way of working
 
 The rules for everything FastRack shows: the hub, Business, Settings and the small tools. Read this page before you make or change
-a window. It describes the hub drawn by Qt Quick (`modules/qml_hub/`). A number like **[1]** is the phase that builds something.
+a window. It describes the hub drawn by Qt Quick (`modules/qml_hub/`). A number like **[2]** is the phase that builds something.
 The end of the page says what doesn't follow the rules yet: mostly the tools, Settings and Business, which are still the old
 windows in the new colours.
 
 ## The rules
 
 1. **One green button: the next thing to do.** At most one on a screen, always in the same place. Every other button is grey. Its
-   text says what will happen, with the number: "Sync 3 playlists". **[1]** It always does something: the next step, or else what
-   that kind of project usually needs, such as *Continue*, which opens the newest work file. `R` presses it.
-2. **One box to start anything. [1]** Ctrl+K, a few letters, Enter: projects, tools, folders and settings, the last jobs first. The
-   same jobs are on the Overview as "Run again".
+   text says what will happen, with the number: "Sync 3 playlists". `R` presses the one of what is selected. It is
+   the first of these that fits: the next step, if that opens a tool or an invoice; *Archive*, when every step is done; what that
+   kind usually needs, such as *Continue*, which opens the newest work file; *Open folder*. It never only ticks a step, and never
+   publishes a website.
+2. **One box to start anything.** Ctrl+K, a few letters, Enter: projects, tools, folders and settings, the last jobs first. "dev
+   shop" is one tool for one project. Shift+Enter does the other thing: a tool's window, a project's folder. The same jobs are on
+   the Overview as "Run again".
 3. **One panel for what is selected,** on the right: the green button, two or three usual actions in fixed places, progress, facts.
-   **[2]** Datasets, sandbox files and invoices get the same one. The rest goes under *More*, which is also the right-click menu.
+   A website that is never finished says what is online in place of progress.
+   Projects, datasets and sandbox files have the same one; invoices follow in **[4]**. Everything else is under *More*, which is
+   also the right-click menu.
 4. **One frame for every tool. [3]** At the top the name it has in the Tools list, then its settings folded into one line, then the
    list or the result, and the green button at the bottom right. It opens inside the hub and can pop out to the other screen.
-5. **Jobs run in the bar at the bottom. [1]** It shows progress and the result, and can stop them. No console, no "Done" box.
+5. **Jobs run in the bar at the bottom.** It shows progress and the result, and can stop them. No console, no "Done" box. What went
+   well leaves by itself, what went wrong stays until you click it away, and a click shows what the job printed. **[3]** All of
+   them: many tools still work in their own window.
 6. **One Settings page, with search, that saves by itself. [4]**
 7. **The same gesture, word and colour means the same everywhere.** See below.
 8. **Ask only when there is no way back.** A question says what will be lost, and its button says what it does ("Delete 3 files",
@@ -28,11 +35,13 @@ A click selects, a double-click or Enter opens, a right-click shows the rest, Es
 
 | Key | Does | Key | Does |
 |---|---|---|---|
+| Ctrl+K | find and start anything | R | the green button of what is selected |
 | Arrows, W A S D | move through a list, from panel to panel | Ctrl+N | new project |
 | Enter | open or run what is selected | Ctrl+I | full record |
-| Ctrl+Enter | the green button of a form, also while typing | Ctrl+D | pop out, and back |
-| Esc, Backspace | close; back to where you came from | Ctrl+, | Settings |
-| / | search | F, G, N | star, folder, notes |
+| Shift+Enter | the other thing, as a right-click does: *More* in a list | Ctrl+D | pop out, and back |
+| Ctrl+Enter | the green button of a form, also while typing | Ctrl+, | Settings |
+| Esc, Backspace | close; back to where you came from | F, G, N | star, folder, notes |
+| / | search in this page | J | the jobs in the bar |
 | F5 | refresh | F1 | help |
 
 - A key means one thing in all of FastRack. A new one goes into [SHORTCUTS.md](../SHORTCUTS.md) and into the bar at the bottom,
@@ -70,12 +79,14 @@ A click selects, a double-click or Enter opens, a right-click shows the rest, Es
 | Grey | everything else | `button`, `card`, `raised`, `line`, `muted` |
 | A category's own colour | its tile, its icons and the bar over its New Project form, nothing else | from `pipeline_categories.py` |
 
-- Every colour is in `Theme.qml`, once for dark and once for light mode. Don't write one anywhere else. A word or sign always says
+- Every colour is in `Theme.qml`, once for dark and once for light mode. Don't write one anywhere else (`tests/test_ui_rules.py`
+  looks for them). A word or sign always says
   the same as the colour.
 - Text is 13 px, what belongs to it 12, hints 11, the title of a panel or form 18, of a page 22. Buttons and fields are 30 high with
   corners of 5, cards and forms have corners of 8. Only logs have letters of equal width.
 - Icons are flat and in one colour (`Glyph.qml`). No coloured emoji, and none in the text of a button.
-- A window is made of the parts that exist: `FlatButton`, `Field`, `Pick`, `Check`, `Segments`, `FormDialog`, `Question`, `NavPanel`.
+- A window is made of the parts that exist: `FlatButton`, `Field`, `Pick`, `Check`, `Segments`, `FormDialog`, `Question`, `NavPanel`,
+  `InfoPanel` (the panel for what is selected), `MoreMenu`.
   A part that is missing is made once, next to these.
 
 ## Before a window is done
@@ -92,10 +103,8 @@ A click selects, a double-click or Enter opens, a right-click shows the rest, Es
 
 | Phase | What changes |
 |---|---|
-| 1. Fewer steps | the bar with running jobs, Ctrl+K, "Run again", `R`; Dev Server, Build and Publish without a window. The taskbar icon brings the open FastRack to the front instead of starting a second one: `make_shortcut.py` doesn't write the AppUserModelID on `Fastrack.lnk` yet |
-| 2. One panel | *Continue*, *More*, the same panel for datasets, sandbox files and invoices. Enter on the Overview opens the folder. Green only for the next thing: *New project* and *+ Dataset* are green too now, while *Save* and the first answer to a question are blue. The last few colours move to `Theme.qml` |
 | 3. The tools | the frame, then one tool at a time, the most used first: their names, words, sizes and button places, no "Done" boxes, and deleted files go to the Recycle Bin |
-| 4. Settings and Business | one page that saves itself; Business without a title bar, settings and status bar of its own |
+| 4. Settings and Business | one page that saves itself; the panel for invoices; Business without a title bar, settings and status bar of its own |
 | 5. Clean up | `tkqt.py`, which imitates tkinter for the old windows, goes |
 
 A change counts by the steps it saves. The keys stay, and buttons don't move for their own sake.

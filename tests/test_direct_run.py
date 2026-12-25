@@ -50,6 +50,23 @@ def test_traktor_tasks_are_one_click_tasks_with_existing_scripts():
         assert entry["direct_run"] is True and os.path.isfile(entry["path"])
 
 
+def test_poweramp_sync_is_beside_the_traktor_syncs_and_in_the_data_manager():
+    scripts = ui.PIPELINE_CATEGORIES["AUDIO"]["subcategories"]["DJ"]["scripts"]
+    assert [key for key, script in scripts.items() if script["direct_run"]] == [
+        "sync_playlists", "traktor_playlist_sync", "traktor_drive_sync", "poweramp_sync"]
+    assert scripts["poweramp_sync"].get("show_in_tools") is not False
+    musicbee = next(app for app in ui.data_apps() if app["key"] == "musicbee")
+    assert [tool[:3] for tool in musicbee["tools"] if tool[3]["direct_run"]] == [("AUDIO", "poweramp_sync", "DJ")]
+
+
+def test_references_to_moved_tools_lead_to_an_existing_one():
+    for old, new in pc.MOVED_TOOLS.items():
+        assert ui.resolve_tool_ref(old) is None and ui.resolve_tool_ref(new) is not None
+        assert pc.current_tool_ref(list(old)) == list(new) and pc.current_tool_ref(new) == list(new)
+    for other in (["DATA", None, "global_cleanup"], None, "x", [[], None, "x"]):
+        assert pc.current_tool_ref(other) == other
+
+
 @pytest.mark.parametrize("module, last_mode, expected", [
     ("PipelineScript_Audio_TraktorPlaylistSync", "import", "IMPORT"),
     ("PipelineScript_Audio_TraktorPlaylistSync", "export", "EXPORT"),

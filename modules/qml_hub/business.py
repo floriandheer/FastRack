@@ -145,6 +145,12 @@ class Business(BusinessContext, QObject):
         tkqt.to_front(self._own)
         return True
 
+    def go(self, section):
+        """To one of its sections, wherever Business is."""
+        self._hub.select("BUSINESS", False)
+        if self.invoice_manager is not None:
+            self.invoice_manager.navigate(section)
+
     def _back_to_project(self, pid):
         self._hub.showProject(pid)
         if self._own is not None:

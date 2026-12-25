@@ -7,15 +7,17 @@ ColumnLayout {
     required property var hub
     readonly property var board: hub.overview
     signal touched()
+    signal moreAsked(point at)
     spacing: 12
 
     function sync() { list.currentIndex = board.rows.find(board.selected) }
     function move(dx, dy) {
+        if (board.stepSite(dx, dy)) return
         if (dx) { board.stepCategory(dx); return }
         const target = Math.max(0, Math.min(list.count - 1, list.currentIndex + dy))
         if (list.count) { board.select(board.rows.get(target).pid); list.positionViewAtIndex(target, ListView.Contain) }
     }
-    function activate() { if (board.selected) hub.showProject(board.selected) }
+    function activate() { if (board.selected) hub.tracker.do("open") }
     Connections { target: page.board; function onSelectionChanged() { page.sync() } function onBoardChanged() { page.sync() } }
     Component.onCompleted: sync()
 
@@ -77,7 +79,7 @@ ColumnLayout {
         cacheBuffer: 0              // no rows ahead: Qt warns when the board gets shorter while it makes them
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
-        Text { visible: list.count === 0; text: "Nothing on the board here. Star a project (F) to keep it here."; color: Theme.muted; font.pixelSize: 14 }
+        Text { visible: list.count === 0; text: "Nothing on the board here. Star a project (F) to keep it here."; color: Theme.muted; font.pixelSize: 13 }
         delegate: Rectangle {
             id: row
             required property int index
@@ -102,7 +104,7 @@ ColumnLayout {
                 anchors { left: parent.left; leftMargin: 64; verticalCenter: parent.verticalCenter }
                 width: parent.width * 0.58 - 64
                 spacing: 2
-                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.name; color: Theme.fg; font { pixelSize: 14; weight: Font.DemiBold } }
+                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.name; color: Theme.fg; font { pixelSize: 13; weight: Font.DemiBold } }
                 Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.sub; color: Theme.muted; font.pixelSize: 12 }
             }
             Text {
@@ -114,13 +116,75 @@ ColumnLayout {
             MouseArea {
                 id: rowArea
                 anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: { page.touched(); page.board.select(row.pid) }
-                onDoubleClicked: page.hub.showProject(row.pid)
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onClicked: m => { page.touched(); page.board.select(row.pid); if (m.button === Qt.RightButton) page.moreAsked(mapToItem(null, m.x, m.y)) }
+                onDoubleClicked: m => { if (m.button === Qt.LeftButton) page.hub.tracker.openFolderOf(row.pid) }
             }
             Text {
                 anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
                 text: row.starred ? "\u2605" : "\u2606"; color: row.starred ? Theme.star : Theme.off; font.pixelSize: 18
                 MouseArea { anchors { fill: parent; margins: -8 } cursorShape: Qt.PointingHandCursor; onClicked: { page.board.select(row.pid); page.hub.tracker.star() } }
+            }
+        }
+    }
+    Flickable {             // your ongoing websites, always in this place and order, below the list
+        objectName: "sites"
+        visible: page.board.sites.length > 0
+        Layout.fillWidth: true; Layout.preferredHeight: families.height; Layout.maximumHeight: Math.max(76, page.height * 0.35)
+        contentHeight: families.height
+        clip: true; boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar {}
+        Flow {
+            id: families
+            width: parent.width
+            spacing: 8
+            Repeater {
+                model: page.board.sites
+                Rectangle {         // a site with the ones under it
+                    id: family
+                    required property var modelData
+                    readonly property int across: Math.max(1, Math.min(modelData.length, Math.floor((page.width - 8) / 170)))
+                    readonly property real each: Math.min(210, (page.width - 8 - (across - 1) * 4) / across)
+                    width: across * each + (across - 1) * 4 + 8; height: tiles.height + 8
+                    radius: 8; color: Theme.card; border.color: Theme.line
+                    Flow {
+                        id: tiles
+                        x: 4; y: 4; width: parent.width - 8
+                        spacing: 4
+                        Repeater {
+                            model: family.modelData
+                            SiteTile {
+                                required property var modelData
+                                site: modelData; width: Math.floor(family.each); chosen: page.board.selected === modelData.pid
+                                onClicked: { page.touched(); page.board.select(modelData.pid) }
+                                onRightClicked: { page.touched(); page.board.select(modelData.pid); page.moreAsked(at) }
+                                onDoubleClicked: page.hub.tracker.openFolderOf(modelData.pid)
+                                onHinted: t => page.hub.set_hint(t)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Flow {                  // one line: what doesn't fit is in Ctrl+K
+        objectName: "runAgain"
+        visible: page.hub.recents.rows.length > 0
+        Layout.fillWidth: true; Layout.preferredHeight: 30; Layout.maximumHeight: 30
+        spacing: 6; clip: true
+        Text { visible: page.width >= 420; height: 30; verticalAlignment: Text.AlignVCenter; rightPadding: 4; text: "Run again"; color: Theme.muted; font.pixelSize: 13 }
+        Repeater {
+            model: page.hub.recents.rows
+            FlatButton {
+                required property var modelData
+                required property int index
+                width: Math.min(implicitWidth, 280, page.width)
+                icon: modelData.icon; iconInk: Theme.tint(modelData.color)
+                text: [modelData.name, modelData.about, modelData.window ? "its window" : ""].filter(x => x).join("  \u00b7  ")
+                hint: modelData.when + "  \u00b7  " + modelData.text + (modelData.both && !modelData.window ? "  \u00b7  Right-click: its window" : "")
+                onHinted: t => page.hub.set_hint(t)
+                onClicked: { page.touched(); page.hub.recents.again(index, false) }
+                onRightClicked: { page.touched(); page.hub.recents.again(index, true) }
             }
         }
     }

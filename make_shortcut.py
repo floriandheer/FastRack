@@ -11,9 +11,9 @@ result to the taskbar/Dock.
 
 import os
 import sys
+import time
 import shutil
 import platform
-import subprocess
 
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -53,42 +53,69 @@ def find_pythonw():
 
 
 def build_shortcut(pythonw_exe: str) -> None:
-    """Invoke PowerShell's WScript.Shell to write the .lnk."""
+    """Write the .lnk through Windows' own shortcut object.
+
+    FastRack's AppUserModelID is in it, the one fastrack_hub.py gives its window:
+    once this shortcut is pinned, its icon and the open window are one button on
+    the taskbar, and a click on it brings the window to the front.
+
+    The file is written once, with everything in it. Synology Drive and other
+    programs open a file as soon as it changes, and changing it a second time
+    then fails: "Unable to remove the file to be replaced".
+    """
     if not os.path.exists(TARGET_SCRIPT):
         raise FileNotFoundError(f"Missing target script: {TARGET_SCRIPT}")
 
-    icon_line = (
-        f'$s.IconLocation = "{ICON_PATH},0";' if os.path.exists(ICON_PATH) else ""
-    )
+    import ctypes
+    import uuid
+    from ctypes import POINTER, byref, c_int, c_void_p, c_wchar_p, cast, pointer
 
-    ps = (
-        f'$w = New-Object -ComObject WScript.Shell;'
-        f'$s = $w.CreateShortcut("{SHORTCUT_PATH}");'
-        f'$s.TargetPath = "{pythonw_exe}";'
-        f'$s.Arguments = \'"{TARGET_SCRIPT}"\';'
-        f'$s.WorkingDirectory = "{SCRIPT_DIR}";'
-        f'{icon_line}'
-        f'$s.Description = "Fastrack Pipeline Hub";'
-        f'$s.WindowStyle = 1;'
-        f'$s.Save();'
-    )
+    class Key(ctypes.Structure):                # PROPERTYKEY
+        _fields_ = [("group", ctypes.c_byte * 16), ("number", ctypes.c_ulong)]
 
-    subprocess.run(
-        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps],
-        check=True,
-    )
+    class Text(ctypes.Structure):               # a PROPVARIANT with a text in it
+        _fields_ = [("kind", ctypes.c_ushort), ("_reserved", ctypes.c_ushort * 3),
+                    ("text", c_wchar_p), ("_rest", c_void_p)]
 
-    # Stamp the AppUserModelID onto the .lnk so the pinned shortcut groups
-    # under the same taskbar slot as the running window.
-    stamp = (
-        f'$bytes = [System.IO.File]::ReadAllBytes("{SHORTCUT_PATH}");'
-        f'[System.IO.File]::WriteAllBytes("{SHORTCUT_PATH}", $bytes);'
-        f'$shell = New-Object -ComObject Shell.Application;'
-        f'$folder = $shell.Namespace("{SCRIPT_DIR}");'
-        f'$item = $folder.ParseName("Fastrack.lnk");'
-    )
-    # The IPropertyStore stamping requires a helper; skip silently if not available.
-    # (Pinning still works without it; AppUserModelID is set inside fastrack_hub.py.)
+    def guid(text):
+        return (ctypes.c_byte * 16).from_buffer_copy(uuid.UUID(text).bytes_le)
+
+    def call(thing, index, *args):
+        functions = cast(cast(thing, POINTER(c_void_p))[0], POINTER(c_void_p))
+        ctypes.WINFUNCTYPE(ctypes.HRESULT, c_void_p, *map(type, args))(functions[index])(thing, *args)
+
+    def interface(thing, name):
+        found = c_void_p()
+        call(thing, 0, pointer(guid(name)), pointer(found))               # QueryInterface
+        return found
+
+    ctypes.oledll.ole32.CoInitialize(None)
+    link = c_void_p()
+    in_this_process = 1
+    ctypes.oledll.ole32.CoCreateInstance(
+        guid("00021401-0000-0000-C000-000000000046"), None, in_this_process,
+        guid("000214F9-0000-0000-C000-000000000046"), byref(link))        # ShellLink, IShellLinkW
+    call(link, 20, c_wchar_p(pythonw_exe))                                # SetPath
+    call(link, 11, c_wchar_p(f'"{TARGET_SCRIPT}"'))                       # SetArguments
+    call(link, 9, c_wchar_p(SCRIPT_DIR))                                  # SetWorkingDirectory
+    call(link, 7, c_wchar_p("Fastrack Pipeline Hub"))                     # SetDescription
+    if os.path.exists(ICON_PATH):
+        call(link, 17, c_wchar_p(ICON_PATH), c_int(0))                    # SetIconLocation
+
+    store = interface(link, "886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99")       # IPropertyStore
+    app_id = Key(guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), 5)         # System.AppUserModel.ID
+    call(store, 6, pointer(app_id), pointer(Text(31, text=APP_USER_MODEL_ID)))    # SetValue, VT_LPWSTR
+    call(store, 7)                                                        # Commit
+
+    file = interface(link, "0000010B-0000-0000-C000-000000000046")        # IPersistFile
+    end = time.monotonic() + 5                  # for a program that has the file to itself
+    while True:
+        try:
+            return call(file, 6, c_wchar_p(SHORTCUT_PATH), c_int(True))   # Save
+        except OSError:
+            if time.monotonic() > end:
+                raise
+            time.sleep(0.2)
 
 
 def build_mac_icon(resources_dir: str):
@@ -223,7 +250,7 @@ def main() -> int:
         else:
             print("No desktop-shortcut generator for this platform yet.", file=sys.stderr)
             return 1
-    except (FileNotFoundError, subprocess.CalledProcessError, OSError) as exc:
+    except OSError as exc:
         print(f"Failed to create shortcut: {exc}", file=sys.stderr)
         return 1
 

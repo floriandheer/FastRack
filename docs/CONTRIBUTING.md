@@ -76,6 +76,15 @@ is the one from before. It gets no new features, and it goes once the new one ha
 | The notes button | [ui_hub_notes.py](../modules/ui_hub_notes.py) |
 | The status log and startup checks | [ui_hub_status.py](../modules/ui_hub_status.py) |
 
+The new hub does these by itself:
+
+| What you want to change | Where to start |
+| --- | --- |
+| The green button, the usual actions and More of a project | [qml_hub/panel.py](../modules/qml_hub/panel.py); what *Continue* opens: [project_continue.py](../modules/project_continue.py) |
+| Jobs in the bar at the bottom | [qml_hub/jobs.py](../modules/qml_hub/jobs.py), and [shared_job.py](../modules/shared_job.py) for what a tool tells it |
+| What Ctrl+K finds, and what is remembered for "Run again" | [qml_hub/finder.py](../modules/qml_hub/finder.py), [qml_hub/recents.py](../modules/qml_hub/recents.py) |
+| Starting FastRack while it is open | [only_one.py](../modules/only_one.py) |
+
 What both hubs do the same way is in files both of them use:
 
 | What you want to change | Where to start |

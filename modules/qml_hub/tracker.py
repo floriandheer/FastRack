@@ -6,6 +6,7 @@ models for Projects.qml and Details.qml.
 import os
 import threading
 import time
+import webbrowser
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
@@ -16,15 +17,21 @@ import project_workflow
 import shared_receipt_printer as receipt_printer
 from invoice_manager.order_project_linker import get_website_url, resolve_or_migrate_project_details
 from pipeline_categories import archive_category, category_color, category_display_name, category_emoji, project_type_info
-from project_commands import ProjectCommands, TrackerSettings, _read_project_details
+from project_commands import ProjectCommands, TrackerSettings
 from project_paths import existing_folder
 from project_reads import SelectionReader
 from shared_logging import get_logger
+from shared_open_path import open_path
 from shared_project_db import ProjectDatabase
+from shared_tool_command import tool_command
+from ui_pipeline_categories import PIPELINE_CATEGORIES, all_tool_refs, resolve_tool_ref
+from ui_script_runner import console_python
 from ui_session_state import CHANGE_SCOPES
 
-from . import cards, covers, tkqt
+from . import cards, covers, panel, tkqt
+from .panel import button
 from .runtime import RowsModel, Var
+from .sites import Sites
 
 logger = get_logger("project_tracker")
 
@@ -47,7 +54,8 @@ def step_row(step):
         note = f"Optional \u00b7 {note}" if note else "Optional"
     return {"key": step.key, "mark": glyph or "\u25cb", "color": color, "name": step.name, "nameColor": name_color,
             "note": note, "next": step.state == project_workflow.NEXT, "ticked": step.ticked,
-            "tickable": bool(step.allow_tick and (step.ticked or waiting))}
+            "tickable": bool(step.allow_tick and (step.ticked or waiting)),
+            "opens": step.action == "open_folder" or step.action != "confirm" and (waiting or step.state == project_workflow.DONE)}
 
 
 class Tracker(ProjectCommands, QObject):
@@ -58,15 +66,21 @@ class Tracker(ProjectCommands, QObject):
     deckRequested = Signal(str)
     worked = Signal(str)                            # one of CHANGING, or a ticked step, was done to this project
     reveal = Signal(bool)                           # scroll to the selected project; True: this is another list
+    deckChanged = Signal(str)                       # a pop-out's project was read again
     _found = Signal(int, object)
+    _deckRead = Signal(str, object)
 
     def __init__(self, root, session, status, hint):
         super().__init__()
         self.root, self.session = root, session
         self.status_callback, self.hint_callback = status, hint
         self.db, self.settings = ProjectDatabase(), TrackerSettings()
-        self.creation = None                        # set by the hub
+        self.creation = self.jobs = self.recents = None     # set by the hub
         self.on_star_changed = self.open_invoice_manager = self.on_show_project = None
+        self.show_in_category = None                # set by the hub
+        self.sites = Sites(self)
+        self.sites.changed.connect(self.detailsChanged)
+        self.pick_on_overview = None                # set by the hub
         self._record_windows, self._receipt = {}, None
         self._statusbar = status
         self.selected_project, self.selected_ids, self._anchor = None, [], None
@@ -86,11 +100,13 @@ class Tracker(ProjectCommands, QObject):
         self.listed = []
         self.rows, self._columns, self._column = [], 1, None
         self._extras, self._look = {}, 0            # what looking in the projects' folders found, by project
-        self._workflow = self._detail_data = None
+        self._workflow = self._detail_data = self._go_on = None
         self.details_sections = _Shown()
-        self._reader = SelectionReader(root, _read_project_details, self._accept_details)
+        self._reader = SelectionReader(root, panel.read, self._accept_details)
         self._views = {name: RowsModel(("heading", "count", "cells"), self, id_key=None) for name in ("grid", "list")}
         self._found.connect(self._accept_found)
+        self._decks = {}                            # what was read for each pop-out, by project
+        self._deckRead.connect(self._accept_deck)
         self._look_soon = QTimer(self, singleShot=True, interval=150)       # not while the list is being drawn
         self._look_soon.timeout.connect(self._start_looking)
         session.add_listener(self._session_changed)
@@ -388,7 +404,7 @@ class Tracker(ProjectCommands, QObject):
 
     def _show(self, project, state=None):
         self.selected_project = self._details_shown_for = project
-        self._detail_data, self._workflow = None, state
+        self._detail_data, self._workflow, self._go_on = None, state, None
         if project is None:
             self._reader.cancel()
         else:
@@ -403,6 +419,9 @@ class Tracker(ProjectCommands, QObject):
         if self.selected_project and snapshot["id"] == self.selected_project["id"]:
             self._detail_data, self._workflow = details, details.workflow
             self.detailsChanged.emit()
+            if self._go_on == snapshot["id"]:
+                self._go_on = None
+                self.next()
 
     @Property("QVariantMap", notify=detailsChanged)
     def details(self):
@@ -416,8 +435,7 @@ class Tracker(ProjectCommands, QObject):
         facts = [("Type", f"Physical - {project_listing.physical_kind(p)}" if physical else info["name"]),
                  ("Date", p.get("date_created", "")), ("Status", (p.get("status") or "").capitalize()),
                  ("Location", meta.get("location", "")), ("Order", f"#{order}" if order else "")]
-        active = p.get("status", "active") == "active"
-        step = state.next_step if state else None
+        active, green = p.get("status", "active") == "active", self._green(p, state, data)
         return {
             "pid": p["id"], "name": p.get("project_name") or "-", "client": p.get("client_name") or "",
             "category": category_display_name(archive_category(p.get("project_type", "")) or ""),
@@ -427,35 +445,134 @@ class Tracker(ProjectCommands, QObject):
             "sandbox": project_focus.is_sandbox(p), "order": bool(order),
             "hasDetails": data.has_details if data else True, "canInvoice": bool(order or (data and data.can_invoice)),
             "steps": [step_row(s) for s in state.steps] if state else [], "complete": bool(state and state.complete),
-            "ready": bool(active and state and state.steps and state.complete and step is None),    # to archive
+            "ready": panel.is_ready(p, state), "site": self.sites.about(p),
             "done": state.done_count if state else 0, "required": state.required_count if state else 0,
-            "nextStep": step.name if step else "", "nextConfirm": bool(step and step.action == "confirm"),
-            "nextTickable": bool(step and step.allow_tick),
-            "actions": self.action_rows(p, data.actions if data else [])}
+            "green": green or button("", "Reading the folder\u2026"), "usual": self._usual(p, data, green), "more": self._more(p, state, data)}
 
-    @staticmethod
-    def action_rows(_project, actions):
-        return [{"name": s.get("name", key), "icon": s.get("icon", ""), "key": key,
-                 "color": category_color(cat.capitalize()) or "#238636"} for cat, key, _sub, s in actions]
+    def action_rows(self, project, actions, *, state=True):
+        """The tools that work on this project. state: say which are running, where there is room for it."""
+        rows = []
+        for _cat, key, _sub, s in actions:
+            running = state and self.jobs is not None and self.jobs.find(self._job_key(project, key)) is not None
+            rows.append(button(f"tool:{key}", s.get("name", key) + ("  \u00b7  running" if running else ""), s.get("icon", ""),
+                               s.get("description", ""), other="its window" if s.get("job") == "window" else ""))
+        return rows
+
+    def _green(self, project, state, data):
+        server = self.jobs.find(self._job_key(project, panel.SERVER)) if self.jobs is not None else None
+        return panel.green(project, state, data, server)
+
+    def _usual(self, project, data, green):
+        tools = {row["command"]: row for row in self.action_rows(project, data.actions if data else [], state=False)}
+        wanted = panel.USUAL.get(archive_category(project.get("project_type", "")), ())
+        # The first place says something else when the green button opens the folder already.
+        first = button("record", "Full record", "", "Everything about it in one window (Ctrl+I)") if green and green["command"] == "open" else button(
+            "open", "Open folder", "", "Its folder (Enter in the list)")
+        return [first] + [tools[f"tool:{key}"] for key in wanted if f"tool:{key}" in tools][:2]
+
+    def _more(self, project, state, data):
+        """Everything you can do with the project."""
+        box, active, tools = "\U0001f4e6", project.get("status", "active") == "active", self.action_rows(project, data.actions if data else [])
+        order = bool((project.get("metadata") or {}).get("woo_order_number"))
+        website, category = (data.website if data else "") or "", archive_category(project.get("project_type", "")) or ""
+        if tools:
+            tools[0]["apart"] = True
+        green = self._green(project, state, data)
+        return [row for row in (
+            green and green["command"] in ("nextStep", "continue") and green,
+            button("open", "Open folder", "\U0001f4c2", "Its folder"),
+            not self.listing and button("category", "Show in its category", "\u21aa", "Backspace comes back here"),
+            button("record", "Full record", "\U0001f4cb", "Everything about it in one window (Ctrl+I)"),
+            button("deck", "Pop out", "\U0001f4cc", "Its tools in a small window that stays on top (Ctrl+D)"),
+            button("star", "Remove the star" if project_focus.is_starred(project) else "Star", "\u2b50",
+                   "Starred projects stay on the Overview (F)", several=True),
+            *tools,
+            website and button("website", "Open website", "\U0001f310", website, apart=True),
+            category == "Web" and button("editWebsite", "Website address\u2026", "\u270f", "The address of the live site", apart=not website),
+            *(self.sites.commands(project) if category == "Web" and active else ()),
+            button("document", "Details document" if not data or data.has_details else "Create document", "\U0001f4c4",
+                   "Its own details document", apart=True),
+            button("print", "Print\u2026", "\U0001f5a8", "Its details as a receipt"),
+            order and button("order", "Order details", "\U0001f6d2", "The order it came from"),
+            (order or data and data.can_invoice) and button("invoice", "Invoice\u2026", "\U0001f9fe", "The invoice for it"),
+            button("rename", "Rename\u2026", "\u270f", "Give it another name", apart=True),
+            button("log", "Add to notes\u2026", "\U0001f4dd", "A line about it in its category's notes"),
+            active and project_focus.is_sandbox(project) and button("promote", "Promote\u2026", box, "From the sandbox to the active projects"),
+            active and button("archive", "Archive\u2026", box, "Move it to the archive"),
+            project.get("status") == "archived" and button("restore", "Restore\u2026", box, "Back from the archive")) if row]
 
     @Slot(str)
-    def do(self, command):
+    @Slot(str, bool)
+    def do(self, command, other=False):
         """A button of the panel, by name. Everything here asks before it moves or renames anything."""
         project = self.selected_project
         if project is None:
             self._update_status("Select a project first")
             return
+        if command == "green":
+            self.next()
+            return
+        if command.startswith("tool:"):
+            (self.openAction if other else self.runAction)(project["id"], command[5:])
+            return
+        if command.startswith("site:"):         # another one of the same family
+            (self.focus_project if self.listing else self.pick_on_overview)(command[5:])
+            return
+        if command == "ongoing" or command.startswith("under:"):
+            self.sites.do(project, command)
+            self._show(project)
+            self.worked.emit(project["id"])
+            return
         commands = {
             "open": self._open_folder, "rename": self._rename_project, "archive": self._archive_project,
             "restore": self._unarchive_project, "promote": self._promote_project, "log": self._log_to_category_notes,
             "website": self._open_website, "editWebsite": self._edit_website_url, "document": self._open_project_details,
-            "order": self._open_order_details, "invoice": self._invoice_clicked, "nextStep": self._run_next_step,
+            "order": self._open_order_details, "invoice": self._invoice_clicked, "nextStep": self._next_step,
             "record": self.open_project_record, "print": self._print_project_details,
+            "continue": lambda: self._continue(project, self._detail_data), "category": lambda: self.show_in_category(project["id"]),
             "deck": lambda: self.deckRequested.emit(project["id"]), "star": self.toggle_star,
         }
         commands[command]()
         if command in CHANGING:
             self.worked.emit(project["id"])
+
+    @Slot()
+    def next(self):
+        """R: the green button (panel.green says which one it is)."""
+        project = self.selected_project
+        if project is None:
+            self._update_status("Select a project first")
+        elif self._detail_data is None:
+            self._go_on = project["id"]         # its folder is still being read: then
+        else:
+            self.do(self._green(project, self._workflow, self._detail_data)["command"])
+
+    def _next_step(self):
+        if self._run_next_step() is None:
+            self._update_status(f"{self.selected_project.get('project_name') or 'This project'}: look at its progress, "
+                                "the next step is another one now", "warning")
+
+    def _continue(self, project, data):
+        """Open the work file the button names."""
+        path = data.work_file if data else ""
+        if path and open_path(path):
+            project_focus.note_activity(project, f"Opened {os.path.basename(path)}")
+            self._update_status(f"Opened: {os.path.basename(path)}")
+        else:
+            self._update_status(f"Could not open {os.path.basename(path) or 'a work file'}", "error")
+            self.refresh_progress()
+
+    @Slot(str)
+    def openStep(self, key):
+        """A click on a step's name: its folder or tool. Not the tool of a step that has to wait."""
+        project = self.selected_project
+        state = self._assess_workflow(project) if project else None
+        step = next((s for s in state.steps if s.key == key), None) if state else None
+        if step is not None and step_row(step)["opens"]:
+            self._run_workflow_step(project, step)
+            self.worked.emit(project["id"])
+        else:
+            self.refresh_progress()
 
     @Slot()
     def star(self):
@@ -473,17 +590,99 @@ class Tracker(ProjectCommands, QObject):
         if script:
             self._run_project_action_for(project, script)
 
+    @Slot(str, str)
+    def openAction(self, pid, key):
+        """The window of a tool that runs without one."""
+        project = self.db.get_project_by_id(pid)
+        script = self._find_project_script(project, key) if project else None
+        if script and script.get("job") == "window":
+            self._run_project_action_for(project, script, ())
+
+    @staticmethod
+    def _job_key(project, key):
+        return f"{project['id']}/{key}"
+
+    def _run_project_action_for(self, project, script, window=None):
+        """In the bar at the bottom if it can do without a window. window: arguments to open the window it also has."""
+        ref = next(ref for ref, _label in all_tool_refs() if resolve_tool_ref(ref)[3] is script)
+        self.recents.note(ref, project["id"], window=window is not None)
+        category = PIPELINE_CATEGORIES[ref[0]]["category_key"]
+        args = list(script.get("script_args") or [])
+        if not script.get("job") or window is not None:
+            super()._run_project_action_for(project, {**script, "script_args": args + (["--window", *window] if window is not None else [])})
+            return
+        self.jobs.start(self._job_key(project, ref[2]), script["name"],
+                        tool_command(script["path"], self._resolve_project_folder(project), *args, python=console_python()),
+                        about=project.get("project_name") or "", icon=script["icon"], color=category_color(category),
+                        project=project["id"], again=lambda: self.runAction(project["id"], ref[2]),
+                        window=(lambda extra: self._run_project_action_for(project, script, extra)) if script["job"] == "window" else None)
+        project_focus.note_activity(project, f"Ran {script['name']}")
+
     @Slot(str, result="QVariantMap")
     def deck(self, pid):
-        """A small window with one project's folder and tools."""
+        """A small window with one project's green button, folder and tools, as far as its folder was read (readDeck)."""
         project = self.db.get_project_by_id(pid)
         if project is None:
             return {}
-        folder = self._resolve_project_folder(project)
+        data = self._decks.get(pid)
+        green = self._green(project, data.workflow if data else None, data)
+        usual = self._usual(project, data, green)
+        shown = {row["command"] for row in [green or {"command": ""}, *usual]}
         return {"pid": pid, "name": project.get("project_name") or "-", "client": project.get("client_name") or "",
                 "icon": category_emoji(archive_category(project.get("project_type", "")) or "") or "",
-                "date": project.get("date_created") or "",
-                "actions": self.action_rows(project, self._matching_actions(project, folder, {}))}
+                "date": project.get("date_created") or "", "green": green or button("", "Reading the folder\u2026"), "usual": usual,
+                "more": [row for row in self.action_rows(project, data.actions if data else []) if row["command"] not in shown]}
+
+    @Slot(str)
+    def readDeck(self, pid):
+        """Read the pop-out's project again; deckChanged says when that is done."""
+        project = self.db.get_project_by_id(pid)
+        if project is None:
+            return
+        project, paths = dict(project), self._folder_candidates(project)
+
+        def work():
+            try:
+                self._deckRead.emit(pid, panel.read(project, paths))
+            except Exception:
+                logger.exception("Could not read a pop-out's project")
+        threading.Thread(target=work, daemon=True).start()
+
+    @Slot(str, object)
+    def _accept_deck(self, pid, data):
+        self._decks[pid] = data
+        self.deckChanged.emit(pid)
+
+    @Slot(str, str)
+    @Slot(str, str, bool)
+    def doOf(self, pid, command, other=False):
+        """A button of a pop-out: its project needn't be the selected one."""
+        project, data = self.db.get_project_by_id(pid), self._decks.get(pid)
+        if project is None:
+            return
+        if command.startswith("tool:"):
+            (self.openAction if other else self.runAction)(pid, command[5:])
+        elif command == "open":
+            self._open_project_folder(project)
+        elif command == "continue":
+            self._continue(project, data)
+        elif command == "record":
+            self.open_project_record(pid)
+        elif command == "website":
+            webbrowser.open(data.website)
+        elif command == "archive":
+            if self.archive_project(project):
+                self.refresh_project_list()
+                self.worked.emit(pid)
+        elif command == "nextStep":
+            state = self._assess_workflow(project)
+            step, shown = state.next_step if state else None, data.workflow.next_step
+            if step is not None and step.key == shown.key:
+                self._run_workflow_step(project, step)
+                self.worked.emit(pid)
+            else:
+                self._update_status(f"{project.get('project_name')}: the next step is another one now", "warning")
+        self.readDeck(pid)
 
     @Slot(str)
     def openFolderOf(self, pid):

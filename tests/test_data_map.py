@@ -37,6 +37,17 @@ def test_missing_file_gives_default_and_save_roundtrips(tmp_path):
     assert not list(tmp_path.glob(".data_map_*"))
 
 
+def test_a_saved_map_follows_a_tool_that_moved(tmp_path):
+    """Sync to PowerAmp was in the Data category; a map saved then still has it, once and in its place."""
+    path = tmp_path / "data_map.json"
+    path.write_text(json.dumps({"version": dm.MAP_VERSION, "groups": [{"key": "collections", "name": "Collections", "kind": "data"}], "datasets": [
+        {"key": "musicbee", "name": "MusicBee", "tools": [["DATA", None, "backup_musicbee"], ["DATA", None, "poweramp_sync"],
+                                                          ["AUDIO", "DJ", "poweramp_sync"], ["DATA", None, "format_genres"]]}]}), encoding="utf-8")
+    tools = dm.load(path)["datasets"][0]["tools"]
+    assert tools == [["DATA", None, "backup_musicbee"], ["AUDIO", "DJ", "poweramp_sync"], ["DATA", None, "format_genres"]]
+    assert all(ref in [r for r, _label in all_tool_refs()] for ref in tools)      # what its editor offers
+
+
 def test_corrupt_file_is_reported_not_overwritten(tmp_path):
     path = tmp_path / "data_map.json"
     path.write_text("{not json", encoding="utf-8")
