@@ -67,18 +67,19 @@ What it does without drawing anything:
 | Datasets, places and lists of the data map, scanning the pipeline folder | [data_map_commands.py](../modules/data_map_commands.py) |
 | Searching the Sandbox, the icon of each kind of file, its view settings | [sandbox_listing.py](../modules/sandbox_listing.py) |
 
-**Settings** ([ui_settings_dialog.py](../modules/ui_settings_dialog.py), `SettingsDialog`;
-it also keeps Save, Cancel and Reset):
+**Settings**: the page is [settings.py](../modules/qml_hub/settings.py) (saving, undo, search) and
+[SettingsPage.qml](../modules/qml_hub/qml/SettingsPage.qml); what is on it is one class per section in
+[settings_pages.py](../modules/qml_hub/settings_pages.py). These do the work behind some sections, and were the old window
+([ui_settings_dialog.py](../modules/ui_settings_dialog.py)), which goes in phase 5:
 
-| Tab | Where to start |
+| Section | Behind it |
 | --- | --- |
-| General, profile backup | [ui_settings_general.py](../modules/ui_settings_general.py) |
-| Environment Setup steps and status | [ui_settings_environment.py](../modules/ui_settings_environment.py) |
-| Paths, Software | [ui_settings_paths.py](../modules/ui_settings_paths.py) |
+| Setup | [ui_settings_environment.py](../modules/ui_settings_environment.py) |
 | Drives | [ui_settings_drives.py](../modules/ui_settings_drives.py) |
-| Startup Apps | [ui_settings_startup.py](../modules/ui_settings_startup.py) |
-| Pipeline, folder templates | [ui_settings_pipeline.py](../modules/ui_settings_pipeline.py) |
-| Workstation Apps | [ui_settings_workstation.py](../modules/ui_settings_workstation.py) |
+| Startup apps | [ui_settings_startup.py](../modules/ui_settings_startup.py) |
+| Sidebar, folders of a new project | [ui_settings_pipeline.py](../modules/ui_settings_pipeline.py) |
+| Workstation apps | [ui_settings_workstation.py](../modules/ui_settings_workstation.py) |
+| Websites | `WebPublishConfig` in [PipelineScript_Web_PublishStatic.py](../modules/PipelineScript_Web_PublishStatic.py) |
 
 **Traktor Sync** ([PipelineScript_Audio_TraktorSync.py](../modules/PipelineScript_Audio_TraktorSync.py),
 `PlaylistSyncUI`; it also keeps the export run and the headless runs):

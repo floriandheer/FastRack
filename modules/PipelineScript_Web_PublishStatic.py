@@ -209,17 +209,28 @@ class WebPublishConfig:
             else:
                 default[key] = value
 
-    def _save(self, config: Optional[Dict] = None):
+    def _save(self, config: Optional[Dict] = None) -> bool:
+        """True when it is written."""
         if config is None:
             config = self.config
         try:
-            write_json(self.config_file, secrets.strip(config, self._secret_fields(config)),
-                       indent=2, ensure_ascii=False)
+            clean = secrets.strip(config, self._secret_fields(config))
+            clean["sites"] = {**self._not_here(clean.get("sites", {})), **clean.get("sites", {})}
+            write_json(self.config_file, clean, indent=2, ensure_ascii=False)
+            return True
         except Exception as e:
             logger.error(f"Failed to save config: {e}")
+            return False
 
-    def save(self):
-        self._save()
+    def _not_here(self, sites: Dict) -> Dict:
+        """The saved sites whose folder isn't found now. The drive may be off: their login stays in the file."""
+        if not self.config_file.exists():
+            return {}
+        saved = read_json(self.config_file).get("sites") or {}
+        return {key: site for key, site in saved.items() if key not in sites}
+
+    def save(self) -> bool:
+        return self._save()
 
     def get_site_config(self, site_key: str) -> Dict:
         return self.config.get("sites", {}).get(site_key, {})

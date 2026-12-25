@@ -5,6 +5,7 @@ of another word in it, that before letters inside, and those before what is said
 Among equals comes first what you used or worked on last.
 """
 import re
+import sys
 import unicodedata
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
@@ -29,11 +30,12 @@ LOOKS = 12                  # projects whose folder is read for that, per search
 # Among equals, in this order.
 USED, PAGE, HERE, TOOL, PROJECT, NEW, FOLDER, SETTINGS, COMMAND, ARCHIVED = range(10)
 
-# The tabs of Settings and the sections of Business, with what they are about: that finds them too.
-TABS = {"General": "updates always on bottom", "Paths": "folders active archive work base NAS bookkeeping",
-        "Drives": "drive letters mapping network", "Software Defaults": "versions programs new projects",
-        "Startup Apps": "autostart start with Windows monitors", "Workstation Apps": "programs install catalog",
-        "Pipeline": "sidebar categories sections folder templates"}
+# The sections of Settings and of Business, with what they are about: that finds them too.
+TABS = {"General": "dark light mode profile backup always on bottom", "Paths": "folders active archive work base NAS bookkeeping",
+        "Drives": "drive letters mapping network", "Software versions": "defaults programs new projects",
+        "Websites": "publish ftp login password server host winscp", "Photo": "affinity template", "Sidebar": "pipeline categories sections folder templates",
+        "Startup apps": "autostart start with Windows monitors", "Workstation apps": "programs install catalog",
+        "Setup": "environment install dependencies shortcut new computer"}
 SECTIONS = {"dashboard": ("Dashboard", "\U0001f4ca", "Invoices and money at a glance"), "compose": ("Compose", "\u2795", "Write a new invoice"),
             "outgoing": ("Outgoing", "\U0001f4e4", "Invoices you sent"),
             "incoming": ("Incoming", "\U0001f4e5", "Invoices and receipts you got: costs, expenses"),
@@ -332,7 +334,7 @@ class Finder(QObject):
         hub = self._hub
         return [Entry(SETTINGS, "Settings", "Settings", lambda: hub.openSettings(""), icon="\u2699", more="options preferences", text="Ctrl+,"),
                 *[Entry(SETTINGS, "Settings", tab, lambda tab=tab: hub.openSettings("", tab), about="Settings", icon="\u2699", more="settings", text=text)
-                  for tab, text in TABS.items() if tab != "Startup Apps" or not hub.mac],
+                  for tab, text in TABS.items() if tab != "Photo" and (tab != "Startup apps" or sys.platform == "win32")],
                 Entry(COMMAND, "Command", "Refresh", hub.refresh, icon="\U0001f504", text="What's on screen, from the disk (F5)", does="do it"),
                 Entry(COMMAND, "Command", "Dark mode" if hub.light else "Light mode", lambda: hub.setLight(not hub.light), icon="\U0001f313",
                       text="Dark or light colours", more="theme colours", does="switch"),

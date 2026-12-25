@@ -16,7 +16,7 @@ How everything has to look and work is in [UI.md](UI.md).
   Tk's `after/after_cancel`. So controllers inherit the shared commands (`class Tracker(ProjectCommands, QObject)`) and use
   `GenericFolderStructureCreator` with headless vars, instead of reimplementing them. Prefer this for every area.
 - Questions to the user go through `Dialogs.ask()` (QML popup + nested event loop), so confirm callbacks stay synchronous.
-- Business, Settings, the project record, the project invoice and the print preview are FastRack's own window code, unchanged, run on
+- Business, the project record, the project invoice and the print preview are FastRack's own window code, unchanged, run on
   `tkqt.py`: a stand-in for tkinter where every widget is a Qt Quick item.
   A widget option `tkqt` lacks raises or is ignored there, so look at the result after changing one of these windows.
 - The tools (`PipelineScript_*.py`) are Tk scripts, unchanged, and look like this hub when it starts them: `tool.py` runs the
@@ -33,7 +33,7 @@ How everything has to look and work is in [UI.md](UI.md).
 - Business can have a window of its own: "Pop out" in its top bar, or Ctrl+D, moves the one Invoice Manager to `BusinessWindow.qml`
   and back, with whatever is being typed in it. Its place is remembered (`business_window`). What is opened from a window with
   `isPage` belongs to that window and opens on its screen (`_host` in `tkqt.py`).
-- Light mode: the button in the header, remembered as `qml_light`. Every colour of the pages is in `Theme.qml`, once per mode; don't
+- Light mode: in Settings > General and in Ctrl+K, remembered as `qml_light`. Every colour of the pages is in `Theme.qml`, once per mode; don't
   write one anywhere else. Colours from Python (categories, the windows on `tkqt.py`) are always the dark ones, and QML converts
   them where it draws them: `Theme.surface` (backgrounds), `ink` (text), `tint` (icons), `over` (text on a background from Python).
   The tools read the mode from `config.json` and follow a switch while they are open.
@@ -42,7 +42,7 @@ How everything has to look and work is in [UI.md](UI.md).
   `ProjectCard.qml` draws it in the grid and `ProjectRow.qml` in the timeline, both under a heading per year or client. A
   category only differs in its icons, names and colour, which are in `pipeline_categories.py` (each Physical kind has its own).
 - Overview and Sandbox are side by side at the top of the sidebar, above the sections, because they are about every category
-  (`ON_TOP` in `hub.py`). Settings > Pipeline can rename, recolour or remove them; their place and button style there
+  (`ON_TOP` in `hub.py`). Settings > Sidebar can rename, recolour or remove them; their place and button style there
   no longer do anything. The logo is only a logo. All tiles are equally low, so the tools are in view without scrolling; a banner
   still takes a whole row.
 - A category's folder, notes and settings are buttons beside the title of its page (`Places.qml`), on every page that has them.
@@ -102,6 +102,12 @@ How everything has to look and work is in [UI.md](UI.md).
 - A tool that works in two directions has `SIDES`, which is the same switch as out and in in the Tools list. With `CHOOSE = False` its
   list only says what will happen. `keep()` saves a setting at once. `Hub._saved_ref()`: `run_script` and a page name a tool in another
   order.
+- Settings is a page like that of a tool: `Frames.cover()` puts it over the tool that is open. `settings.py` saves, undoes and searches;
+  a section is a class in `settings_pages.py` that says in `rows()` what there is. So a new setting is one `row()` and a line in
+  `put()`. What can take long (a drive that is off, the registry, PowerShell) goes through `known()`, on a thread. What the rest of the hub has
+  to read again, it reads when the page closes (`Hub.settingsChanged`); the sidebar changes at once. The old window
+  (`Hub.openSettingsWindow`) isn't opened by anything any more and goes in phase 5; the page still uses its `ui_settings_*.py` for what starts in a console,
+  installs or edits a list.
 - Files are deleted with `shared_trash.to_trash()`: the Recycle Bin, or the Trash on a Mac. Never `os.remove` what is the user's.
 
 ## Safety while building
@@ -131,7 +137,7 @@ Sandbox
 Data
 - [x] map, places, datasets, list editors, forms by keyboard
 Settings
-- [x] all seven tabs, Save (to temporary files)
+- [x] every section: saving at once, undo, search, a damaged file, a drive that is off, a website's login (to temporary files)
 Business
 - [x] all sections by keyboard, Outgoing list, search and PDF opening, void, delete only the last number, line items and totals,
       customer lookup, line-item and client-contacts windows; one made-up invoice generated as PDF and filed

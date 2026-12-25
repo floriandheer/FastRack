@@ -5,6 +5,26 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.16.0] - 2026-12-25
+
+### Changed
+- **Settings is one page in FastRack**, in the look of the tools, and no window any more. Each change is saved at once, and
+  **Undo** (Ctrl+Z) takes it back as long as the page is open. It opens over the tool you have open, and Back shows that again.
+  Nothing moves: the same files hold the settings. Everything in the old
+  window is on the page.
+- **Dark or light** is in Settings > General, and in Ctrl+K (type "light"). The button at the top is gone.
+- **Search in Settings** (press **/**): "ableton", "archive", "backup". It looks in every section.
+- *Software Defaults* is called **Software versions**, *Pipeline* is **Sidebar**, and what a new computer needs has its own
+  section, **Setup**.
+
+### Added
+- **Websites in Settings**: the login and folders of every website, before you publish the first time, with **Test login** and
+  the login of another website in one click. Passwords stay in Windows Credential Manager or the Keychain.
+- The template of Photo is in Settings too. The gear beside the title of Photo opens it there.
+
+### Fixed
+- **A website whose drive was off lost its login** when Publish saved its settings at that moment.
+
 ## [0.15.0] - 2026-12-25
 
 ### Changed

@@ -102,7 +102,7 @@ Layer 4: Quick Actions (context-sensitive)
 | **F5** | Refresh what's on screen: projects are synced with the folders on disk (nothing is deleted), Sandbox re-reads its folder, Business reloads the open section, Data re-reads the data map, the Overview reads every project folder again |
 | **F11** | Toggle fullscreen |
 | **Ctrl+N** | New project (requires selected category) |
-| **Ctrl+,** | Open settings |
+| **Ctrl+,** | Settings. There: **Up/Down** the section, **Tab** into it, **/** search in all of them, **Ctrl+Z** undo the last change, **Esc** back |
 | **Ctrl+L** | Open logs folder |
 | **Ctrl+F** | Focus search field |
 | **Ctrl+D** | Open the selected project's folder and tools in a small window that stays on top ("Pop out"). In Business: Business in its own window, and back |
@@ -127,7 +127,7 @@ accents don't matter. **Ctrl+K, Enter** without typing does the last job again.
 | `drive sync` | that tool: Enter runs it with its last choices, **Shift+Enter** opens its window |
 | `new dj` | a new project of that kind |
 | `web folder`, `web notes`, `photo settings` | what the buttons of a category open |
-| `drives`, `outgoing`, `overview` | a tab of Settings, a section of Business, a page |
+| `drives`, `outgoing`, `overview` | a section of Settings, a section of Business, a page |
 | `stop` | the jobs that are running |
 
 | Keys | Action |
@@ -251,10 +251,10 @@ The project list also syncs itself with the folders on disk shortly after startu
 
 ## Startup Apps
 
-There's no keyboard shortcut for this — it's a settings tab. Open `Ctrl+,` → **Startup Apps**.
+There's no keyboard shortcut for this — it's a section of Settings. Open `Ctrl+,` → **Startup apps**.
 
-- Picker pulls from the same `workstation_apps` registry the **Workstation Apps** tab uses; **Browse for file...** adds anything else (.exe, .lnk, .bat, .url).
+- Picker pulls from the same `workstation_apps` registry the **Workstation apps** section uses; **Another program…** adds anything else (.exe, .lnk, .bat, .url).
 - Per app you set: enable toggle, monitor, virtual desktop, position mode (maximize / fullscreen / minimized / free), and launch order.
-- **Install scheduled task** registers `FastRack_StartupLauncher` (logon-triggered, current-user privilege). **Test now** runs the launcher manually in a visible console.
-- **Import legacy Startup folder** pulls in shortcuts from `C:\Users\<you>\Startup\DesktopN\` — useful if you're migrating from the old `1_StartupScript_AppsToDesktop.ps1` workflow. The old script and its scheduled task are not touched; uninstall them yourself once you're happy.
+- **Add it to Windows** registers `FastRack_StartupLauncher` (logon-triggered, current-user privilege). **Try it now** runs the launcher manually in a visible console.
+- **From the old Startup folder…** pulls in shortcuts from `C:\Users\<you>\Startup\DesktopN\` — useful if you're migrating from the old `1_StartupScript_AppsToDesktop.ps1` workflow. The old script and its scheduled task are not touched; uninstall them yourself once you're happy.
 - Config sidecar: `%LOCALAPPDATA%\PipelineManager\startup_apps.json`. Logs: `%LOCALAPPDATA%\PipelineManager\logs\startup_launcher.log`.

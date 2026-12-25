@@ -77,7 +77,7 @@ ApplicationWindow {
         deck.closing.connect(() => decks.splice(decks.indexOf(deck), 1))
     }
     function selectedAction(name) { if (hub.view === "overview" || hub.view === "projects") hub.tracker.do(name) }
-    function back() { if (working) hub.frames.leave(); else if (hub.backLabel) { hub.goBack(); enter("content") } }
+    function back() { if (working) hub.frames.current.close(); else if (hub.backLabel) { hub.goBack(); enter("content") } }
     function find() {
         if (findBox.opened) { findBox.close(); return }
         if (!hub.toFront()) return
@@ -105,7 +105,7 @@ ApplicationWindow {
             const frame = root.hub.frames.current
             if (frame === toolPage.shown) return
             toolPage.shown = frame
-            if (frame) { toolPage.setSource("ToolFrame.qml", {hub: root.hub, frame: frame}); root.panel = "content" } else toolPage.setSource("")
+            if (frame) { toolPage.setSource(frame.file, {hub: root.hub, frame: frame}); root.panel = "content" } else toolPage.setSource("")
             Qt.callLater(root.home)
         }
     }
@@ -158,7 +158,7 @@ ApplicationWindow {
                 case Qt.Key_S: root.panel === "side" ? root.side.move(0, 1) : root.enter("tools"); break
                 case Qt.Key_A: root.enter(root.panel === "side" ? "content" : root.panel === "content" ? root.lastLeft : root.panel); break
                 case Qt.Key_D: root.enter(root.working ? "content" : root.panel === "content" ? "side" : root.panel === "side" ? "side" : "content"); break
-                case Qt.Key_Escape: if (root.working) hub.frames.leave(); else if (root.panel === "side") root.enter("content"); else event.accepted = false; break
+                case Qt.Key_Escape: if (root.working) hub.frames.current.close(); else if (root.panel === "side") root.enter("content"); else event.accepted = false; break
                 case Qt.Key_Q: root.sidebarOpen = !root.sidebarOpen; break
                 case Qt.Key_E: hub.tracker.setSetting("details_collapsed", root.sideOpen); if (!root.sideOpen && root.panel === "side") root.enter("content"); break
                 case Qt.Key_T: if (hub.view === "projects") hub.tracker.setSetting("view_mode", hub.tracker.gridView ? "list" : "grid"); else if (root.page && root.page.toggleView) root.page.toggleView(); break
@@ -183,7 +183,7 @@ ApplicationWindow {
     Hot { sequence: "Ctrl+N"; onActivated: root.hub.newProject() }
     Hot { sequence: "Ctrl+,"; onActivated: root.hub.openSettings("") }
     Hot { sequence: "Ctrl+L"; onActivated: root.hub.openLogs() }
-    Hot { sequence: "Ctrl+F"; onActivated: if (!root.working && root.page && root.page.search) root.page.search() }
+    Hot { sequence: "Ctrl+F"; onActivated: { const at = root.working ? toolPage.item : root.page; if (at && at.search) at.search() } }
     Hot { sequence: "Ctrl+D"; onActivated: root.working ? root.hub.frames.current.popOut() : root.hub.view === "business" ? root.hub.business.popOut() : root.selectedAction("deck") }
     Hot { sequence: "Ctrl+I"; onActivated: root.selectedAction("record") }
 
@@ -214,7 +214,6 @@ ApplicationWindow {
             }
             Item { Layout.fillWidth: true }
             FlatButton { text: "Refresh"; hint: "Refresh what's on screen (F5)"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.refresh() }
-            FlatButton { objectName: "theme"; text: Theme.light ? "Dark mode" : "Light mode"; hint: "Switch between dark and light colours"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.setLight(!root.hub.light) }
             FlatButton { text: "Settings"; hint: "Settings (Ctrl+,)"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.openSettings("") }
             FlatButton { text: "Help"; hint: "Keyboard shortcuts (F1)"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.openHelp() }
             FlatButton { objectName: "exit"; visible: root.visibility === Window.FullScreen; text: "Exit"; base: Theme.close; onClicked: root.close() }

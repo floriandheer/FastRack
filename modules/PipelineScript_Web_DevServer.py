@@ -112,7 +112,7 @@ def _run_as_job(dev_folder: Path, npm_script: str) -> int:
     """`npm run` right here: what it says is the job's output. Returns its exit code."""
     npm = shutil.which("npm")
     if not npm:
-        shared_job.problem("npm was not found. Install Node.js (Settings > Workstation Apps), then restart FastRack")
+        shared_job.problem("npm was not found. Install Node.js (Settings > Workstation apps), then restart FastRack")
         return 1
     if not (dev_folder / "node_modules").is_dir():
         shared_job.problem(f"Its packages are not installed yet: run npm install in {dev_folder}")

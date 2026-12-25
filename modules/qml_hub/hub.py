@@ -38,6 +38,7 @@ from .overview import ALL, Overview
 from .recents import Recents
 from .runtime import Dialogs, LinesModel, Loop
 from .sandbox import Sandbox
+from .settings import Settings
 from .tracker import Tracker
 
 logger = get_logger("pipeline")
@@ -103,7 +104,7 @@ class Hub(HubCommands, QObject):
         self._business = Business(self)
         self._finder = Finder(self)
         self._behind = StayBehind()
-        self._last_sync, self._settings_window, self._show_tab = 0.0, None, None
+        self._last_sync, self._settings_window = 0.0, None
         self._back = None                   # where showProject came from: (category, the board's filter)
         self._load_sidebar()
         self.session.add_listener(self._session_changed)
@@ -199,6 +200,7 @@ class Hub(HubCommands, QObject):
     def closing(self):
         """The main window closes: close the others too, and quit."""
         self._stay_behind(False)
+        self._frames.leave()            # Settings keeps what was being filled in
         self._dialogs.cancel_all()
         self._tracker.save_now()
         tkqt.close_all()
@@ -279,6 +281,8 @@ class Hub(HubCommands, QObject):
 
     @Slot(int, int)
     def moveCategory(self, dx, dy):
+        if self.primary not in self._keys:
+            return
         current = self._keys.index(self.primary)
         row = next(i for i, r in enumerate(self._grid) if current in r)
         if dx:
@@ -305,8 +309,9 @@ class Hub(HubCommands, QObject):
         elif change == CHANGE_PROJECT:
             self.selectionChanged.emit()
 
-    def _apply(self):
-        self._frames.leave()
+    def _apply(self, leave=True):
+        if leave:
+            self._frames.leave()
         self._creation.cancel()
         self._tools = self._build_tools()
         self.toolsChanged.emit()
@@ -466,10 +471,20 @@ class Hub(HubCommands, QObject):
 
     @Slot(str)
     def openSettings(self, category, tab=""):
-        """Of a category, or FastRack's own ("") on this tab. One window at a time."""
+        """The page, at what a category has for itself, or at this section."""
+        if self._creation.active:
+            self.update_status("Create the new project first, or go back: then Settings opens", "warning")
+            return
+        page = self._frames.settings
+        if page is None:
+            page = Settings(self)
+            self._frames.cover(page)
+        if category or tab:
+            page.go_to(tab or category.lower())
+
+    def openSettingsWindow(self, category):
+        """The window it was before, which nothing opens any more: phase 5 (docs/UI.md) takes it away. Of a category, or FastRack's own ("")."""
         if self._settings_window is not None and self._settings_window.winfo_exists():
-            if tab and self._show_tab:
-                self._show_tab(tab)
             self._settings_window.lift()
             return
         if category:
@@ -479,9 +494,7 @@ class Hub(HubCommands, QObject):
         else:
             with tkqt.standing_in():
                 dialog = tkqt.load("ui_settings_dialog").SettingsDialog(tkqt.desk(), self.settings)
-            if tab:
-                dialog.show_tab(tab)
-        self._settings_window, self._show_tab = dialog.dialog, None if category else dialog.show_tab
+        self._settings_window = dialog.dialog
         dialog.dialog.bind("<Destroy>", lambda _e: self.root.after(0, self._settings_closed, dialog, category))
 
     def _settings_closed(self, dialog=None, category=""):
@@ -489,12 +502,27 @@ class Hub(HubCommands, QObject):
         if dialog is not None and dialog.result:
             self.update_status(f"{PIPELINE_CATEGORIES[category]['name']} settings saved" if category else "Settings saved", "success")
         self.settings.config = self.settings._load_or_create()
+        pipeline_layout.reload_current()
+        self.settingsChanged()
+
+    def settingsChanged(self):
+        """What the page or the window saved, everywhere it shows."""
+        self.stayBehind()
+        self.sidebarChanged()
+        if self.primary not in self._keys:          # it was taken off the sidebar
+            self.session.set_categories([self._fallback()])
+        self._tracker.reload()
+        self._apply(leave=False)        # a tool that Settings was over stays
+
+    def stayBehind(self):
         self._stay_behind(self.config_manager.config.get("qml_fullscreen", False))
-        apply_label_overrides(pipeline_layout.label_overrides(pipeline_layout.reload_current()))
+
+    def sidebarChanged(self):
+        """Names, icons and order, also while the Settings page is open."""
+        apply_label_overrides(pipeline_layout.label_overrides(pipeline_layout.current_layout()))
         refresh_category_labels()
         self._load_sidebar()
-        self._tracker.reload()
-        self._apply()
+        self.selectionChanged.emit()
 
     # ----- refresh and sync
 
