@@ -18,7 +18,7 @@ from typing import Callable, Dict, List
 
 from invoice_manager.core.config import DATA_DIR
 from invoice_manager.core.debug_mode import (
-    DEBUG_SUBFOLDER_NAME, perform_rollback,
+    DEBUG_SUBFOLDER_NAME, enter, perform_rollback, real_changes,
 )
 from invoice_manager.dialogs import ask_yes_no, show_error, show_info
 from shared_logging import get_logger
@@ -590,8 +590,7 @@ class SettingsSection(Section):
         try:
             ts = datetime.now().strftime("%Y%m%d_%H%M%S")
             backup_path = DATA_DIR / f"invoices.sqlite.debug_{ts}.bak"
-            self.state.registry.backup_db(backup_path)
-            self.state.debug_session.start(backup_path)
+            enter(self.state.debug_session, self.state.registry, backup_path)
         except Exception as e:
             logger.exception("Failed to start debug session")
             show_error(self.parent, "Enter debug mode", f"Could not start: {e}")
@@ -609,12 +608,15 @@ class SettingsSection(Section):
         if not ds.is_active():
             return
         pdf_count = len(ds.created_pdfs)
+        real = real_changes(ds, self.state.registry)
         if not ask_yes_no(
             self.parent,
             "Exit debug mode",
             f"Roll back debug mode?\n\n"
             f"  • Restore the invoice DB from snapshot\n"
-            f"  • Delete {pdf_count} test PDF(s)\n\nContinue?",
+            f"  • Delete {pdf_count} test PDF(s)\n\n"
+            + (f"This is lost too, and is probably real:\n\n{real}\n\n" if real else "")
+            + "Continue?",
         ):
             return
         report = self._rollback()

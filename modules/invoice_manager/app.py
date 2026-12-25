@@ -30,7 +30,7 @@ from shared_window_icon import apply_category_icon
 from pathlib import Path
 
 from invoice_manager.core.debug_mode import (
-    debug_boekhouding_base, perform_rollback,
+    debug_boekhouding_base, perform_rollback, real_changes,
 )
 from invoice_manager.dialogs import ask_yes_no, show_error, show_info
 from invoice_manager.shell.debug_banner import DebugBanner
@@ -218,7 +218,10 @@ class InvoiceManager:
         for child in bar.winfo_children():
             child.destroy()
         pid = (project or {}).get("id")
-        if not project or pid == self._project_bar_dismissed:
+        shown = bool(project) and pid != self._project_bar_dismissed
+        compose = self.sections["compose"]
+        compose.suggest_project(project if shown else None)
+        if not shown:
             bar.pack_forget()
             return
         bg = bar.cget("bg")
@@ -233,6 +236,7 @@ class InvoiceManager:
 
         def dismiss():
             self._project_bar_dismissed = pid
+            compose.suggest_project(None)
             bar.pack_forget()
         close = tk.Label(bar, text="\u2715", bg=bg, fg=PALETTE["text_dim"],
                          cursor="hand2", font=("Arial", 10))
@@ -348,12 +352,15 @@ class InvoiceManager:
             self._refresh_debug_banner()
             return
         pdf_count = len(ds.created_pdfs)
+        real = real_changes(ds, self.state.registry)
         if not ask_yes_no(
             self.container,
             "Switch off test mode",
             f"Switch off test mode?\n\n"
             f"  • Restore the invoice DB from snapshot\n"
-            f"  • Delete {pdf_count} test PDF(s)\n\nContinue?",
+            f"  • Delete {pdf_count} test PDF(s)\n\n"
+            + (f"This is lost too, and is probably real:\n\n{real}\n\n" if real else "")
+            + "Continue?",
         ):
             return
         report = perform_rollback(ds, self.state.registry)

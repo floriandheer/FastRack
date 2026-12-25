@@ -718,6 +718,24 @@ class InvoiceRegistry:
         self._ensure_schema()
         logger.info(f"Restored DB {self.db_path} from {src}")
 
+    def changes_since(self, backup: Path) -> Tuple[List[Dict[str, Any]], List[str]]:
+        """What is in the DB and not in the backup: webshop invoices, and the
+        names of contacts that are new or changed."""
+        was = sqlite3.connect(backup)
+        try:
+            orders = {row[0] for row in was.execute("SELECT source_ref FROM invoices WHERE source='woocommerce'")}
+            contacts = dict(was.execute("SELECT id, updated_at FROM contacts").fetchall())
+        finally:
+            was.close()
+        conn = self._connect()
+        try:
+            rows = conn.execute("SELECT sequence, customer_name, source_ref FROM invoices WHERE source='woocommerce' ORDER BY sequence")
+            new_orders = [dict(row) for row in rows if row["source_ref"] not in orders]
+            rows = conn.execute("SELECT id, display_name, updated_at FROM contacts ORDER BY display_name")
+            return new_orders, [row["display_name"] for row in rows if contacts.get(row["id"]) != row["updated_at"]]
+        finally:
+            conn.close()
+
     # ---------- contacts ----------
 
     def list_contacts(self) -> List[Dict[str, Any]]:

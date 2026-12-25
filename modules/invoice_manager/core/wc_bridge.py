@@ -14,6 +14,7 @@ from typing import Dict, List, Optional
 
 from shared_logging import get_logger
 
+from .debug_mode import shop_blocked
 from .models import LineItem, to_cents
 
 logger = get_logger(__name__)
@@ -118,6 +119,8 @@ class WooCommerceBridge:
 
     def update_invoice_number(self, order_id: int, new_number: str) -> bool:
         """Push our number into the WC PDF-Invoices plugin meta keys."""
+        if shop_blocked(f"invoice number of order {order_id}"):
+            return False
         try:
             number_data = {
                 "number": int(new_number) if str(new_number).isdigit() else new_number,
@@ -154,6 +157,8 @@ class WooCommerceBridge:
         customer  — billing dict: first_name, last_name, email, address_1, postcode, city, country
         line_items — list of dicts: name, quantity, total (string price excl. tax)
         """
+        if shop_blocked("a new order"):
+            return None
         try:
             r = self.session.post(
                 f"{self.api_url}/orders",
@@ -173,6 +178,8 @@ class WooCommerceBridge:
 
         Requires monitor_secret_key to be set in the credentials dict passed to __init__.
         """
+        if shop_blocked(f"PDF of order {order_id}"):
+            return False
         if not self.monitor_secret_key:
             logger.warning("monitor_secret_key not set — cannot download invoice PDF")
             return False

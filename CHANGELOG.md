@@ -5,6 +5,21 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.0] - 2026-12-25
+
+### Added
+- **A new invoice starts with the project you selected**: Compose fills in its client, with the VAT number and address from
+  Contacts, and its name as the first line, without a price. Everything can be changed, and what you typed is never replaced.
+  Personal projects and webshop orders fill in nothing.
+- Compose asks before it makes an invoice with a line that has no price.
+
+### Fixed
+- **Test mode could change the live webshop.** While it is on, new orders now wait, and FastRack refuses to make an order, to change
+  the status or invoice number of one, and to get a PDF (the shop gives an order its number then). Before, a new order could get
+  another number because of a test invoice, and FastRack forgot it afterwards.
+- Switching test mode off says which webshop invoices and contacts from meanwhile would be lost.
+- Deleting an older invoice in test mode keeps its PDF, because switching it off brings the invoice back.
+
 ## [0.18.0] - 2026-12-25
 
 ### Added

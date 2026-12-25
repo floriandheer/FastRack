@@ -33,6 +33,7 @@ from rack_settings import get_rack_settings
 from shared_project_db import ProjectDatabase
 from shared_appdata import get_appdata_path
 from shared_project_docs import ensure_library_dir
+from invoice_manager.core import debug_mode
 from project_paths import sanitize_filename
 
 logger = get_logger("invoice_manager.wc_monitor")
@@ -343,6 +344,8 @@ class WooCommerceClient:
 
     def update_order_status(self, order_id: int, status: str) -> Optional[Dict]:
         """Update order status (e.g., 'processing', 'completed', 'on-hold')."""
+        if debug_mode.shop_blocked(f"status of order {order_id}"):
+            return None
         try:
             response = self.session.put(
                 f"{self.api_url}/orders/{order_id}",
@@ -383,6 +386,8 @@ class WooCommerceClient:
 
     def download_invoice_pdf(self, order_id: int, save_path: Path) -> bool:
         """Download invoice PDF via custom WordPress AJAX endpoint (pipeline_get_invoice)."""
+        if debug_mode.shop_blocked(f"PDF of order {order_id}"):
+            return False
         try:
             wc_config = self.config.config['woocommerce']
             secret_key = wc_config.get('monitor_secret_key', '')
@@ -446,6 +451,8 @@ class WooCommerceClient:
             line_items: List of dicts with name, quantity, total (price as string)
             status: Order status (default 'completed' to trigger invoice generation)
         """
+        if debug_mode.shop_blocked("a new order"):
+            return None
         try:
             order_data = {
                 "status": status,
@@ -517,6 +524,8 @@ class WooCommerceClient:
         _wcpdf_invoice_number_data (structured data the plugin reads when
         generating the PDF).
         """
+        if debug_mode.shop_blocked(f"invoice number of order {order_id}"):
+            return None
         try:
             # Build the number_data structure that WCPDF expects
             number_data = {
@@ -1315,6 +1324,13 @@ class OrderMonitor:
         if self.tracker.is_processed(order_id):
             return False
 
+        with debug_mode.ORDER_LOCK:
+            if debug_mode.is_on():      # its number would be lost with the snapshot
+                self.log_status(f"Order #{order_number} waits until test mode is off", "warning")
+                return False
+            return self._process_new_order(order, order_id, order_number)
+
+    def _process_new_order(self, order: Dict, order_id: str, order_number) -> bool:
         # Check if matches filters
         if not self.wc_client.matches_filters(order):
             self.log_status(f"Order #{order_number} doesn't match filters", "info")
@@ -1375,6 +1391,9 @@ class OrderMonitor:
                 return
 
             self.log_status(f"Found {len(orders)} order(s)", "info")
+            if debug_mode.is_on():
+                self.log_status("Test mode is on: new orders wait until you switch it off", "warning")
+                return
 
             processed_count = 0
             for order in orders:
@@ -1394,6 +1413,9 @@ class OrderMonitor:
         Fetch all orders for a quarter and file their invoices to Boekhouding.
         Useful for catching up on invoices that weren't filed during monitoring.
         """
+        if debug_mode.shop_blocked(f"the invoices of Q{quarter} {year}"):
+            self.log_status(debug_mode.SHOP_BLOCKED, "warning")
+            return
         # Calculate quarter date range
         start_month = (quarter - 1) * 3 + 1
         after = f"{year}-{start_month:02d}-01"

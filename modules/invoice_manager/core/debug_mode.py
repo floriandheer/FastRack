@@ -8,6 +8,10 @@ affecting numbering or the Boekhouding tree. While active:
   - The session tracks every PDF written so it can clean them up later.
   - The SQLite DB is snapshotted on entry; on exit, the snapshot is
     restored so the numbering returns to exactly the pre-debug state.
+  - Nothing that can change the live webshop works, because a snapshot
+    can't undo that: both webshop clients (wc_monitor.WooCommerceClient,
+    wc_bridge.WooCommerceBridge) ask `shop_blocked`, and new orders wait
+    (wc_monitor.OrderMonitor.process_order).
 
 State is persisted to ``DATA_DIR/debug_session.json`` so that if the
 process crashes mid-session, the next run can still find the snapshot
@@ -18,6 +22,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -30,8 +35,71 @@ logger = get_logger(__name__)
 DEBUG_SUBFOLDER_NAME = "_DEBUG"
 
 
+MARKER_NAME = "debug_session.json"
+SHOP_BLOCKED = "Test mode is on. This can change the live webshop, so it waits until you switch test mode off."
+
+# Held while a new order gets its number: test mode doesn't start halfway.
+ORDER_LOCK = threading.Lock()
+
+
 class DebugSessionError(Exception):
     pass
+
+
+def is_on() -> bool:
+    """Is test mode on, on this computer? Read from the marker, so it holds for
+    every part of FastRack. A marker that can't be read counts as on."""
+    from . import config
+    marker = config.DATA_DIR / MARKER_NAME
+    try:
+        return bool(json.loads(marker.read_text(encoding="utf-8")).get("active"))
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, AttributeError) as e:
+        logger.warning(f"Test mode counts as on, its marker {marker} can't be read: {e}")
+        return True
+
+
+def shop_blocked(what: str) -> bool:
+    """For everything that can change the webshop. Getting a PDF counts: the
+    shop gives an order without an invoice number one when asked for its PDF."""
+    if not is_on():
+        return False
+    logger.warning(f"Not done in test mode: {what}")
+    return True
+
+
+def enter(session: "DebugSession", registry, backup: Path) -> None:
+    """Switch test mode on, not while a new order is getting its number."""
+    if not ORDER_LOCK.acquire(timeout=5):
+        raise DebugSessionError("A new order from the webshop is being handled. Try again in a minute.")
+    try:
+        if session.is_active():
+            raise DebugSessionError("Debug session is already active.")
+        registry.backup_db(backup)
+        session.start(backup)
+    finally:
+        ORDER_LOCK.release()
+
+
+def real_changes(session: "DebugSession", registry) -> str:
+    """What switching off would take away that is probably no test, as text for the question. "" when nothing."""
+    backup = session.db_backup_path
+    if not backup or not backup.exists():
+        return ""
+    orders, contacts = registry.changes_since(backup)
+    lines = []
+    if orders:
+        lines.append("Invoices of real webshop orders: "
+                     + _few([f"{o['sequence']:03d} {o['customer_name']} (order {o['source_ref']})" for o in orders])
+                     + ". The shop keeps them: press Sync WC in Outgoing afterwards, before you make a new invoice.")
+    if contacts:
+        lines.append("Contacts that are new or changed: " + _few(contacts) + ". You have to enter those again.")
+    return "\n\n".join(lines)
+
+
+def _few(names: List[str], most: int = 8) -> str:
+    return ", ".join(names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
 
 
 class DebugSession:

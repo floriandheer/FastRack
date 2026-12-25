@@ -546,7 +546,7 @@ class Business(Page):
         yield row("test-mode", "", words="debug try snapshot", tone="warning" if session.is_active() else "",
                   buttons=[button("off" if session.is_active() else "on", "Switch off\u2026" if session.is_active() else "Switch on")],
                   note=f"On since {session.started_at.replace('T', ' ')}, {len(session.created_pdfs)} test PDFs" if session.is_active() else "",
-                  hint="What you make goes to the folder _DEBUG. Switching it off puts all invoices back as they were when you switched it on")
+                  hint="What you make goes to the folder _DEBUG. New orders wait, and nothing changes in the live webshop. Switching it off puts all invoices and contacts back")
         yield head("invoices", "Invoices")
         office = self.ui.known(("office",), self._office)
         yield row("office", "LibreOffice", [cell("path", "file", self.settings.get_soffice_path(), 400, hint=office if isinstance(office, str) else "", called="LibreOffice", types=[("soffice", "soffice*"), ("All files", "*.*")])],
@@ -612,12 +612,15 @@ class Business(Page):
         session = books.debug_session
         if on:
             copy_ = config.DATA_DIR / f"invoices.sqlite.debug_{datetime.datetime.now():%Y%m%d_%H%M%S}.bak"
-            books.registry.backup_db(copy_)
-            session.start(copy_)
+            try:
+                debug_mode.enter(session, books.registry, copy_)
+            except debug_mode.DebugSessionError as why:
+                return str(why), "warning"
             said = "Test mode is on: what you make now is undone when you switch it off", "warning"
         else:
-            if self.hub.dialogs.ask("message", "Switch off test mode?", f"All invoices go back to how they were on {session.started_at.replace('T', ' ')}. What was added or changed since is lost, "
-                                    f"also what came from the webshop, and {len(session.created_pdfs)} test PDFs are deleted.", buttons=("Switch off", "Cancel"), level="warning") != 0:
+            real = debug_mode.real_changes(session, books.registry)
+            if self.hub.dialogs.ask("message", "Switch off test mode?", f"All invoices and contacts go back to how they were on {session.started_at.replace('T', ' ')}, "
+                                    f"and {len(session.created_pdfs)} test PDFs are deleted." + (f"\n\nThis is lost too, and is probably real:\n\n{real}" if real else ""), buttons=("Switch off", "Cancel"), level="warning") != 0:
                 return ""
             report = debug_mode.perform_rollback(session, books.registry)
             wrong = [line.lstrip("\u26a0 ") for line in report.split("\n") if line.startswith("\u26a0")]

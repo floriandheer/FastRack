@@ -45,7 +45,7 @@ class SessionState:
     @property
     def project(self) -> Optional[Dict]:
         """The current project, a summary dict: id, name, client, category,
-        project_type, status, client_work. None until one is selected."""
+        project_type, status, client_work, order (from the webshop). None until one is selected."""
         return dict(self._project) if self._project else None
 
     def set_project(self, project: Optional[Dict]) -> None:

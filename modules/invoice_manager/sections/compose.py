@@ -21,7 +21,8 @@ from tkinter import filedialog, messagebox, ttk
 from typing import Any, Dict, List, Optional
 
 from invoice_manager.core.config import DATA_DIR
-from invoice_manager.core.debug_mode import debug_boekhouding_base
+from invoice_manager.core.debug_mode import SHOP_BLOCKED, debug_boekhouding_base
+from invoice_manager.core.debug_mode import is_on as test_mode_is_on
 from invoice_manager.core.filer import file_pdf
 from invoice_manager.core.models import (
     Company, LineItem, format_money, format_money_plain,
@@ -81,6 +82,10 @@ class ComposeSection(Section):
         # Called with the PDF path after a manual invoice is generated, in
         # place of resetting the form (the window opened for a project closes).
         self.on_generated = None
+        # The project selected in the hub (its session summary), and what the
+        # form held after it was filled in from it: see suggest_project.
+        self._project: Optional[Dict[str, Any]] = None
+        self._suggested: Optional[Dict[str, Any]] = None
         self._mode = self.MODE_MANUAL
         self._line_items: List[LineItem] = []
         self._expense_items: List[LineItem] = []
@@ -419,6 +424,56 @@ class ComposeSection(Section):
         self._binding = (*self._binding[:2], str(person["id"]))
         self._m_email.set(person["email"])
 
+    # ----- The project selected in the hub -------------------------------
+
+    def suggest_project(self, project: Optional[Dict[str, Any]]) -> None:
+        """A new invoice starts with this project's client and name. None, a
+        personal project or a webshop order: with nothing."""
+        wanted = project if project and project.get("client_work") and not project.get("order") else None
+        if (wanted or {}).get("id") == (self._project or {}).get("id"):
+            return
+        self._project = wanted
+        if self._built:
+            self._suggest()
+
+    def _filled_in(self) -> Dict[str, Any]:
+        """What the user can have typed for this customer."""
+        fields = self.draft_fields()
+        return {key: fields[key] for key in ("customer_name", "customer_vat", "customer_email", "customer_address",
+                                             "notes", "line_items", "expense_items")}
+
+    def _suggest(self) -> None:
+        """Only in an empty form, or over an earlier suggestion nobody changed."""
+        if self._binding:
+            return
+        now = self._filled_in()
+        if any(now.values()):
+            if now != self._suggested:
+                return
+            self._reset_manual()
+        self._suggested = None
+        project = self._project
+        if project is None:
+            return
+        client = (project.get("client") or "").strip()
+        if client.casefold() == (project.get("project_type") or "").casefold():
+            client = ""             # older photo projects say "Photo" when the client isn't known (contact_roles.needs_client)
+        contact = self._contact_of(client)
+        self._m_customer.set(contact["display_name"] if contact else client)
+        issuer = self._current_company()
+        self._line_items.append(LineItem(project.get("name") or "", 1, 0, issuer.default_vat_rate if issuer else 21.0))
+        self._refresh_items()
+        self._suggested = self._filled_in()
+
+    def _contact_of(self, client: str) -> Optional[Dict]:
+        """Projects know a client by the short name in their folder, contacts by both."""
+        wanted = client.casefold()
+        for key in ("project_client_name", "display_name", "abbreviation"):
+            for contact in self._contacts_by_name.values():
+                if wanted and (contact.get(key) or "").strip().casefold() == wanted:
+                    return contact
+        return None
+
     # ----- Unnumbered drafts (project_context) ---------------------------
 
     def draft_fields(self) -> Dict[str, Any]:
@@ -548,6 +603,9 @@ class ComposeSection(Section):
             return
         if not self._line_items:
             messagebox.showerror("New invoice", "Add at least one line item.")
+            return
+        free = [li.description for li in self._line_items if not li.unit_price_cents]
+        if free and not messagebox.askyesno("New invoice", f"No price yet: {', '.join(free)}.\n\nMake the invoice anyway?"):
             return
         try:
             year = int(self._m_year.get())
@@ -814,6 +872,9 @@ class ComposeSection(Section):
         self._wc_status.set("")
 
     def _wc_create(self):
+        if test_mode_is_on():
+            messagebox.showinfo("WC project invoice", SHOP_BLOCKED, parent=self.frame)
+            return
         customer = {k: v.get().strip() for k, v in self._wc_fields.items()}
         desc = self._wc_desc.get().strip()
         amount_str = self._wc_amount.get().strip()
@@ -943,6 +1004,7 @@ class ComposeSection(Section):
         # Re-read contacts so edits made in the standalone Contacts
         # window are reflected in the Name autocomplete dropdown.
         self._reload_contact_suggestions()
+        self._suggest()
 
     def on_year_change(self, year: int) -> None:
         self._m_year.set(str(year))

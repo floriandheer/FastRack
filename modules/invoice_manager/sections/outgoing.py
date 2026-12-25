@@ -22,7 +22,7 @@ from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from invoice_manager.core import ubl
+from invoice_manager.core import debug_mode, ubl
 from invoice_manager.core.filer import file_pdf, quarter_dir_for, quarter_for
 from invoice_manager.core.models import format_money
 from invoice_manager.core.wc_bridge import WCBridgeError, WooCommerceBridge
@@ -735,6 +735,9 @@ class OutgoingSection(Section):
             return
 
         pdf_path = deleted.get("pdf_path")
+        session = self.state.debug_session
+        if session.is_active() and pdf_path and Path(pdf_path) not in session.created_pdfs:
+            pdf_path = None         # from before test mode: switching it off brings the invoice back, so its PDF stays
         if pdf_path:
             try:
                 p = Path(pdf_path)
@@ -902,6 +905,9 @@ class OutgoingSection(Section):
         self._file_quarter(quarter_for(int(inv["invoice_date"][5:7])), [inv], ask=False)
 
     def _file_quarter(self, q: int, needs_dl: List[Dict], ask: bool = True) -> None:
+        if debug_mode.is_on():
+            messagebox.showinfo(f"File Q{q}", debug_mode.SHOP_BLOCKED, parent=self.frame)
+            return
         year = self.state.year
         creds = self.state.config.get_wc_credentials_for_alles3d()
         if not creds:

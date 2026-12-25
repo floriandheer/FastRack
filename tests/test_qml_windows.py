@@ -312,6 +312,32 @@ def test_compose_line_item_and_customer(business):
     assert len(section._line_items) == 1
 
 
+def test_a_new_invoice_starts_with_the_selected_project(business):
+    env, manager = business, business.manager
+    section, row = manager.sections["compose"], env.registry.list_contacts()
+    env.registry.create_contact({"display_name": "Walking Example", "abbreviation": "WEX", "vat": "BE0987654394", "address": "Straat 2\n1000 Brussel"})
+    project = lambda pid, name, client, **more: {"id": pid, "name": name, "client": client, "category": "Visual", "project_type": "GD", "client_work": True, **more}
+    manager.navigate("outgoing")
+    section._reset_manual()
+    manager.set_project_context(project("p1", "Poster 2026", "WEX"))
+    manager.navigate("compose")
+    work = lambda: [(li.description, li.unit_price_cents) for li in section._line_items]
+    assert section._m_customer.get() == "Walking Example" and section._m_vat.get() == "BE0987654394" and work() == [("Poster 2026", 0)]
+    env.answers.next = [1]
+    section._generate_invoice()             # no price yet: it asks, and Cancel makes nothing
+    assert len(env.registry.list_contacts()) == len(row) + 1 and env.registry.get_next_preview(datetime.now().year) == 4
+    manager.set_project_context(project("p2", "Logo", "Somebody New"))      # nothing was changed: the other project takes its place
+    assert (section._m_customer.get(), section._m_vat.get(), work()) == ("Somebody New", "", [("Logo", 0)])
+    section._m_notes.set("typed by hand")
+    manager.set_project_context(project("p1", "Poster 2026", "WEX"))
+    assert (section._m_customer.get(), section._m_notes.get()) == ("Somebody New", "typed by hand"), "what is typed stays"
+    section._reset_manual()
+    for nobody in (project("p3", "Mine", "Personal", client_work=False), project("p4", "Order_12", "Peeters", order=True), None):
+        manager.set_project_context(nobody)
+        assert section._m_customer.get() == "" and not section._line_items
+    assert not env.warnings, env.warnings[:3]
+
+
 def test_no_qml_warnings_in_business(business):
     for name in business.manager.sections:
         business.manager.navigate(name)
