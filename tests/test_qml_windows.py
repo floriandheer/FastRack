@@ -173,6 +173,43 @@ def test_the_panel_says_what_an_invoice_needs(business, monkeypatch):
     assert not env.warnings, env.warnings[:3]
 
 
+def test_e_invoice_and_sent(business, monkeypatch):
+    """Make the file, mark it as sent, take that back. The made-up invoice and its file are gone afterwards."""
+    env, section = business, business.manager.sections["outgoing"]
+    env.manager.navigate("outgoing")
+    about, year = env.hub.business, datetime.now().year
+    company = section.state.config.get_company("FD")
+    monkeypatch.setattr(company, "vat", "BE0123456749")
+    monkeypatch.setattr(company, "iban", "BE68539007547034")
+    row = env.registry.reserve_and_return_row(year, {
+        "company_key": "FD", "invoice_date": f"{datetime.now():%Y-%m-%d}", "customer_name": "Made Up NV", "customer_vat": "BE0987654394",
+        "line_items": [{"description": "Work", "quantity": 2, "unit_price_cents": 5000, "vat_rate": 21.0}], "source": "manual"})
+    pdf = env.registry.db_path.parent / "made up.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n")
+    env.registry.finalize_invoice(row["id"], str(pdf))
+    section.reload()
+    section._tree.selection_set(str(row["id"]))
+    QTest.qWait(60)
+    commands = lambda name: [b["command"] for b in about.details[name]]
+    label = lambda name: next((f["value"] for f in about.details["facts"] if f["label"] == name), None)
+    assert about.details["green"]["command"] == "pdf" and commands("usual") == ["einvoice", "folder"]
+    about.do("einvoice")
+    assert pdf.with_suffix(".xml").read_bytes().startswith(b"<?xml")
+    assert about.details["name"] == f"Invoice {row['sequence']:03d}", "it stays selected"
+    assert about.details["green"]["command"] == "sent" and label("E-invoice") == "Made, not sent yet"
+    about.do("sent")
+    assert about.details["green"]["command"] == "pdf" and label("Sent") == f"{datetime.now():%d-%m-%Y}"
+    assert "Sent" in section._tree.item(str(row["id"]), "values")[5]
+    assert "delete" not in commands("more"), "the customer has this number"
+    about.do("unsent")
+    assert about.details["green"]["command"] == "sent" and "delete" in commands("more")
+    env.answers.next = [0]
+    about.do("delete")
+    assert not pdf.exists() and not pdf.with_suffix(".xml").exists()
+    assert env.registry.get_next_preview(year) == row["sequence"]
+    assert not env.warnings, env.warnings[:3]
+
+
 def test_sections_year_and_company_are_around_it(business):
     env, about = business, business.hub.business
     env.manager.navigate("outgoing")

@@ -96,7 +96,7 @@ Layer 4: Quick Actions (context-sensitive)
 |------|--------|
 | **F1** | Open this help documentation |
 | **Ctrl+K** | Find and start anything. See [Ctrl+K](#ctrlk) |
-| **R** | The green button of the selected project, dataset or sandbox file. For a project that is the next step when it opens a tool or an invoice, archiving when every step is done (after asking), or what that kind usually needs: *Continue* opens the work file you saved last, *Dev Server* or *Open site* for a website, else its folder. R never ticks a step: click the sign in front of it. The bar at the bottom says what R will do |
+| **R** | The green button of the selected project, dataset, sandbox file or invoice. For a project that is the next step when it opens a tool or an invoice, archiving when every step is done (after asking), or what that kind usually needs: *Continue* opens the work file you saved last, *Dev Server* or *Open site* for a website, else its folder. R never ticks a step: click the sign in front of it. The bar at the bottom says what R will do |
 | **Shift+Enter** | In a list of projects, datasets or sandbox files: **More**, everything you can do with what is selected, as a right-click does. There: **Up/Down**, **Enter**, **Esc**; **Shift+Enter** does the other thing of a tool: it opens its window |
 | **J** | What the jobs in the bar at the bottom are doing. There: **J** the next job, **Left/Right + Enter** its buttons (Stop, Run again…), **Up/Down** scroll, **Esc** close |
 | **F5** | Refresh what's on screen: projects are synced with the folders on disk (nothing is deleted), Sandbox re-reads its folder, Business reloads the open section, Data re-reads the data map, the Overview reads every project folder again |

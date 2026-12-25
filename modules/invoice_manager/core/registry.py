@@ -128,11 +128,19 @@ def _drop_wc_customer(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE contacts DROP COLUMN wc_customer_id")
 
 
+def _add_deliveries(conn: sqlite3.Connection) -> None:
+    # Beside the invoices, which stay as they are: when one went to the customer, and how.
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS deliveries (invoice_id INTEGER PRIMARY KEY REFERENCES invoices(id), "
+        "sent_on TEXT NOT NULL, how TEXT NOT NULL)"
+    )
+
+
 # Upgrades in order; the database's `PRAGMA user_version` is how many of them
 # it has had. Only ever append. Databases from before user_version was used are
 # at 0 with any of the first three already applied, so those check first.
 # (Such databases also have an unused schema_version table.)
-MIGRATIONS = (_add_expense_items, _add_contact_links, _drop_wc_customer)
+MIGRATIONS = (_add_expense_items, _add_contact_links, _drop_wc_customer, _add_deliveries)
 SCHEMA_VERSION = len(MIGRATIONS)
 
 
@@ -549,6 +557,8 @@ class InvoiceRegistry:
                     "Only the most recently reserved invoice number can be "
                     "deleted — removing an earlier one would leave a gap"
                 )
+            if conn.execute("SELECT 1 FROM deliveries WHERE invoice_id=?", (invoice_id,)).fetchone():
+                raise ValueError("This invoice is marked as sent, so the customer has its number. Void it instead.")
             conn.execute("DELETE FROM invoices WHERE id=?", (invoice_id,))
             conn.execute("COMMIT;")
             deleted = _row_to_dict(row)
@@ -606,6 +616,32 @@ class InvoiceRegistry:
                 "UPDATE invoices SET pdf_path=?, updated_at=? WHERE id=?",
                 (pdf_path, _now_iso(), invoice_id),
             )
+        finally:
+            conn.close()
+
+    # ---------- sent to the customer ----------
+
+    def mark_sent(self, invoice_id: int, how: str = "by hand") -> None:
+        """Remember that the invoice went out today. `how` is for a service that sends it from here, one day."""
+        conn = self._connect()
+        try:
+            conn.execute("INSERT OR REPLACE INTO deliveries (invoice_id, sent_on, how) VALUES (?, ?, ?)",
+                         (invoice_id, date.today().isoformat(), how))
+        finally:
+            conn.close()
+
+    def mark_not_sent(self, invoice_id: int) -> None:
+        conn = self._connect()
+        try:
+            conn.execute("DELETE FROM deliveries WHERE invoice_id=?", (invoice_id,))
+        finally:
+            conn.close()
+
+    def sent_dates(self) -> Dict[int, str]:
+        """{invoice id: the day it was sent, YYYY-MM-DD} of every invoice that is marked."""
+        conn = self._connect()
+        try:
+            return {row["invoice_id"]: row["sent_on"] for row in conn.execute("SELECT invoice_id, sent_on FROM deliveries")}
         finally:
             conn.close()
 
@@ -678,6 +714,8 @@ class InvoiceRegistry:
         finally:
             conn.close()
         copy_database(src, self.db_path)
+        self._initialised = False       # a backup from before an update has not had the last upgrades
+        self._ensure_schema()
         logger.info(f"Restored DB {self.db_path} from {src}")
 
     # ---------- contacts ----------

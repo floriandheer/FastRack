@@ -54,10 +54,19 @@ def _one(section, inv):
     pdf = button("pdf", "Open PDF", "\U0001f4c4", inv.get("pdf_path") or "")
     folder = button("folder", "Open folder", "\U0001f4c2", "The quarter it is filed in")
     get = button("get", "Get the PDF", "\u2b07", f"From the webshop: order {inv.get('source_ref') or '?'}")
-    first = get if filing == "needs_dl" else pdf if section._resolve_pdf(inv) else folder
-    more = [b for b in (first, pdf if filing == "filed" else None, folder) if b]
+    has_pdf, sent = bool(section._resolve_pdf(inv)), section._sent.get(inv["id"])
+    file = section.einvoice(inv)
+    # Private customers have no VAT number and get no e-invoice; the webshop's invoices aren't made here.
+    can = has_pdf and not voided and inv.get("source") == "manual" and bool((inv.get("customer_vat") or "").strip())
+    make = button("einvoice", "Make e-invoice again" if file else "Make e-invoice", "\U0001f9fe", "The file for Peppol, beside the PDF. It isn't sent")
+    mark = button("sent", "Mark as sent", "\u2713", "Only a note for yourself: nothing is sent")
+    to_send = bool(file and not sent and not voided)
+    first = get if filing == "needs_dl" else mark if to_send else pdf if has_pdf else folder
+    more = [b for b in (first, pdf if has_pdf else None, folder, make if can else None, mark if not sent and not voided else None) if b]
     more = [b for i, b in enumerate(more) if b not in more[:i]]
     more.append(button("copy", "Copy its number", "\U0001f4cb", "", apart=True))
+    if sent and not voided:
+        more.append(button("unsent", "Not sent after all", "\u21a9", "Takes the mark away"))
     if not voided:
         more.append(button("void", "Void\u2026", "\u2715", "It keeps its number, and no longer counts", apart=True))
     if section._is_deletable(inv):
@@ -71,9 +80,10 @@ def _one(section, inv):
         source += f", order {inv['source_ref']}"
     money = lambda cents: format_money(cents, inv.get("currency") or "EUR")
     return {"name": f"Invoice {inv['sequence']:03d}", "about": f"{inv['customer_name']} \u00b7 {money(inv['total_cents'])}", "green": first,
-            "usual": [{**folder, "icon": ""}] if first is not folder else [], "more": more,
+            "usual": [{**b, "icon": ""} for b in (make if can and not file else None, folder) if b and b is not first], "more": more,
             "facts": facts(("Company", company), ("Date", day(inv["invoice_date"])), ("Without VAT", money(inv["subtotal_cents"])), ("VAT", money(inv["vat_cents"])),
-                           ("From", source), ("VAT number", inv.get("customer_vat")), ("File", FILES[filing]), ("Voided", inv.get("void_reason"))),
+                           ("From", source), ("VAT number", inv.get("customer_vat")), ("File", FILES[filing]),
+                           ("E-invoice", "Made, not sent yet" if to_send else "Made" if file else ""), ("Sent", day(sent)), ("Voided", inv.get("void_reason"))),
             "lines": [{"text": item.get("description") or "", "amount": money(round(item["unit_price_cents"] * float(item["quantity"])))}
                       for item in inv.get("line_items") or []],
             "notes": inv.get("notes") or "", "warns": filing in ("needs_dl", "missing")}
@@ -104,7 +114,8 @@ def do(section, command, copy):
             copy(f"{inv['sequence']:03d}")
         else:
             {"pdf": section._open_pdf, "folder": section._open_folder, "get": section.file_one, "void": section._void,
-             "delete": section._delete_invoice}[command](inv)
+             "delete": section._delete_invoice, "einvoice": section.make_einvoice, "sent": lambda i: section.set_sent(i, True),
+             "unsent": lambda i: section.set_sent(i, False)}[command](inv)
     elif old:
         found = section._legacy_path_to_obj[old[0]]
         section.state.resolve_pdf_open(found.path.parent if command == "folder" else found.path)

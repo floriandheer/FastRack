@@ -5,6 +5,16 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.18.0] - 2026-12-25
+
+### Added
+- **E-invoices for Peppol**: select an invoice in Outgoing and press *Make e-invoice*. The file goes beside the PDF, with the same
+  name, number and amounts, and has the PDF in it. FastRack doesn't send it: you give it to the service you send with. It is for
+  invoices made here to a Belgian business, and says why when it can't make one.
+- **Mark as sent**: a note for yourself, with the date, in the panel and in the list. *Not sent after all* takes it away. An
+  invoice that is marked can't be deleted, only voided. The marks are in a new table of the invoice database; the invoices and
+  their numbers stay as they are.
+
 ## [0.17.0] - 2026-12-25
 
 ### Changed

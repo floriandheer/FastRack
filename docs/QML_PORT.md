@@ -110,7 +110,8 @@ How everything has to look and work is in [UI.md](UI.md).
   installs or edits a list.
 - Business keeps only its sections in `tkqt.py`. Their names (`BusinessPlaces.qml`), year, company and the line of text beside the title come
   from `business.py`, which the Invoice Manager tells when something changes (`on_change`). The panel for the invoice selected in
-  Outgoing is `invoice_panel.py`: only a view, every button calls what the section already did. `invoice_manager/shell` is for the
+  Outgoing is `invoice_panel.py`: only a view, every button calls what the section does. An e-invoice is a file from
+  `invoice_manager/core/ubl.py`, and *sent* a mark by hand: a service that sends takes that file and calls `registry.mark_sent`. `invoice_manager/shell` is for the
   Invoice Manager as a program by itself, and goes in phase 5.
 - Files are deleted with `shared_trash.to_trash()`: the Recycle Bin, or the Trash on a Mac. Never `os.remove` what is the user's.
 

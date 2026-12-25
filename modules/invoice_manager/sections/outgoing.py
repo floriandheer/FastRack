@@ -22,6 +22,7 @@ from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from invoice_manager.core import ubl
 from invoice_manager.core.filer import file_pdf, quarter_dir_for, quarter_for
 from invoice_manager.core.models import format_money
 from invoice_manager.core.wc_bridge import WCBridgeError, WooCommerceBridge
@@ -50,6 +51,7 @@ class OutgoingSection(Section):
         super().__init__(parent, state)
         self._quarter = state.quarter
         self._invoices: List[Dict] = []
+        self._sent: Dict[int, str] = {}         # when: InvoiceRegistry.sent_dates()
         self._search = tk.StringVar()
         self._status_filter = tk.StringVar(value="All")
         self._show_legacy = tk.BooleanVar(value=False)
@@ -174,6 +176,7 @@ class OutgoingSection(Section):
             self._invoices = self.state.registry.list_invoices(
                 year=self.state.year, limit=9999,
             )
+            self._sent = self.state.registry.sent_dates()
         except Exception as e:
             logger.exception("Failed to list invoices")
             self._invoices = []
@@ -264,6 +267,7 @@ class OutgoingSection(Section):
 
     def _render_tree(self) -> None:
         tree = self._tree
+        selected = tree.selection()
         for iid in tree.get_children():
             tree.delete(iid)
         self._legacy_path_to_obj.clear()
@@ -323,6 +327,9 @@ class OutgoingSection(Section):
 
             tree.item(cat_id, open=True)
 
+        still = [iid for iid in selected if tree.exists(iid)]
+        if still:
+            tree.selection_set(*still)
         self._refresh_action_bar()
 
     def _filter_registry(self, search: str, co_filter: str,
@@ -388,6 +395,8 @@ class OutgoingSection(Section):
             "missing":  "○ Missing PDF",
             "voided":   "—",
         }.get(tag, "")
+        if inv["id"] in self._sent and tag != "voided":
+            filing_text += "  · Sent"
         self._tree.insert(
             parent_id, "end", iid=str(inv["id"]), text="",
             values=(
@@ -684,8 +693,11 @@ class OutgoingSection(Section):
     def _is_deletable(self, inv: Dict) -> bool:
         """True if `inv` is the most-recently reserved number — the only
         row that can be deleted without leaving a gap in the sequence
-        (see `Registry.delete_invoice`). Applies regardless of status:
-        drafts and "oops, test invoice" issued rows alike."""
+        (see `Registry.delete_invoice`) — and isn't marked as sent.
+        Applies regardless of status: drafts and "oops, test invoice"
+        issued rows alike."""
+        if inv["id"] in self._sent:
+            return False
         try:
             preview = self.state.registry.get_next_preview(inv["year"])
         except Exception:
@@ -697,7 +709,8 @@ class OutgoingSection(Section):
             messagebox.showinfo(
                 "Delete",
                 "This invoice can no longer be deleted — it's not the most "
-                "recently reserved number anymore.\n\nUse Void instead.",
+                "recently reserved number anymore, or it is marked as sent."
+                "\n\nUse Void instead.",
             )
             return
         msg = (
@@ -725,8 +738,8 @@ class OutgoingSection(Section):
         if pdf_path:
             try:
                 p = Path(pdf_path)
-                if p.exists():
-                    p.unlink()
+                p.unlink(missing_ok=True)
+                self.einvoice_path(p).unlink(missing_ok=True)
             except Exception:
                 logger.exception(f"Could not remove PDF for deleted invoice: {pdf_path}")
         self.reload()
@@ -738,12 +751,53 @@ class OutgoingSection(Section):
         reason = simpledialog.askstring(
             "Void invoice",
             f"Void invoice {inv['sequence']:03d} (year {inv['year']})?\n"
-            "Belgian law requires keeping the number — it will be marked voided.\n\nReason:",
+            "Belgian law requires keeping the number — it will be marked voided."
+            + ("\n\nIt was sent, so the customer needs a credit note too. FastRack can't make those yet."
+               if inv["id"] in self._sent else "")
+            + "\n\nReason:",
             parent=self.frame,
         )
         if not reason:
             return
         self.state.registry.void_invoice(inv["id"], reason)
+        self.reload()
+
+    # ----- sending: make the file, then mark it by hand ----------------
+    # A service that sends from here takes the file of make_einvoice and calls registry.mark_sent(id, its name).
+
+    @staticmethod
+    def einvoice_path(pdf: Path) -> Path:
+        return Path(pdf).with_suffix(".xml")
+
+    def einvoice(self, inv: Dict) -> Optional[Path]:
+        """Its e-invoice file, when that is made."""
+        pdf = self._resolve_pdf(inv)
+        path = self.einvoice_path(pdf) if pdf else None
+        return path if path and path.exists() else None
+
+    def make_einvoice(self, inv: Dict) -> Optional[Path]:
+        """Put the e-invoice file beside the PDF, which it holds too."""
+        try:
+            pdf = self._resolve_pdf(inv)
+            if pdf is None:
+                raise ubl.EInvoiceError("This invoice has no filed PDF.")
+            try:
+                company = self.state.config.get_company(inv["company_key"])
+            except KeyError:
+                raise ubl.EInvoiceError(f"{inv['company_key']} isn't in the companies file.") from None
+            content, path = ubl.build(inv, company, pdf), self.einvoice_path(pdf)
+            new = not path.exists()
+            path.write_bytes(content)
+        except (ubl.EInvoiceError, OSError) as e:
+            messagebox.showerror("Make e-invoice", str(e), parent=self.frame)
+            return None
+        if new and self.state.debug_session.is_active():
+            self.state.debug_session.record_pdf(path)
+        self.reload()
+        return path
+
+    def set_sent(self, inv: Dict, sent: bool) -> None:
+        (self.state.registry.mark_sent if sent else self.state.registry.mark_not_sent)(inv["id"])
         self.reload()
 
     def _on_double_click(self, event):
