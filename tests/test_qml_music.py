@@ -326,6 +326,41 @@ def test_music_to_the_phone(env, page, phone, monkeypatch):
     assert env.warnings == []
 
 
+def test_the_ticked_playlists_as_a_preset(env, page, phone, monkeypatch):
+    from tkinter import messagebox, simpledialog
+    names, errors = [], []
+    monkeypatch.setattr(simpledialog, "askstring", lambda *_a, **_k: names.pop(0))
+    monkeypatch.setattr(messagebox, "showerror", lambda _title, text, **_k: errors.append(text))
+    frame = page("poweramp_sync")
+    presets = lambda: next(o for o in frame.options if o["name"] == "preset")["choices"]        # noqa: E731
+    before = presets()
+    frame.tick("2 Peak")
+    names[:] = [None, "  ", "As last time"]
+    for _ in range(3):
+        frame.pressAlso("preset")
+    assert presets() == before and len(errors) == 1 and not phone.config().playlist_presets
+    names[:] = [" Car "]
+    frame.pressAlso("preset")
+    page.ready(frame)
+    assert presets() == [*before, "Car"] and frame.now["preset"] == "Car" and frame.result == "Saved as Car"
+    assert on(frame) == ["1 Warm-up"] == phone.config().playlist_presets["Car"]["playlists"] and phone.config().active_preset == "Car"
+    frame.tick("2 Peak")
+    asked, names[:] = answer(monkeypatch, False, True), ["Car", "Car"]
+    frame.pressAlso("preset")
+    assert phone.config().playlist_presets["Car"]["playlists"] == ["1 Warm-up"]
+    frame.pressAlso("preset")
+    page.ready(frame)
+    assert phone.config().playlist_presets["Car"]["playlists"] == ["1 Warm-up", "2 Peak"] == on(frame) and len(asked) == 2
+    frame.put("preset", before[0])
+    page.ready(frame)
+    frame.put("preset", "Car")
+    page.ready(frame)
+    assert on(frame) == ["1 Warm-up", "2 Peak"]
+    frame.put("side", "podcasts")
+    page.ready(frame)
+    assert frame.also == [] and env.warnings == []
+
+
 def test_music_into_a_folder(env, page, phone):
     out = phone.library / "out"
     phone.config(sync_target="local", music_destination_path=str(out), destination_path=str(out / "Playlists"), convert_to_opus=False)

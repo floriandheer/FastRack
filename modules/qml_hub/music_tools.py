@@ -526,7 +526,7 @@ class PowerAmp(PlaylistPage):
     """Music with its playlists, audiobooks or podcasts, to the phone or into a folder."""
     TOOL, LAST, DEFAULT = poweramp, "As last time", poweramp.DEFAULT_PRESET_NAME
     SIDES = (("music", "Music", "The songs of your playlists, with the playlists"), ("audiobooks", "Audiobooks", ""), ("podcasts", "Podcasts", ""))
-    MORE = "Presets, how paths are written in the playlists, and playlists with missing files, in the tool's own window"
+    MORE = "Deleting presets, how paths are written in the playlists, and playlists with missing files, in the tool's own window"
     WATCH = 3000
     QUALITY = ("192k", "160k", "128k", "96k", "64k")
     LOCAL = {"music": "music_destination_path", "audiobooks": "audiobooks_dest_path", "podcasts": "podcasts_dest_path"}
@@ -576,6 +576,31 @@ class PowerAmp(PlaylistPage):
         super().keep(name)
         if name in ("sync_target", "convert_to_opus"):
             self.turned.emit()
+
+    def also_(self):
+        if self.values["side"] != "music" or not self.chosen:
+            return ()
+        return (("preset", "Save as preset\u2026", "Keeps what is ticked now under a name, to choose at Playlists in the settings"),)
+
+    def press(self, key):
+        from tkinter import messagebox, simpledialog
+        chosen, now = self.chosen, self.values["preset"]
+        name = (simpledialog.askstring("Save as preset", "Name of the preset:", initialvalue="" if now in (self.DEFAULT, self.LAST) else now) or "").strip()
+        if not name:
+            return
+        if name in (self.DEFAULT, self.LAST):
+            messagebox.showerror("Save as preset", f"FastRack uses the name '{name}' itself. Choose another one.")
+            return
+        config = poweramp.ConfigManager()
+        presets = config.settings.playlist_presets
+        if name in presets and not messagebox.askyesno("Save as preset", f"There is a preset '{name}' already. Replace it with what is ticked now?"):
+            return
+        presets[name] = {"playlists": chosen, "mode": "include"}
+        config.update_settings(active_preset=name)
+        self.values["preset"] = name
+        self._said = (f"Saved as {name}", "good")
+        self.turned.emit()          # it's in the list of presets
+        self.refresh()
 
     def _folder(self, values):
         side = values["side"]
