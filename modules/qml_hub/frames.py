@@ -326,8 +326,12 @@ class Frame(QObject):
             from tkinter import messagebox
             if not messagebox.askyesno(*question, icon="warning", default="no") or self.running_:
                 return
+        self.launch(self.order(chosen))
+
+    def launch(self, order):
+        """Starts the script with this order. For press() too, when a smaller button is a job."""
         self._turned, self._said = time.monotonic(), ("", "")
-        command = [console_python(), self.script["path"], *([self.folder] if self.project else []), *shared_job.write_order(**self.order(chosen))]
+        command = [console_python(), self.script["path"], *([self.folder] if self.project else []), *shared_job.write_order(**order)]
         self.job = self._frames.jobs.start(self.key, self.script["name"], command, about=self.about_, icon=self.script["icon"], color=self.color_,
                                            project=self.project["id"] if self.project else "", again=self._frames.opener(self.ref, self.project))
         self.job.changed.connect(self.changed)
@@ -419,7 +423,7 @@ class Frames(QObject):
     def __init__(self, jobs, status, folder_of, open_tool, parent=None):
         """folder_of(project): where it is on the disk. open_tool(script, args): opens the window it has by itself."""
         super().__init__(parent)
-        from . import audio_tools, computer_tools, music_tools, paper_tools, photo_tools, visual_tools      # noqa: F401  they fill FRAMES
+        from . import audio_tools, channel_tools, computer_tools, music_tools, paper_tools, photo_tools, visual_tools, web_tools      # noqa: F401  they fill FRAMES
         self.jobs, self.status, self._folder_of, self.open_tool = jobs, status, folder_of, open_tool
         self._inside, self._popped = None, []
         jobs.ended.connect(self._ended)

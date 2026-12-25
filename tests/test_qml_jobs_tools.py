@@ -309,7 +309,9 @@ def test_poweramp_sync(bar, tmp_path):
         assert (job.state_, job.words) == ("done", "12 copied \u00b7 1 playlist"), lines(job)
         assert (phone / "Playlists" / "1 Set.m3u").is_file()
         collection(11)
-        assert bar.run("Audio_PowerAmpSync", "--auto-run").words == "11 unchanged, 1 removed \u00b7 1 playlist"
+        gone = "1 failed" if sys.platform == "linux" else "1 removed"       # there is no Recycle Bin: it says so
+        assert bar.run("Audio_PowerAmpSync", "--auto-run").words == f"11 unchanged, {gone} \u00b7 1 playlist"
+        assert (phone / "Album" / "cover.jpg").exists(), "the other songs in the folder keep their cover"
         collection(3000)
         job = bar.start("Audio_PowerAmpSync", "--auto-run")
         until(lambda: job.part_ > 0, job)

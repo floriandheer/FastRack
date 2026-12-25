@@ -17,6 +17,7 @@ from shared_window_icon import apply_category_icon
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
+import shared_job
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_json_store import read_json, write_json
 from rack_settings import get_rack_settings, join_native_path
@@ -200,6 +201,7 @@ class JunctionManager:
         try:
             shutil.copytree(source, target_path)
         except Exception as e:
+            shutil.rmtree(target_path, ignore_errors=True)      # a half copy: it wasn't there before
             return False, f"Failed to copy: {e}"
 
         # Verify copy
@@ -849,12 +851,41 @@ class LaragonManagerUI:
 
         threading.Thread(target=run, daemon=True).start()
 
+def run_order(links) -> int:
+    """What was chosen on the page in FastRack (qml_hub/web_tools.py): {name, target, category} of each. With a category the folder in
+    Laragon moves to target first; without one it's there already, and only the link is missing."""
+    config, failed, stop = LaragonConfig(), [], False
+    shared_job.on_stop(lambda: None, seconds=3600)      # not halfway a folder: after it
+    www, done = config.get_www_path(), 0
+    for i, link in enumerate(links):
+        if shared_job.stopping.is_set():
+            stop = True
+            break
+        name, target, category = link["name"], link["target"], link.get("category")
+        shared_job.progress(i, len(links), name)
+        ok, message = (JunctionManager.create_junction if category else JunctionManager.setup_on_new_pc)(name, www, target, on_output=print)
+        if ok:
+            done += 1
+            if category:
+                config.set_project(name, target, category)
+        else:
+            failed.append(f"{name}: {message}")
+    if failed and not done:
+        shared_job.problem(failed[0])
+        return 1
+    shared_job.result(("Stopped. " if stop else "") + f"{shared_job.many(done, 'site')} linked" + "".join(f". {why}" for why in failed), attention=bool(failed))
+    return 0
+
+
 # ====================================
 # MAIN
 # ====================================
 
 def main():
     setup_shared_logging("laragon_workspace")
+    order = shared_job.order()
+    if order is not None:
+        return run_order(**order)
 
     root = tk.Tk()
     apply_category_icon(root)

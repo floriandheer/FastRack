@@ -83,7 +83,7 @@ def create(project, kind, log=lambda message: None):
     if kind == "pub":
         export = cfg.get("export_dir")
         if not export or not Path(export).resolve().is_relative_to(base.resolve()):
-            raise ValueError("Check the publish folder in Publish Static")
+            raise ValueError("Check the publish folder in the settings of Publish")
         return str(storage.snapshot_tree(export, folder, "pub", pub.get_max_backups(), log=log))
     if kind != "dev":
         raise ValueError("Unknown backup type")

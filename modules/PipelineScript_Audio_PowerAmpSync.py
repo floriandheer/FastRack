@@ -3036,6 +3036,7 @@ TROUBLESHOOTING
                 else:
                     self._append_sync_text("Nothing to remove\n")
 
+                in_use = {os.path.dirname(f) for f in existing_set - set(orphaned) if os.path.basename(f).lower() not in self.COVERS}      # folders that keep their cover
                 if is_adb_mode:
                     if orphaned:
                         for orphan in orphaned:
@@ -3062,7 +3063,7 @@ TROUBLESHOOTING
                         for parent in sorted(deleted_parents, key=lambda x: x.count('/'), reverse=True):
                             full_dir = music_dest + '/' + parent
                             # Try to delete cover art in the directory first
-                            for cover_name in ['cover.jpg', 'cover.png', 'folder.jpg']:
+                            for cover_name in () if parent in in_use else ('cover.jpg', 'cover.png', 'folder.jpg'):
                                 self._adb_delete(full_dir + '/' + cover_name)
                             if self._adb_rmdir_empty(full_dir):
                                 deleted_dirs += 1
@@ -3079,7 +3080,8 @@ TROUBLESHOOTING
                             while parent_dir and parent_dir != local_music_dest:
                                 try:
                                     # Remove cover art first
-                                    for cover_name in ['cover.jpg', 'cover.png', 'folder.jpg']:
+                                    used = os.path.relpath(parent_dir, local_music_dest).replace(os.sep, '/') in in_use
+                                    for cover_name in () if used else ('cover.jpg', 'cover.png', 'folder.jpg'):
                                         cover_path = os.path.join(parent_dir, cover_name)
                                         if os.path.exists(cover_path):
                                             os.remove(cover_path)
@@ -3091,6 +3093,7 @@ TROUBLESHOOTING
                                     break
 
                 self.counts["removed"] = deleted_count
+                self.counts["failed"] += len(orphaned) - deleted_count
                 self._append_sync_text(f"\nCleanup complete: {deleted_count} files deleted, {deleted_dirs} empty directories removed\n")
                 self._append_sync_text("=" * 50 + "\n\n")
 

@@ -37,6 +37,7 @@ from typing import Dict, List, Optional
 sys.path.insert(0, str(Path(__file__).parent))
 
 import shared_channels as ch
+import shared_job
 from shared_color_button import make_button
 from shared_colors import (
     ACCENT, ACCENT_DARK, BG_DARKEST, BG_HOVER, BG_RAISED_1, BG_RAISED_2, BORDER,
@@ -189,7 +190,7 @@ class ChannelsApp:
         # Actions
         self.site_actions = [
             self._button(actions, "Publish", self.publish, primary=True),
-            self._button(actions, "Take off site", self.unpublish),
+            self._button(actions, "Take off the site", self.unpublish),
         ]
         self.social_actions = [
             self._button(actions, "Mark posted", lambda: self.mark(True), primary=True),
@@ -200,7 +201,7 @@ class ChannelsApp:
             self._button(actions, "Create publish folder", self.create_source),
         ]
         self.actions_frame = actions
-        self._button(actions, "Refresh (F5)", self.refresh).pack(side=tk.RIGHT)
+        self._button(actions, "Refresh", self.refresh).pack(side=tk.RIGHT)
 
     # ------------------------------------------------------------- channel
 
@@ -453,12 +454,51 @@ def _same(a: Path, b: Path) -> bool:
         return os.path.normcase(str(a)) == os.path.normcase(str(b))
 
 
+def run_order(channel, publish=(), off=(), helper=False, files=(), posted=True) -> int:
+    """What was chosen on the page in FastRack (qml_hub/channel_tools.py). publish, off: ids of projects. files: [id, file] of each
+    image that is posted, or isn't."""
+    site, failed, done = ch.CHANNELS[channel]["site"], [], 0
+    projects = {p["id"]: p for p in ProjectDatabase().get_all_projects("all")}
+    if helper:
+        root = ch.site_root(site)
+        if root is None:
+            shared_job.problem(f"The {site} site isn't on this computer")
+            return 1
+        ch.install_helper(root)
+        shared_job.result(f"The {site} site has FastRack's helper now")
+        return 0
+    if files:
+        for pid in {pid for pid, _name in files}:
+            ch.mark_posted(ch.item_for(channel, projects[pid]), [name for p, name in files if p == pid], posted)
+        shared_job.result(f"{shared_job.many(len(files), 'image')} marked as {'posted' if posted else 'not posted yet'}")
+        return 0
+    todo = [*((ch.publish, pid) for pid in publish), *((ch.unpublish, pid) for pid in off)]
+    for i, (do, pid) in enumerate(todo):
+        shared_job.progress(i, len(todo))
+        try:
+            item = ch.item_for(channel, projects[pid])
+            do(item)
+            logger.info(f"{do.__name__}: {item.source} -> {item.link}")
+            done += 1
+        except (ch.PublishError, OSError, KeyError) as why:
+            failed.append(f"{projects[pid]['project_name'] if pid in projects else 'A project that is gone'}: {why}")
+    if failed and not done:
+        shared_job.problem(failed[0])
+        return 1
+    shared_job.result(f"{shared_job.many(done, 'project')} {'taken off the site' if off else 'on the site of this computer'}" + "".join(f". {why}" for why in failed),
+                      attention=bool(failed))
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
+    setup_shared_logging("business_channels")
+    order = shared_job.order()
+    if order is not None:
+        return run_order(**order)
     parser = argparse.ArgumentParser(description="Publish finished work from a project.")
     parser.add_argument("project_folder", nargs="?", help="select this project")
     parser.add_argument("--channel", default="webshop", choices=sorted(ch.CHANNELS))
     args = parser.parse_args(argv)
-    setup_shared_logging("business_channels")
     root = tk.Tk()
     apply_category_icon(root, "Business")
     ChannelsApp(root, channel=args.channel, project_folder=args.project_folder)
