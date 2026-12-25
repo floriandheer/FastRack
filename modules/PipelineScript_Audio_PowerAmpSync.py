@@ -16,7 +16,7 @@ Features:
 - Configurable source/destination path mapping
 - Same UI patterns as TraktorSyncPlaylists for consistency
 - ADB direct sync: Push files directly to Android phone via USB
-- Mirror sync: Delete orphaned files no longer in any playlist
+- Removes what is in none of the playlists; asks first when that is a lot
 - Cover art handling: Copies/extracts album art alongside music
 - One click in the FastRack hub (--auto-run) syncs without a window, with the saved settings
 """
@@ -33,6 +33,7 @@ import tempfile
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 import shared_job
+from traktor_sync_playlists import playlists_in
 from shared_window_icon import apply_category_icon
 from shared_scrollable_frame import ScrollableFrame
 from shared_appdata import get_appdata_path
@@ -76,6 +77,7 @@ DEFAULT_PRESET_NAME = "Default (Auto)"
 # LOGGING SETUP
 # ============================================================================
 
+from shared_trash import TrashError, to_trash
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_json_store import read_json, write_json
 from shared_color_button import make_button
@@ -281,56 +283,11 @@ class PhoneGone(Exception):
         super().__init__("The phone is no longer connected. Connect it and sync again: what it already has is skipped.")
 
 
-class PowerAmpSyncApp:
-    """Main application GUI."""
-
-    def __init__(self, root: tk.Tk, headless: bool = False):
-        """headless: nobody sees the window (run_headless), so nothing is asked."""
-        self.root = root
-        self.headless = headless
-        self.root.title(APP_NAME)
-        self.root.geometry("900x850")
-        self.root.minsize(900, 500)
-
-        self.root.columnconfigure(0, weight=1)
-        self.root.rowconfigure(1, weight=1)
-
-        # Initialize managers
-        self.config_manager = ConfigManager()
-
-        # State
-        self.all_playlists: List[str] = []
-        self.playlist_data: Dict[str, Dict] = {}
-        self.itunes_root = None
-        self.tracks_dict = {}  # Track ID -> track info
-        self.syncing = False
-        self.worker: Optional[threading.Thread] = None
-        self.counts: Dict[str, int] = {}    # what the last sync did, for the hub's bar (run_headless)
-        self.bitrate_radios = []
-        self.adb_device_id: Optional[str] = None
-        self.adb_device_name: str = ""
-        self.adb_path: Optional[str] = None  # Will be set by _find_adb()
-        # Combobox-backed device list: [(device_id, state, label)]
-        self._device_entries: List[Tuple[str, str, str]] = []
-
-        # Find ADB executable
-        self._find_adb()
-
-        # Reload playlists when the iTunes XML changes on disk (e.g. iTunes rewrote it).
-        self.root.bind("<FocusIn>", self._on_window_focus, add="+")
-
-        # Create UI
-        self._create_ui()
-
-        # Load settings and initialize default paths
-        self._initialize_default_paths()
-
-        # Handle window close
-        self.root.protocol("WM_DELETE_WINDOW", self._on_closing)
-
-    # =========================================================================
-    # ADB HELPER METHODS
-    # =========================================================================
+class AdbPhone:
+    """An Android phone on a cable. adb_path, adb_device_id and adb_device_name say how and which."""
+    adb_path: Optional[str] = None
+    adb_device_id: Optional[str] = None
+    adb_device_name = ""
 
     def _find_adb(self) -> None:
         """Find ADB executable - checks local tools folder first, then system PATH."""
@@ -651,6 +608,223 @@ class PowerAmpSyncApp:
             return 'exists' in output
         except (subprocess.SubprocessError, FileNotFoundError, OSError):
             return False
+
+
+class MusicPlan:
+    """Which files the chosen playlists need, and which of those that are there they don't. playlist_data and tracks_dict are the library."""
+
+    def _music_folder(self) -> str:
+        """Where the music library is on this computer."""
+        raise NotImplementedError
+
+    def _build_tracks_dict(self, library_dict) -> None:
+        """Build a dictionary of track ID -> track info from the iTunes XML."""
+        tracks_element = None
+        for i in range(len(library_dict)):
+            if library_dict[i].tag == 'key' and library_dict[i].text == 'Tracks':
+                if i + 1 < len(library_dict) and library_dict[i + 1].tag == 'dict':
+                    tracks_element = library_dict[i + 1]
+                break
+
+        if tracks_element is None:
+            return
+
+        for i in range(0, len(tracks_element), 2):
+            if i + 1 >= len(tracks_element):
+                break
+
+            if tracks_element[i].tag == 'key' and tracks_element[i + 1].tag == 'dict':
+                track_id = tracks_element[i].text
+                track_dict = tracks_element[i + 1]
+
+                track_info = {}
+                for j in range(0, len(track_dict), 2):
+                    if j + 1 >= len(track_dict):
+                        break
+
+                    if track_dict[j].tag == 'key':
+                        key = track_dict[j].text
+                        value_element = track_dict[j + 1]
+
+                        if key == 'Location':
+                            # Decode the file:// URL
+                            location = value_element.text
+                            if location:
+                                # Convert file://localhost/M:/... to M:/...
+                                if location.startswith('file://localhost/'):
+                                    location = urllib.parse.unquote(location[17:])
+                                elif location.startswith('file:///'):
+                                    location = urllib.parse.unquote(location[8:])
+                                elif location.startswith('file://'):
+                                    location = urllib.parse.unquote(location[7:])
+                                # "Users/...": the first / went with the start of the address
+                                if sys.platform != "win32" and location[1:2] != ":":
+                                    location = "/" + location.lstrip("/")
+                                track_info['location'] = location
+                        elif key == 'Name':
+                            track_info['name'] = value_element.text
+                        elif key == 'Artist':
+                            track_info['artist'] = value_element.text
+
+                if track_info:
+                    self.tracks_dict[track_id] = track_info
+
+    def _source_prefix(self, path: str) -> str:
+        """The music folder as it is filled in. On a Mac it may have been saved without its first /, as the paths once were."""
+        prefix = self._music_folder().replace('\\', '/')
+        if path.startswith('/') and prefix[:1] not in ('', '/') and prefix[1:2] != ':':
+            prefix = '/' + prefix
+        return prefix
+
+    def _get_relative_path(self, source_path: str) -> str:
+        """Get relative path from source prefix for file organization."""
+        source_prefix = self._source_prefix(source_path)
+        path = source_path.replace('\\', '/')
+
+        if path.lower().startswith(source_prefix.lower()):
+            return path[len(source_prefix):].lstrip('/')
+        elif len(path) > 2 and path[1] == ':':
+            return path[3:].lstrip('/')
+        return os.path.basename(path)
+
+    # A mirror-sync deletion this large relative to what's already there almost
+    # never reflects real cleanup (removing a handful of tracks from a
+    # playlist) - it's the signature of a bug upstream (e.g. a path/prefix
+    # mismatch, or a chunk of tracks silently dropped from this run) computing
+    # the wrong "expected files" set and flagging the whole library as
+    # orphaned. Refuse to delete in that case rather than risk wiping
+    # everything, the way a bad prefix once did here.
+    MIRROR_DELETE_MIN_FILES = 20
+    MIRROR_DELETE_MAX_FRACTION = 0.35
+    # Music: from here on it is a lot to remove, and the user is asked first.
+    MANY_FILES = 25
+    MANY_FRACTION = 0.10
+    COVERS = ('cover.jpg', 'cover.png', 'folder.jpg', 'folder.png')     # these go with their folder
+
+    def _wanted_files(self, playlists: List[str], convert_to_opus: bool, playlist_dest: str, music_dest: str) -> set:
+        """What these playlists need in the music folder, relative to it. The rest of what is there gets removed."""
+        wanted = set()
+        for name in playlists:
+            for track_id in self.playlist_data.get(name, {}).get('track_ids', []):
+                location = self.tracks_dict.get(track_id, {}).get('location', '')
+                if location:
+                    relative = self._get_relative_path(location)
+                    if convert_to_opus and os.path.splitext(relative)[1].lower() in CONVERTIBLE_EXTENSIONS:
+                        relative = os.path.splitext(relative)[0] + '.opus'
+                    wanted.add(relative.replace('\\', '/'))
+        # The playlists can be in the music folder. They are written last: a sync that is stopped after the clean-up would leave none.
+        inside = self._path_inside(playlist_dest, music_dest)
+        if inside is not None:
+            wanted.update(f"{inside}/{self._playlist_filename(name)}".lstrip('/') for name in playlists)
+        return wanted
+
+    def _not_wanted(self, existing, wanted: set) -> List[str]:
+        return [f for f in existing if os.path.basename(f).lower() not in self.COVERS and f not in wanted]
+
+    def _is_a_lot(self, extra: int, existing: int) -> bool:
+        return (extra > self.MANY_FILES and extra > existing * self.MANY_FRACTION
+                or not self._mirror_deletion_guard(extra, existing)[0])
+
+    @staticmethod
+    def _in_words(files: List[str]) -> str:
+        """"12 songs", "1 other file", or both."""
+        songs = sum(os.path.splitext(f)[1].lower() in VALID_EXTENSIONS for f in files)
+        other = len(files) - songs
+        return " and ".join(shared_job.many(n, what) for n, what in ((songs, "song"), (other, "other file" if songs else "file")) if n)
+
+    def _mirror_deletion_guard(self, orphaned_count: int, existing_count: int) -> Tuple[bool, str]:
+        """Sanity-check a mirror-sync deletion before it runs.
+
+        Returns (safe_to_delete, reason_if_not).
+        """
+        if existing_count < self.MIRROR_DELETE_MIN_FILES:
+            return True, ""
+        fraction = orphaned_count / existing_count
+        if fraction > self.MIRROR_DELETE_MAX_FRACTION:
+            return False, (
+                f"Mirror sync would delete {orphaned_count} of {existing_count} "
+                f"existing files ({fraction:.0%}). That's far more than a normal "
+                "playlist change accounts for and looks like a bug (e.g. a "
+                "path/prefix mismatch or a batch of tracks that failed to sync) "
+                "rather than real cleanup. Skipping deletion - re-run after "
+                "checking the sync settings and source library."
+            )
+        return True, ""
+
+    @staticmethod
+    def _playlist_filename(playlist_name: str) -> str:
+        return re.sub(r'[<>:"/\\|?*]', '_', f"{playlist_name}.m3u")
+
+    @staticmethod
+    def _path_inside(folder: str, root: str) -> Optional[str]:
+        """Where folder is in root ("Playlists"), with forward slashes. None when it isn't in there."""
+        folder, root = (p.replace('\\', '/').rstrip('/') + '/' for p in (folder, root))
+        return folder[len(root):].rstrip('/') if folder.lower().startswith(root.lower()) else None
+
+
+class Plan(AdbPhone, MusicPlan):
+    """For the tool's page in FastRack: what a sync with these settings would do, without a window."""
+
+    def __init__(self, settings: SyncSettings):
+        self.settings, self.adb_device_id = settings, settings.adb_device_id or None
+        self.playlist_data, self.tracks_dict = {}, {}
+
+    def _music_folder(self) -> str:
+        return self.settings.source_music_prefix
+
+    def read_library(self, root) -> None:
+        """root: of the iTunes XML."""
+        self._build_tracks_dict(next(child for child in root if child.tag == 'dict'))
+        self.playlist_data = {name: info for name, info in playlists_in(root) or [] if not info['is_folder']}
+
+
+class PowerAmpSyncApp(AdbPhone, MusicPlan):
+    """Main application GUI."""
+
+    def __init__(self, root: tk.Tk, headless: bool = False):
+        """headless: nobody sees the window (run_headless), so nothing is asked."""
+        self.root = root
+        self.headless = headless
+        self.may_remove = 0                 # this many files are fine to remove, also when that is a lot; -1: remove nothing
+        self.root.title(APP_NAME)
+        self.root.geometry("900x850")
+        self.root.minsize(900, 500)
+
+        self.root.columnconfigure(0, weight=1)
+        self.root.rowconfigure(1, weight=1)
+
+        # Initialize managers
+        self.config_manager = ConfigManager()
+
+        # State
+        self.all_playlists: List[str] = []
+        self.playlist_data: Dict[str, Dict] = {}
+        self.itunes_root = None
+        self.tracks_dict = {}  # Track ID -> track info
+        self.syncing = False
+        self.worker: Optional[threading.Thread] = None
+        self.counts: Dict[str, int] = {}    # what the last sync did, for the hub's bar (run_headless)
+        self.bitrate_radios = []
+        self.adb_device_id: Optional[str] = None
+        self.adb_device_name: str = ""
+        self.adb_path: Optional[str] = None  # Will be set by _find_adb()
+        # Combobox-backed device list: [(device_id, state, label)]
+        self._device_entries: List[Tuple[str, str, str]] = []
+
+        # Find ADB executable
+        self._find_adb()
+
+        # Reload playlists when the iTunes XML changes on disk (e.g. iTunes rewrote it).
+        self.root.bind("<FocusIn>", self._on_window_focus, add="+")
+
+        # Create UI
+        self._create_ui()
+
+        # Load settings and initialize default paths
+        self._initialize_default_paths()
+
+        # Handle window close
+        self.root.protocol("WM_DELETE_WINDOW", self._on_closing)
 
     def _create_ui(self) -> None:
         """Create the complete UI."""
@@ -1846,58 +2020,6 @@ TROUBLESHOOTING
             self.status_var.set("Error loading playlists")
             logger.error(f"Error loading playlists: {e}")
 
-    def _build_tracks_dict(self, library_dict) -> None:
-        """Build a dictionary of track ID -> track info from the iTunes XML."""
-        tracks_element = None
-        for i in range(len(library_dict)):
-            if library_dict[i].tag == 'key' and library_dict[i].text == 'Tracks':
-                if i + 1 < len(library_dict) and library_dict[i + 1].tag == 'dict':
-                    tracks_element = library_dict[i + 1]
-                break
-
-        if tracks_element is None:
-            return
-
-        for i in range(0, len(tracks_element), 2):
-            if i + 1 >= len(tracks_element):
-                break
-
-            if tracks_element[i].tag == 'key' and tracks_element[i + 1].tag == 'dict':
-                track_id = tracks_element[i].text
-                track_dict = tracks_element[i + 1]
-
-                track_info = {}
-                for j in range(0, len(track_dict), 2):
-                    if j + 1 >= len(track_dict):
-                        break
-
-                    if track_dict[j].tag == 'key':
-                        key = track_dict[j].text
-                        value_element = track_dict[j + 1]
-
-                        if key == 'Location':
-                            # Decode the file:// URL
-                            location = value_element.text
-                            if location:
-                                # Convert file://localhost/M:/... to M:/...
-                                if location.startswith('file://localhost/'):
-                                    location = urllib.parse.unquote(location[17:])
-                                elif location.startswith('file:///'):
-                                    location = urllib.parse.unquote(location[8:])
-                                elif location.startswith('file://'):
-                                    location = urllib.parse.unquote(location[7:])
-                                # "Users/...": the first / went with the start of the address
-                                if sys.platform != "win32" and location[1:2] != ":":
-                                    location = "/" + location.lstrip("/")
-                                track_info['location'] = location
-                        elif key == 'Name':
-                            track_info['name'] = value_element.text
-                        elif key == 'Artist':
-                            track_info['artist'] = value_element.text
-
-                if track_info:
-                    self.tracks_dict[track_id] = track_info
-
     def _filter_playlists(self, *args) -> None:
         """Filter displayed playlists based on search term."""
         filter_text = self.filter_var.get().lower()
@@ -2199,24 +2321,6 @@ TROUBLESHOOTING
         # Close button
         ttk.Button(preview_window, text="Close", command=preview_window.destroy).pack(pady=10)
 
-    def _source_prefix(self, path: str) -> str:
-        """The music folder as it is filled in. On a Mac it may have been saved without its first /, as the paths once were."""
-        prefix = self.source_prefix_var.get().replace('\\', '/')
-        if path.startswith('/') and prefix[:1] not in ('', '/') and prefix[1:2] != ':':
-            prefix = '/' + prefix
-        return prefix
-
-    def _get_relative_path(self, source_path: str) -> str:
-        """Get relative path from source prefix for file organization."""
-        source_prefix = self._source_prefix(source_path)
-        path = source_path.replace('\\', '/')
-
-        if path.lower().startswith(source_prefix.lower()):
-            return path[len(source_prefix):].lstrip('/')
-        elif len(path) > 2 and path[1] == ':':
-            return path[3:].lstrip('/')
-        return os.path.basename(path)
-
     def _get_dest_file_path(self, source_path: str, convert_to_opus: bool) -> str:
         """Calculate destination path for a source file."""
         music_dest = self.music_dest_var.get().strip()
@@ -2474,34 +2578,17 @@ TROUBLESHOOTING
             logger.error(f"Error copying {source_path}: {e}")
             return False
 
-    # A mirror-sync deletion this large relative to what's already there almost
-    # never reflects real cleanup (removing a handful of tracks from a
-    # playlist) - it's the signature of a bug upstream (e.g. a path/prefix
-    # mismatch, or a chunk of tracks silently dropped from this run) computing
-    # the wrong "expected files" set and flagging the whole library as
-    # orphaned. Refuse to delete in that case rather than risk wiping
-    # everything, the way a bad prefix once did here.
-    MIRROR_DELETE_MIN_FILES = 20
-    MIRROR_DELETE_MAX_FRACTION = 0.35
+    def _ask_about_removing(self, extra: List[str], existing: int, where: str) -> Optional[bool]:
+        """When it is a lot. True: remove them, False: sync and leave them there, None: don't sync."""
+        examples = "\n".join(f"    {f}" for f in sorted(extra)[:5]) + ("\n    ..." if len(extra) > 5 else "")
+        return messagebox.askyesnocancel(
+            "Remove This Many?",
+            f"{self._in_words(extra)} of the {existing} files {where} are in none of the chosen playlists:\n\n{examples}\n\n"
+            "That is more than usual. Were all your playlists chosen, and is the music folder right?\n\n"
+            "Yes: sync, and remove them\nNo: sync, and leave them there\nCancel: do nothing", icon="warning", default="no")
 
-    def _mirror_deletion_guard(self, orphaned_count: int, existing_count: int) -> Tuple[bool, str]:
-        """Sanity-check a mirror-sync deletion before it runs.
-
-        Returns (safe_to_delete, reason_if_not).
-        """
-        if existing_count < self.MIRROR_DELETE_MIN_FILES:
-            return True, ""
-        fraction = orphaned_count / existing_count
-        if fraction > self.MIRROR_DELETE_MAX_FRACTION:
-            return False, (
-                f"Mirror sync would delete {orphaned_count} of {existing_count} "
-                f"existing files ({fraction:.0%}). That's far more than a normal "
-                "playlist change accounts for and looks like a bug (e.g. a "
-                "path/prefix mismatch or a batch of tracks that failed to sync) "
-                "rather than real cleanup. Skipping deletion - re-run after "
-                "checking the sync settings and source library."
-            )
-        return True, ""
+    def _music_folder(self) -> str:
+        return self.source_prefix_var.get()
 
     def _apply_opus_extension(self, path: str) -> str:
         """Swap a convertible-audio extension for .opus, when opus conversion
@@ -2545,16 +2632,6 @@ TROUBLESHOOTING
         path = path.replace('\\', '/')
 
         return self._apply_opus_extension(path)
-
-    @staticmethod
-    def _playlist_filename(playlist_name: str) -> str:
-        return re.sub(r'[<>:"/\\|?*]', '_', f"{playlist_name}.m3u")
-
-    @staticmethod
-    def _path_inside(folder: str, root: str) -> Optional[str]:
-        """Where folder is in root ("Playlists"), with forward slashes. None when it isn't in there."""
-        folder, root = (p.replace('\\', '/').rstrip('/') + '/' for p in (folder, root))
-        return folder[len(root):].rstrip('/') if folder.lower().startswith(root.lower()) else None
 
     def _write_m3u8_playlist(self, playlist_name: str, track_ids: List[str], output_path: str,
                               path_mapping: Optional[Dict[str, str]] = None) -> Tuple[bool, int]:
@@ -2638,7 +2715,6 @@ TROUBLESHOOTING
         is_adb_mode = self.sync_target_var.get() == "adb"
         playlists_only = self.sync_mode_var.get() == "playlists_only"
         convert_to_opus = self.convert_opus_var.get()
-        mirror_sync = True  # Always enabled - delete orphaned files not in playlists
 
         # Get destinations based on mode
         if is_adb_mode:
@@ -2705,7 +2781,25 @@ TROUBLESHOOTING
             if convert_to_opus:
                 msg_parts.append(f"\nConvert all audio to Opus ({self.bitrate_var.get()})")
         msg_parts.append(f"\nPlaylists to: {playlist_dest}")
-        msg_parts.append("\n\nMirror sync: orphaned files will be deleted")
+
+        # What is there now, before anything is asked: how much would go, and is that a lot?
+        scanned, remove_many = None, False
+        where = "on the phone" if is_adb_mode else "in the folder"
+        if sync_music and not self.headless:
+            self.status_var.set(f"Reading what is {where}...")
+            self.root.update_idletasks()
+            scanned = set(self._adb_list_files(music_dest) if is_adb_mode else self._local_list_files(music_dest))
+            self.status_var.set("Ready")
+            extra = self._not_wanted(scanned, self._wanted_files(selected_playlists, convert_to_opus, playlist_dest, music_dest))
+            if self._is_a_lot(len(extra), len(scanned)):
+                remove_many = self._ask_about_removing(extra, len(scanned), where)
+                if remove_many is None:
+                    return
+                msg_parts.append(f"\n\n{self._in_words(extra)} {where} will be {'REMOVED' if remove_many else 'left there'}")
+            elif extra:
+                msg_parts.append(f"\n\n{self._in_words(extra)} {where} will be removed: in none of these playlists")
+            else:
+                msg_parts.append(f"\n\nNothing {where} will be removed")
         msg_parts.append("\n\nProceed?")
 
         if not self.headless and not messagebox.askyesno("Confirm Sync", "".join(msg_parts)):
@@ -2724,7 +2818,6 @@ TROUBLESHOOTING
 
         def sync_thread():
             path_mapping = {}  # source path -> android path
-            expected_files = set()  # Files that should exist after sync (relative paths)
             playlist_success = 0
             playlist_error = 0
 
@@ -2735,7 +2828,6 @@ TROUBLESHOOTING
                 if convert_to_opus:
                     self._append_sync_text(f"Converting audio to Opus ({self.bitrate_var.get()})\n")
             self._append_sync_text(f"Playlist destination: {playlist_dest}\n")
-            self._append_sync_text("Mirror sync: ON (orphaned files will be deleted)\n")
             self._append_sync_text("=" * 50 + "\n\n")
 
             # Phase 1: Sync music files if enabled
@@ -2755,21 +2847,7 @@ TROUBLESHOOTING
                 total_tracks = len(unique_tracks)
                 self._append_sync_text(f"Found {total_tracks} unique tracks to sync\n\n")
 
-                # Build expected files set for mirror sync
-                for source_path in unique_tracks.keys():
-                    relative_path = self._get_relative_path(source_path)
-                    if convert_to_opus:
-                        file_ext = os.path.splitext(relative_path)[1].lower()
-                        if file_ext in CONVERTIBLE_EXTENSIONS:
-                            relative_path = os.path.splitext(relative_path)[0] + '.opus'
-                    expected_files.add(relative_path.replace('\\', '/'))
-
-                # The playlists can be in the music folder. They are written last: a sync that is stopped
-                # after the clean-up would leave none.
-                playlists_in = self._path_inside(playlist_dest, music_dest)
-                if playlists_in is not None:
-                    expected_files.update(f"{playlists_in}/{self._playlist_filename(name)}".lstrip('/')
-                                          for name in selected_playlists)
+                wanted = self._wanted_files(selected_playlists, convert_to_opus, playlist_dest, music_dest)
 
                 copied_count = 0
                 converted_count = 0
@@ -2785,10 +2863,12 @@ TROUBLESHOOTING
                 self._append_sync_text("Scanning destination for existing files...\n")
                 self.root.after(0, lambda: self.status_var.set("Scanning destination..."))
                 shared_job.progress(0, 0, "Reading what is on the phone" if is_adb_mode else "Reading what is in the folder")
-                if is_adb_mode:
+                if scanned is not None:
+                    existing_set = scanned
+                elif is_adb_mode:
                     existing_set = set(self._adb_list_files(music_dest))
                 else:
-                    existing_set = set(self._local_list_files(self.music_dest_var.get().strip()))
+                    existing_set = set(self._local_list_files(music_dest))
                 self._append_sync_text(f"Found {len(existing_set)} existing file(s) in destination\n\n")
 
                 for i, (source_path, track_info) in enumerate(unique_tracks.items()):
@@ -2938,42 +3018,27 @@ TROUBLESHOOTING
                     return
 
             # Phase 2: Mirror sync - delete orphaned files
-            if mirror_sync and sync_music and self.syncing:
-                phase_num = "2"
-                self._append_sync_text(f"PHASE {phase_num}: Cleaning up orphaned files...\n")
-                shared_job.progress(0, 0, "Removing what is in none of the playlists")
-
+            if sync_music and self.syncing:
+                self._append_sync_text("PHASE 2: Removing what is in none of the playlists...\n")
                 deleted_count = 0
                 deleted_dirs = 0
-
-                if is_adb_mode:
-                    # Reuse the pre-scan from Phase 1 if available; otherwise scan now.
-                    if 'existing_set' in locals():
-                        existing_files = list(existing_set)
-                        self._append_sync_text(f"Reusing earlier scan ({len(existing_files)} files on device)\n")
-                    else:
-                        self._append_sync_text("Scanning device for existing files...\n")
-                        existing_files = self._adb_list_files(music_dest)
-                        self._append_sync_text(f"Found {len(existing_files)} files on device\n")
-
-                    # Find orphaned files (exclude cover art from deletion consideration)
+                orphaned = self._not_wanted(existing_set, wanted)
+                if self.may_remove < 0:
                     orphaned = []
-                    for f in existing_files:
-                        # Skip cover art files - they're cleaned up with empty folders
-                        if os.path.basename(f).lower() in ['cover.jpg', 'cover.png', 'folder.jpg', 'folder.png']:
-                            continue
-                        if f not in expected_files:
-                            orphaned.append(f)
+                elif self._is_a_lot(len(orphaned), len(existing_set)) and not remove_many and len(orphaned) > self.may_remove:
+                    self._append_sync_text(f"Left there: {self._in_words(orphaned)}. That is more than usual, so only after asking.\n")
+                    logger.warning(f"Not removed without asking: {len(orphaned)} of {len(existing_set)} files")
+                    self.counts["left"] = len(orphaned)
+                    orphaned = []
+                if orphaned:
+                    self._append_sync_text(f"Removing {self._in_words(orphaned)}\n")
+                    shared_job.progress(0, 0, f"Removing {self._in_words(orphaned)}")
+                else:
+                    self._append_sync_text("Nothing to remove\n")
 
-                    safe, guard_reason = self._mirror_deletion_guard(len(orphaned), len(existing_files))
-                    if orphaned and not safe:
-                        self._append_sync_text(f"⚠ SKIPPING DELETION: {guard_reason}\n")
-                        logger.warning(guard_reason)
-                        self.counts["left"] = len(orphaned)
-                        orphaned = []
-
+                in_use = {os.path.dirname(f) for f in existing_set - set(orphaned) if os.path.basename(f).lower() not in self.COVERS}      # folders that keep their cover
+                if is_adb_mode:
                     if orphaned:
-                        self._append_sync_text(f"Found {len(orphaned)} orphaned files to delete\n")
                         for orphan in orphaned:
                             if not self.syncing:
                                 break
@@ -2998,51 +3063,15 @@ TROUBLESHOOTING
                         for parent in sorted(deleted_parents, key=lambda x: x.count('/'), reverse=True):
                             full_dir = music_dest + '/' + parent
                             # Try to delete cover art in the directory first
-                            for cover_name in ['cover.jpg', 'cover.png', 'folder.jpg']:
+                            for cover_name in () if parent in in_use else ('cover.jpg', 'cover.png', 'folder.jpg'):
                                 self._adb_delete(full_dir + '/' + cover_name)
                             if self._adb_rmdir_empty(full_dir):
                                 deleted_dirs += 1
-                    else:
-                        self._append_sync_text("No orphaned files found\n")
                 else:
-                    # Local mode mirror sync — reuse the Phase 1 scan if available.
+                    # Local mode mirror sync.
                     local_music_dest = self.music_dest_var.get().strip()
-                    if 'existing_set' in locals():
-                        existing_files = list(existing_set)
-                        self._append_sync_text(f"Reusing earlier scan ({len(existing_files)} files locally)\n")
-                    else:
-                        self._append_sync_text("Scanning local folder for existing files...\n")
-                        existing_files = self._local_list_files(local_music_dest)
-                        self._append_sync_text(f"Found {len(existing_files)} files locally\n")
-
-                    # Find orphaned files
-                    orphaned = []
-                    for f in existing_files:
-                        # Skip cover art files
-                        if os.path.basename(f).lower() in ['cover.jpg', 'cover.png', 'folder.jpg', 'folder.png']:
-                            continue
-                        if f not in expected_files:
-                            orphaned.append(f)
-
-                    safe, guard_reason = self._mirror_deletion_guard(len(orphaned), len(existing_files))
-                    if orphaned and not safe:
-                        self._append_sync_text(f"⚠ SKIPPING DELETION: {guard_reason}\n")
-                        logger.warning(guard_reason)
-                        self.counts["left"] = len(orphaned)
-                        orphaned = []
-
                     if orphaned:
-                        self._append_sync_text(f"Found {len(orphaned)} orphaned files to delete\n")
-                        for orphan in orphaned:
-                            if not self.syncing:
-                                break
-                            full_path = os.path.join(local_music_dest, orphan)
-                            try:
-                                os.remove(full_path)
-                                self._append_sync_text(f"  Deleted: {orphan}\n")
-                                deleted_count += 1
-                            except OSError as e:
-                                self._append_sync_text(f"  Failed to delete {orphan}: {e}\n")
+                        deleted_count += self._trash_local(local_music_dest, orphaned)
 
                         # Clean up empty directories
                         self._append_sync_text("\nCleaning up empty directories...\n")
@@ -3051,7 +3080,8 @@ TROUBLESHOOTING
                             while parent_dir and parent_dir != local_music_dest:
                                 try:
                                     # Remove cover art first
-                                    for cover_name in ['cover.jpg', 'cover.png', 'folder.jpg']:
+                                    used = os.path.relpath(parent_dir, local_music_dest).replace(os.sep, '/') in in_use
+                                    for cover_name in () if used else ('cover.jpg', 'cover.png', 'folder.jpg'):
                                         cover_path = os.path.join(parent_dir, cover_name)
                                         if os.path.exists(cover_path):
                                             os.remove(cover_path)
@@ -3061,15 +3091,14 @@ TROUBLESHOOTING
                                     parent_dir = os.path.dirname(parent_dir)
                                 except OSError:
                                     break
-                    else:
-                        self._append_sync_text("No orphaned files found\n")
 
                 self.counts["removed"] = deleted_count
+                self.counts["failed"] += len(orphaned) - deleted_count
                 self._append_sync_text(f"\nCleanup complete: {deleted_count} files deleted, {deleted_dirs} empty directories removed\n")
                 self._append_sync_text("=" * 50 + "\n\n")
 
             # Phase 3: Write playlists
-            phase_num = "3" if (mirror_sync and sync_music) else ("2" if sync_music else "1")
+            phase_num = "3" if sync_music else "1"
             self._append_sync_text(f"PHASE {phase_num}: Writing playlists...\n\n")
 
             for i, playlist_name in enumerate(selected_playlists):
@@ -3203,7 +3232,7 @@ TROUBLESHOOTING
             msg = f"Sync {label} to {target_label}?"
             if mirror:
                 msg += "\n\nMirror sync: files removed from source will be deleted on the destination."
-        if not messagebox.askyesno("Confirm Sync", msg):
+        if not self.headless and not messagebox.askyesno("Confirm Sync", msg):
             return
 
         self.syncing = True
@@ -3246,6 +3275,7 @@ TROUBLESHOOTING
 
                 self.root.after(0, lambda n=i + 1, t=total:
                                 self.status_var.set(f"Syncing {label} {n}/{t}"))
+                shared_job.progress(i + 1, total)
 
                 rel_key = rel_path.replace('\\', '/').lstrip('/')
 
@@ -3271,6 +3301,7 @@ TROUBLESHOOTING
             self._append_sync_text(f"pushed {pushed}, " if is_adb_mode else f"copied {copied}, ")
             self._append_sync_text(f"skipped {skipped}, errors {errors}\n")
 
+            self.counts = {"copied": copied + pushed, "unchanged": skipped, "failed": errors}
             if mirror and self.syncing:
                 self._append_sync_text(f"\nCleaning up {label.lower()} that are no longer wanted...\n")
                 orphaned = sorted(f for f in existing_set if f not in expected)
@@ -3279,7 +3310,7 @@ TROUBLESHOOTING
                 unticked_files = [f for f in orphaned if any(b.owns(f) for b in unticked)]
                 other = [f for f in orphaned if f not in set(unticked_files)]
                 safe, guard_reason = self._mirror_deletion_guard(len(other), len(existing_set))
-                if other and not safe:
+                if other and not safe and len(other) > self.may_remove:
                     self._append_sync_text(f"⚠ SKIPPING DELETION of files gone from the source: {guard_reason}\n")
                     logger.warning(guard_reason)
                     other = []
@@ -3289,17 +3320,15 @@ TROUBLESHOOTING
                         self._append_sync_text(f"Removing unticked book: {book.rel} ({n} file(s))\n")
                 deleted = 0
                 touched_dirs = set()
+                if not is_adb_mode and unticked_files + other:
+                    self._trash_local(dest_root, unticked_files + other)
                 for orphan in unticked_files + other:
                     if not self.syncing:
                         break
                     if is_adb_mode:
                         ok = self._adb_delete(dest_root + '/' + orphan)
                     else:
-                        try:
-                            os.remove(os.path.join(dest_root, orphan))
-                            ok = True
-                        except OSError:
-                            ok = False
+                        ok = not os.path.exists(os.path.join(dest_root, orphan))
                     if ok:
                         deleted += 1
                         parent = orphan.rsplit('/', 1)[0] if '/' in orphan else ""
@@ -3316,11 +3345,24 @@ TROUBLESHOOTING
                         except OSError:
                             pass
                 self._append_sync_text(f"Deleted {deleted} file(s)\n")
+                self.counts["removed"] = deleted
 
             self._append_sync_text("\n" + "=" * 50 + "\n\nSync complete!\n")
             self.root.after(0, lambda: self._sync_complete(f"{label} sync complete!"))
 
         self._run_sync(sync_thread)
+
+    def _trash_local(self, folder: str, files: List[str]) -> int:
+        """Files of the local folder to the Recycle Bin. Returns how many went."""
+        try:
+            failed = {path for path, _why in to_trash([os.path.join(folder, f) for f in files])}
+        except TrashError as e:
+            self._append_sync_text(f"  {e}\n")
+            return 0
+        for f in files:
+            stayed = os.path.abspath(os.path.join(folder, f)) in failed
+            self._append_sync_text(f"  {'Failed to delete' if stayed else 'Deleted'}: {f}\n")
+        return len(files) - len(failed)
 
     def _run_sync(self, work) -> None:
         """Run work() on a thread. An error in it ends the sync and is shown."""
@@ -3410,9 +3452,24 @@ TROUBLESHOOTING
 # MAIN ENTRY POINT
 # ============================================================================
 
-def run_headless() -> bool:
+def run_order(app: PowerAmpSyncApp, wanted: Dict[str, Any]) -> None:
+    """What was chosen on the tool's page in FastRack (qml_hub/music_tools.py), which saved the settings."""
+    app.may_remove = wanted["may_remove"]
+    if wanted["side"] == "music":
+        app._get_selected_playlists = lambda: [name for name in wanted["chosen"] if name in app.playlist_data]
+        (app._start_sync_playlists_only if wanted["only_playlists"] else app._start_sync)()
+    elif wanted["side"] == "audiobooks":
+        app.audiobook_checked = {book.rel: book.rel in wanted["chosen"] for book in app.audiobooks}
+        app._start_sync_audiobooks()
+    else:
+        app._start_sync_podcasts()
+
+
+def run_headless(wanted: Optional[Dict[str, Any]] = None) -> bool:
     """One click in the FastRack hub: sync the music and playlists with no window, as "Start Sync" would right after
-    the window opens (the saved settings, and the playlists of the last preset). True when it went well."""
+    the window opens (the saved settings, and the playlists of the last preset). True when it went well.
+    wanted: what the tool's page asks for instead."""
+    music = not wanted or wanted["side"] == "music"
     problems = []
 
     def _showerror(title="", message="", *a, **kw):
@@ -3431,16 +3488,20 @@ def run_headless() -> bool:
     root.withdraw()
     try:
         app = PowerAmpSyncApp(root, headless=True)
-        if not os.path.exists(app.itunes_xml_var.get()):
+        if music and not os.path.exists(app.itunes_xml_var.get()):
             logger.error("The iTunes XML isn't there - open the tool to choose it.")
             shared_job.needs_window("choose the iTunes XML first")
             return False
         # Like Cancel in the window: after the file it is on, which can be one to convert and copy to the phone.
         shared_job.on_stop(lambda: setattr(app, "syncing", False), seconds=60)
         shared_job.progress(0, 0, "Reading the iTunes library")
-        app._load_playlists()
+        if music:
+            app._load_playlists()
         if not problems:
-            app._start_sync()
+            if wanted:
+                run_order(app, wanted)
+            else:
+                app._start_sync()
             if app.worker is not None:      # it started: until _sync_ended()
                 root.mainloop()
     finally:
@@ -3449,8 +3510,8 @@ def run_headless() -> bool:
         return False
     counts = dict(app.counts)
     playlists, left = counts.pop("playlists", 0), counts.pop("left", 0)
-    shared_job.result(f"{shared_job.numbers(**counts)} \u00b7 {shared_job.many(playlists, 'playlist')}"
-                      + (f" \u00b7 {shared_job.many(left, 'extra file')} not removed" if left else ""),
+    shared_job.result(shared_job.numbers(**counts) + (f" \u00b7 {shared_job.many(playlists, 'playlist')}" if music else "")
+                      + (f" \u00b7 {shared_job.many(left, 'extra file')} not removed, that is a lot: open its window to choose" if left else ""),
                       attention=bool(left or counts.get("failed")))
     return True
 
@@ -3458,6 +3519,15 @@ def run_headless() -> bool:
 def main():
     """Main application entry point."""
     setup_shared_logging("poweramp_sync")
+    wanted = shared_job.order()
+    if wanted:
+        try:
+            return 0 if run_headless(wanted) else 1
+        except Exception:
+            logger.exception("Unhandled error")
+            shared_job.problem("Something went wrong. The details are in the output.")
+            return 1
+
     parser = argparse.ArgumentParser(description=APP_NAME)
     parser.add_argument("--auto-run", action="store_true", help="Sync the music and playlists now with the saved settings, no window")
     if parser.parse_args().auto_run:

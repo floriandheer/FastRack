@@ -125,7 +125,7 @@ def test_what_went_wrong_asks_for_attention(phone, tmp_path):
     assert phone.said == [("result", "2 copied, 1 failed \u00b7 2 playlists", True)]
     phone.files.update({f"{MUSIC}/old {i}.opus": b"" for i in range(40)})
     phone.run()
-    assert phone.said == [("result", "2 unchanged, 1 failed \u00b7 2 playlists \u00b7 40 extra files not removed", True)]
+    assert phone.said == [("result", "2 unchanged, 1 failed \u00b7 2 playlists \u00b7 40 extra files not removed, that is a lot: open its window to choose", True)]
 
 
 @pytest.mark.parametrize("devices, says", [
@@ -187,6 +187,60 @@ def test_a_sync_in_the_window_is_remembered_for_the_next_click(phone, tk_window,
     assert shown[2:] == ["Confirm Sync", "Sync Cancelled"] and pa.ConfigManager().settings.opus_bitrate == "96k"
 
 
+@pytest.fixture
+def window(phone, tk_window, monkeypatch):
+    """.sync() is Start Sync in its window; .said is what it asked, .answers what the user says to that."""
+    window = SimpleNamespace(said=[], answers={"askyesno": True, "askyesnocancel": None})
+    for name in ("showinfo", "askyesno", "askyesnocancel"):
+        monkeypatch.setattr(pa.messagebox, name, lambda title, text, _n=name, **k: window.said.append((title, text)) or window.answers.get(_n))
+    monkeypatch.setattr(pa, "threading", SimpleNamespace(Thread=lambda target, daemon: SimpleNamespace(start=lambda: None, work=target)))
+    app = pa.PowerAmpSyncApp(tk_window)
+    app._load_playlists()
+
+    def sync():
+        window.said.clear()
+        app.worker = None
+        app._start_sync()
+        if app.worker is not None:
+            app.worker.work()
+            tk_window.update()
+    window.sync = sync
+    return window
+
+
+def test_the_window_says_how_many_songs_it_will_remove(phone, window):
+    window.sync()
+    assert "Nothing on the phone will be removed" in window.said[0][1]
+    phone.files.update({f"{MUSIC}/gone {i}.opus": b"" for i in range(2)} | {f"{MUSIC}/Playlists/gone.m3u": b"", f"{MUSIC}/cover.jpg": b""})
+    window.answers["askyesno"] = False
+    window.sync()
+    assert [t for t, _ in window.said] == ["Confirm Sync"] and "2 songs and 1 other file on the phone will be removed" in window.said[0][1]
+    assert f"{MUSIC}/gone 1.opus" in phone.files, "not without a yes"
+    window.answers["askyesno"] = True
+    window.sync()
+    assert not any("gone" in f for f in phone.files)
+
+
+@pytest.mark.parametrize("answer, titles, gone, synced", [
+    (None, ["Remove This Many?"], False, False),
+    (False, ["Remove This Many?", "Confirm Sync", "Sync Complete"], False, True),
+    (True, ["Remove This Many?", "Confirm Sync", "Sync Complete"], True, True),
+])
+def test_the_window_asks_before_it_removes_a_lot(phone, window, answer, titles, gone, synced):
+    old = {f"{MUSIC}/old {i}.opus": b"" for i in range(40)}
+    phone.files.update(old)
+    window.answers["askyesnocancel"] = answer
+    window.sync()
+    assert [t for t, _ in window.said] == titles and "40 songs of the 40 files on the phone" in window.said[0][1]
+    assert (not old.keys() & phone.files.keys()) is gone and (old.keys() <= phone.files.keys()) is not gone
+    assert (f"{MUSIC}/1.opus" in phone.files) is synced
+
+
+def test_what_is_a_lot():
+    app = object.__new__(pa.PowerAmpSyncApp)
+    assert [app._is_a_lot(*n) for n in ((25, 30), (3, 10), (30, 2000), (200, 2000), (201, 2000), (0, 0))] == [True, False, False, False, True, False]
+
+
 @pytest.mark.parametrize("folder, root, inside", [
     (f"{MUSIC}/Playlists", MUSIC, "Playlists"), ("D:/Poweramp/Playlist", "D:\\Poweramp\\", "Playlist"), (MUSIC, MUSIC, ""),
     ("D:/Poweramp Lists", "D:/Poweramp", None), ("/storage/emulated/0/Playlists", MUSIC, None),
@@ -198,10 +252,9 @@ def test_playlists_in_the_music_folder(folder, root, inside):
 @pytest.mark.skipif(sys.platform == "win32", reason="only a Mac's paths start with /")
 @pytest.mark.parametrize("prefix", ["/Users/me/Music/", "Users/me/Music/"])
 def test_a_macs_paths_keep_their_first_slash(prefix):
-    app = SimpleNamespace(tracks_dict={}, source_prefix_var=SimpleNamespace(get=lambda: prefix))
+    app = pa.Plan(pa.SyncSettings(source_music_prefix=prefix))
     tracks = "".join(f"<key>{i}</key><dict><key>Location</key><string>{where}</string></dict>" for i, where in enumerate(
         ("file:///Users/me/Music/House/A%20b.mp3", "file://localhost/Users/me/Music/House/A%20b.mp3", "file://localhost/M:/House/c.mp3")))
-    pa.PowerAmpSyncApp._build_tracks_dict(app, pa.ET.fromstring(f"<dict><key>Tracks</key><dict>{tracks}</dict></dict>"))
+    app._build_tracks_dict(pa.ET.fromstring(f"<dict><key>Tracks</key><dict>{tracks}</dict></dict>"))
     assert [t["location"] for t in app.tracks_dict.values()] == ["/Users/me/Music/House/A b.mp3"] * 2 + ["M:/House/c.mp3"]
-    app._source_prefix = lambda path: pa.PowerAmpSyncApp._source_prefix(app, path)
-    assert pa.PowerAmpSyncApp._get_relative_path(app, "/Users/me/Music/House/A b.mp3") == "House/A b.mp3"
+    assert app._get_relative_path("/Users/me/Music/House/A b.mp3") == "House/A b.mp3"

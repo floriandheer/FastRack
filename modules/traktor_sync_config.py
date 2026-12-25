@@ -23,6 +23,7 @@ CONFIG_FILE = os.path.join(APP_DATA_DIR, "traktor_sync_config.json")
 # Built-in preset that mirrors the Auto Select rule (digits 1-9 prefix).
 # Resolved dynamically against the loaded playlist list, never stored.
 DEFAULT_PRESET_NAME = "Default (Auto)"
+LAST_PRESET_NAME = "As last time"       # what was ticked on the tool's page in FastRack, when that was no preset
 
 
 # ============================================================================
@@ -128,6 +129,31 @@ class ConfigManager:
             if hasattr(self.settings, key):
                 setattr(self.settings, key, value)
         self.save_settings()
+
+
+def find_itunes_xml(saved: str = "") -> str:
+    """The saved iTunes XML, or the one in a usual place. Includes both the legacy iTunes export and modern macOS Music.app's XML
+    (only written if "Share Library XML with other apps" is on). Empty when there is none."""
+    usual = ("~/Music/iTunes/iTunes Music Library.xml", "~/Music/iTunes/iTunes Library.xml", "~/Music/Music/Music Library.xml",
+             "~/My Music/iTunes/iTunes Music Library.xml", "M:\\iTunes Music Library.xml")
+    return next((p for p in (saved, *map(os.path.expanduser, usual)) if p and os.path.exists(p)), "")
+
+
+def destination(settings: SyncSettings, target: str) -> "tuple[str, str]":
+    """(DJ Library, export XML) for "Local" or "External". Each keeps its own pair: a Traktor library here, a staging folder for a drive."""
+    music = os.path.join(os.path.expanduser("~"), "Music")
+    library, xml = ((settings.dj_library_path_external, settings.export_xml_path_external) if target == "External" else
+                    (settings.dj_library_path_local, settings.export_xml_path_local))
+    return library or os.path.join(music, "DJ Library"), xml or os.path.join(music, "DJ Library.xml")
+
+
+def preset_playlists(settings: SyncSettings, names: List[str]) -> List[str]:
+    """Those of these playlists that the active preset stands for."""
+    preset = settings.playlist_presets.get(settings.active_preset)
+    if not preset or settings.active_preset == DEFAULT_PRESET_NAME:
+        return [n for n in names if n[:1].isdigit() and n[0] != "0"]
+    wanted, exclude = set(preset.get("playlists", [])), preset.get("mode") == "exclude"
+    return [n for n in names if (n in wanted) != exclude]
 
 
 # ============================================================================

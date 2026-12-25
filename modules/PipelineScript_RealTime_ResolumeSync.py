@@ -38,6 +38,8 @@ from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_json_store import read_json, write_json
 from shared_appdata import get_appdata_path
 from shared_color_button import make_button
+import shared_job
+import shared_mirror
 
 logger = get_logger("resolume_sync")
 
@@ -596,8 +598,41 @@ class ResolumeSyncUI:
 # MAIN
 # ====================================
 
+def run_order(side: str) -> int:
+    """What the page in FastRack shows (qml_hub/visual_tools.py), done: one folder made the same as the other."""
+    config = ResolumeSyncConfig()
+    here, there = config.get("local_path"), config.get("nas_path")
+    src, dst = (here, there) if side == "push" else (there, here)
+    running = ResolumeSyncEngine.running_resolume_processes()
+    if running:
+        shared_job.problem("Resolume is open. Close it, then sync again.")
+        return 1
+    if not os.path.isdir(src):
+        shared_job.problem(f"There is no folder {src}")
+        return 1
+    shared_job.on_stop()
+    try:
+        copied, deleted, failed = shared_mirror.mirror(shared_mirror.compare(src, dst, EXCLUDE_DIRS, EXCLUDE_FILES))
+    except shared_job.Stopped:
+        shared_job.result("Stopped before the end. Sync again to finish it.", attention=True)
+        return 1
+    except OSError as why:
+        logger.exception("The folders can't be compared")
+        shared_job.problem(f"Nothing is changed. This can't be read: {why}")
+        return 1
+    for name, why in failed:
+        logger.error(f"{name}: {why}")
+        print(f"{name}: {why}")
+    config.set("last_push_at" if side == "push" else "last_pull_at", datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+    shared_job.result(shared_job.numbers(copied=copied, deleted=deleted, failed=len(failed)), attention=bool(failed))
+    return 0
+
+
 def main():
     setup_shared_logging("resolume_sync")
+    order = shared_job.order()
+    if order is not None:
+        return run_order(**order)
 
     root = tk.Tk()
     apply_category_icon(root, "RealTime")

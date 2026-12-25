@@ -460,12 +460,12 @@ def test_running_a_tool_uses_the_script_runner(env, monkeypatch):
     import ui_script_runner
     monkeypatch.setattr(ui_script_runner.ScriptRunner, "run_script", staticmethod(lambda path, *a, **k: runs.append(path) or True))
     env.hub.select("AUDIO", False)
-    index = next(i for i, t in enumerate(env.hub.tools) if t["direct"])
-    env.hub.runTool(index, True)            # its window
+    env.hub.run_script("DATA", "format_genres")         # it has only a window
     until(lambda: runs)
-    env.hub.runTool(index, False)           # a click on its name: without one, see test_qml_jobs.py
+    direct = next(i for i, t in enumerate(env.hub.tools) if t["direct"])
+    env.hub.runTool(direct, False)          # a click on its name: without its page, see test_qml_jobs.py
     assert len(runs) == 1 and Path(runs[0]).is_file()
-    assert Program.started[0].command[-2:] == [runs[0], "--auto-run"]
+    assert Program.started[0].command[-1] == "--auto-run"
 
 
 def test_settings_changes_are_picked_up(env):

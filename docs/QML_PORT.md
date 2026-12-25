@@ -95,10 +95,13 @@ How everything has to look and work is in [UI.md](UI.md).
   the taskbar and the window are one button when `Fastrack.lnk` was made by `make_shortcut.py` from version 0.9.0 on.
 - A new line of the log shows in the bar at the bottom for ten seconds (an error for a minute), then the keys again.
 - The page of a tool is `ToolFrame.qml`, in the hub or in `ToolWindow.qml`. `frames.py` does what is the same for all, a class per tool
-  in `photo_tools.py` says what is in the list, what the button says and what the script gets. The page only looks. Its button starts the
+  in `photo_tools.py` or `music_tools.py` says what is in the list, what the button says and what the script gets. The page only looks. Its button starts the
   tool's script as a job, with what was chosen in a file (`shared_job.write_order`, `order`), and the script checks again before it
   changes anything. So a script has two ways in: `run_order()`, and its Tk window for when it is started without the hub. That
   window goes with `tkqt.py`.
+- A tool that works in two directions has `SIDES`, which is the same switch as out and in in the Tools list. With `CHOOSE = False` its
+  list only says what will happen. `keep()` saves a setting at once. `Hub._saved_ref()`: `run_script` and a page name a tool in another
+  order.
 - Files are deleted with `shared_trash.to_trash()`: the Recycle Bin, or the Trash on a Mac. Never `os.remove` what is the user's.
 
 ## Safety while building
@@ -160,7 +163,13 @@ One panel (phase 2 of [UI.md](UI.md), 0.10.0; invoices get it in phase 4)
 Tools (phase 3 of [UI.md](UI.md), from 0.12.0 on)
 - [x] the frame: inside the hub, popped out, its job, Stop, coming back to it (`test_qml_frames.py`)
 - [x] Photo: Import from card, RAW Cleanup; Darktable, IrfanView and Affinity as jobs (`test_qml_frames.py`, `test_trash.py`)
-- [ ] Traktor, PowerAmp (how many songs it removes, and a question when that is a lot), Print Notes, then the rest
+- [x] Traktor and PowerAmp, with how many songs it removes and a question when that is a lot (`test_qml_music.py`)
+- [x] Print Notes and Receipts, with the paper beside the list (`test_qml_paper.py`)
+- [x] Import Recording, MusicBee Cleanup, Resolume Sync, Add Text to Image Metadata (`test_qml_more_tools.py`)
+- [x] Sync to Cloud, Global Cleanup, Software Config Sync, Software Launcher (`test_qml_computer.py`)
+- [x] Backup Manager, WP Backup, Laragon Workspace Manager (`test_qml_web_tools.py`), Channels (`test_qml_channel_tools.py`)
+- [x] Syncthing, Quick Write and Obsidian as jobs; Publish, Display Profiles, Format Genres and Format Titles: name, words and button place
+- [ ] with the real things: the Recycle Bin and the Trash, a phone, a USB drive, the NAS, the receipt printer, rclone, Laragon, Traktor, MusicBee
 
 Finish
 - [x] README, full suite with system Python, timings on a locked screen

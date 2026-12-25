@@ -23,7 +23,7 @@ from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_mode_lock import make_header_title, add_header_lock
 from shared_action_bar import ActionBar
 from shared_playlist_doctor_dialog import run_preflight as run_doctor_preflight
-from traktor_sync_config import ConfigManager
+from traktor_sync_config import ConfigManager, destination, find_itunes_xml
 from traktor_sync_import import ImportTabMixin
 from traktor_sync_playlists import PlaylistSelectionMixin
 from traktor_sync_changes import LibraryChangesMixin
@@ -127,50 +127,12 @@ class PlaylistSyncUI(
         """Initialize paths from saved settings or use defaults."""
         settings = self.config_manager.settings
 
-        # Try to load iTunes XML from saved settings first
-        if settings.itunes_xml_path and os.path.exists(settings.itunes_xml_path):
-            self.itunes_xml_var.set(settings.itunes_xml_path)
-        else:
-            # Fall back to default paths - "~" resolves to the right home
-            # directory on both Windows and macOS, so the same candidate
-            # list works cross-platform without an OS branch. Includes both
-            # the legacy iTunes export and modern macOS Music.app's XML
-            # (only written if "Share Library XML with other apps" is on).
-            possible_itunes_paths = [
-                "~/Music/iTunes/iTunes Music Library.xml",
-                "~/Music/iTunes/iTunes Library.xml",
-                "~/Music/Music/Music Library.xml",
-                "~/My Music/iTunes/iTunes Music Library.xml",
-                "M:\\iTunes Music Library.xml",
-            ]
+        self.itunes_xml_var.set(find_itunes_xml(settings.itunes_xml_path))
 
-            for path in possible_itunes_paths:
-                expanded_path = os.path.expanduser(path)
-                if os.path.exists(expanded_path):
-                    self.itunes_xml_var.set(expanded_path)
-                    break
-
-        # Load DJ Library and Export XML paths - default to "~/Music/DJ
-        # Library" on any OS, matching the External-mode Mac path already
-        # hardcoded below (mac_dj_library_path) for the shared-folder setup.
-        # Local and External each keep their own pair of paths (e.g. a local
-        # Traktor library folder vs. a USB staging folder), cached here and
-        # swapped in/out as the Destination radio button is switched - see
-        # on_target_os_changed().
-        default_dj_path = os.path.join(os.path.expanduser("~"), "Music")
-        default_dj_library = os.path.join(default_dj_path, 'DJ Library')
-        default_export_xml = os.path.join(default_dj_path, 'DJ Library.xml')
-
-        self._dest_by_mode = {
-            "Local": {
-                "dj_library": settings.dj_library_path_local or default_dj_library,
-                "export_xml": settings.export_xml_path_local or default_export_xml,
-            },
-            "External": {
-                "dj_library": settings.dj_library_path_external or default_dj_library,
-                "export_xml": settings.export_xml_path_external or default_export_xml,
-            },
-        }
+        # Local and External each keep their own pair of paths, cached here and swapped in/out as the Destination
+        # radio button is switched - see on_target_os_changed().
+        self._dest_by_mode = {target: dict(zip(("dj_library", "export_xml"), destination(settings, target)))
+                              for target in ("Local", "External")}
         self._active_dest_mode = settings.target_os if settings.target_os in self._dest_by_mode else "Local"
         self.dj_library_var.set(self._dest_by_mode[self._active_dest_mode]["dj_library"])
         self.export_xml_var.set(self._dest_by_mode[self._active_dest_mode]["export_xml"])
@@ -895,9 +857,10 @@ def _tell_hub(app, outcome):
         shared_job.result(shared_job.numbers(**app.counts), attention=bool(app.counts.get("failed")))
 
 
-def run_headless_sync(args=None) -> bool:
+def run_headless_sync(args=None, playlists=None, what="songs") -> bool:
     """Run a full sync with no visible window, using saved settings from
-    ConfigManager. Returns True on success, False on failure/abort."""
+    ConfigManager. Returns True on success, False on failure/abort.
+    playlists: these, and not those of the saved preset. what: "songs", or only the "xml" or the "tags"."""
     outcome = {"success": True, "said": ""}
 
     def _showerror(title="", message="", *a, **kw):
@@ -943,6 +906,9 @@ def run_headless_sync(args=None) -> bool:
 
     _stop_when_asked(app)
     app.load_playlists()
+    if playlists is not None:
+        there = [name for name in playlists if name in app.playlist_data]
+        app.get_selected_playlists = lambda: there
 
     orig_enable_buttons = app.enable_buttons
     def _finish():
@@ -950,7 +916,7 @@ def run_headless_sync(args=None) -> bool:
         root.quit()
     app.enable_buttons = _finish
 
-    app.start_sync()
+    {"songs": app.start_sync, "xml": app.export_xml_only, "tags": app.start_tag_update}[what]()
     if not app.syncing:
         # start_sync() bailed out synchronously (validation error) before
         # spawning the worker thread - nothing left to wait for.
@@ -1035,9 +1001,25 @@ def run_headless(args=None) -> bool:
     return run_headless_sync(args)
 
 
+def run_order(wanted) -> bool:
+    """What was chosen on the tool's page in FastRack (qml_hub/music_tools.py), which saved the settings."""
+    if wanted["side"] == "import":
+        return run_headless_import()
+    return run_headless_sync(playlists=wanted["playlists"], what=wanted["what"])
+
+
 def main():
     # Setup logging when the app actually runs (not at import time)
     setup_shared_logging("traktor_sync")
+
+    wanted = shared_job.order()
+    if wanted:
+        try:
+            return 0 if run_order(wanted) else 1
+        except Exception:
+            logger.exception("Unhandled error")
+            shared_job.problem("Something went wrong. The details are in the output.")
+            return 1
 
     parser = argparse.ArgumentParser(description="iTunes Playlist Sync Tool")
     parser.add_argument("--itunes-xml", help="Path to iTunes XML library file (overrides saved settings)")

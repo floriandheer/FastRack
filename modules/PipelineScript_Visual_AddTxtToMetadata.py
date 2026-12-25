@@ -1,20 +1,104 @@
 import os
+import shutil
 import sys
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+from dataclasses import dataclass
+
+import shared_job
+from shared_trash import BIN, to_trash
 from shared_window_icon import apply_category_icon
 from PIL import Image as PilImage
 import threading
 import queue
-try:
-    import pyexiv2
-except (ImportError, OSError) as e:     # OSError: on a Mac it needs libraries of its own, from Homebrew
-    pyexiv2, PROBLEM = None, e
+
+APP_NAME = "Add Text to Image Metadata"
+
+
+def needs():
+    """What to do when pyexiv2 doesn't work here, or "". It is only loaded when it is needed: it brings a library of its own."""
+    try:
+        import pyexiv2      # noqa: F401
+        return ""
+    except (ImportError, OSError) as e:     # OSError: on a Mac it needs libraries of its own, from Homebrew
+        install, why = "pip install pyexiv2" if isinstance(e, ImportError) else "brew install brotli gettext inih", e
+    return ("This tool needs pyexiv2, which doesn't work here yet. "
+            f"Run this in a terminal, then open the tool again:\n\n{install}\n\n{why}")
+
+
+JPEG = (".jpg", ".jpeg")
+OTHER = (".png", ".webp", ".bmp", ".tiff", ".tif", ".gif")
+
+
+def _same(a, b):
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+@dataclass
+class Picture:
+    path: str
+    target: str             # the picture that gets the text: itself, a copy, or a JPG made from it
+    text: str = ""          # its .txt file
+
+    @property
+    def copied(self):
+        return not _same(self.path, self.target)
+
+    @property
+    def converts(self):
+        return not self.path.lower().endswith(JPEG)
+
+
+def plan(folder, dest, recursive, convert):
+    """The pictures something happens to, or that could get a text."""
+    out = []
+    for at, folders, files in os.walk(folder):
+        folders[:] = sorted(f for f in folders if not _same(os.path.join(at, f), dest)) if recursive else []
+        for name in sorted(files):
+            base, kind = os.path.splitext(name)
+            if kind.lower() not in JPEG and not (convert and kind.lower() in OTHER):
+                continue
+            path, to = os.path.join(at, name), os.path.normpath(os.path.join(dest, os.path.relpath(at, folder)))
+            text = os.path.join(at, base + ".txt")
+            out.append(Picture(path, os.path.join(to, name if kind.lower() in JPEG else base + ".jpg"), text if os.path.isfile(text) else ""))
+    return out
+
+
+def process(picture, delete_txt, delete_originals):
+    """True when it got a text. Raises when something goes wrong, and then nothing is deleted."""
+    os.makedirs(os.path.dirname(picture.target), exist_ok=True)
+    if picture.converts:
+        beside = os.path.splitext(picture.path)[0]
+        if os.path.exists(picture.target) and any(os.path.exists(beside + kind) and os.path.samefile(beside + kind, picture.target) for kind in JPEG):
+            raise FileExistsError(f"{os.path.basename(picture.target)} is a picture of its own, so this one is left alone")
+        with PilImage.open(picture.path) as image:
+            image.convert("RGB").save(picture.target, "JPEG")
+    elif picture.copied:
+        shutil.copy2(picture.path, picture.target)
+    words = ""
+    if picture.text:
+        with open(picture.text, encoding="utf-8") as file:
+            words = file.read().strip()
+    if words:
+        import pyexiv2
+        image = pyexiv2.Image(picture.target)
+        try:
+            image.modify_exif({"Exif.Image.ImageDescription": words, "Exif.Photo.UserComment": words})
+        finally:
+            image.close()
+    gone = [picture.text] if delete_txt and words else []
+    gone += [picture.path] if delete_originals and picture.converts else []
+    if gone:
+        failed = to_trash(gone)
+        if failed:
+            raise OSError(f"{os.path.basename(failed[0][0])}: {failed[0][1]}")
+    return bool(words)
+
 
 class ImageMetadataApp:
     def __init__(self, root):
         self.root = root
-        self.root.title("Image Metadata Tool")
+        self.root.title(APP_NAME)
         self.root.geometry("750x650")
         self.root.minsize(700, 550)
         
@@ -31,7 +115,7 @@ class ImageMetadataApp:
         header_frame.grid_propagate(False)
         
         # Add title to header
-        title_label = tk.Label(header_frame, text="Image Metadata Tool", 
+        title_label = tk.Label(header_frame, text=APP_NAME, 
                               font=("Arial", 16, "bold"), fg="white", bg="#2c3e50")
         title_label.place(relx=0.5, rely=0.5, anchor=tk.CENTER)
         
@@ -47,22 +131,22 @@ class ImageMetadataApp:
         form_frame.grid(row=0, column=0, sticky="nsew", padx=5, pady=5)
         
         # Image directory
-        ttk.Label(form_frame, text="Image Directory:").grid(row=0, column=0, sticky="w", padx=10, pady=10)
+        ttk.Label(form_frame, text="Folder:").grid(row=0, column=0, sticky="w", padx=10, pady=10)
         self.image_dir_var = tk.StringVar()
         image_dir_entry = ttk.Entry(form_frame, textvariable=self.image_dir_var, width=40)
         image_dir_entry.grid(row=0, column=1, sticky="ew", padx=5, pady=10)
-        ttk.Button(form_frame, text="Browse", command=self.browse_image_dir).grid(row=0, column=2, padx=5, pady=10)
+        ttk.Button(form_frame, text="Browse…", command=self.browse_image_dir).grid(row=0, column=2, padx=5, pady=10)
         
         # Destination directory
-        ttk.Label(form_frame, text="Destination Directory:").grid(row=1, column=0, sticky="w", padx=10, pady=10)
+        ttk.Label(form_frame, text="Save in:").grid(row=1, column=0, sticky="w", padx=10, pady=10)
         self.dest_dir_var = tk.StringVar()
         dest_dir_entry = ttk.Entry(form_frame, textvariable=self.dest_dir_var, width=40)
         dest_dir_entry.grid(row=1, column=1, sticky="ew", padx=5, pady=10)
-        ttk.Button(form_frame, text="Browse", command=self.browse_dest_dir).grid(row=1, column=2, padx=5, pady=10)
+        ttk.Button(form_frame, text="Browse…", command=self.browse_dest_dir).grid(row=1, column=2, padx=5, pady=10)
         
         # Same as source directory option
         self.same_dir_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(form_frame, text="Same as Source Directory", 
+        ttk.Checkbutton(form_frame, text="In the pictures themselves", 
                       variable=self.same_dir_var, command=self.toggle_dest_dir).grid(row=2, column=0, columnspan=3, sticky="w", padx=10, pady=(0, 10))
         
         # Options frame
@@ -71,28 +155,28 @@ class ImageMetadataApp:
         
         # Process subdirectories option
         self.process_subdirs_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(options_frame, text="Process Subdirectories", 
+        ttk.Checkbutton(options_frame, text="Also in the folders inside it", 
                       variable=self.process_subdirs_var).grid(row=0, column=0, sticky="w", padx=10, pady=5)
         
         # Delete text files option
         self.delete_txt_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(options_frame, text="Delete Text Files After Processing", 
+        ttk.Checkbutton(options_frame, text=f"Move the text files to the {BIN} after that", 
                       variable=self.delete_txt_var).grid(row=1, column=0, sticky="w", padx=10, pady=5)
         
         # Convert non-JPEG images option
         self.convert_images_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(options_frame, text="Convert Non-JPEG Images to JPG", 
+        ttk.Checkbutton(options_frame, text="Make a JPG of other pictures", 
                       variable=self.convert_images_var).grid(row=2, column=0, sticky="w", padx=10, pady=5)
         
         # Delete original images after conversion option
         self.delete_originals_var = tk.BooleanVar(value=False)
-        ttk.Checkbutton(options_frame, text="Delete Original Images After Conversion", 
+        ttk.Checkbutton(options_frame, text=f"Move the pictures that became a JPG to the {BIN}", 
                       variable=self.delete_originals_var).grid(row=3, column=0, sticky="w", padx=10, pady=5)
         
         # Create Process button
-        process_btn = ttk.Button(form_frame, text="Process Images", 
+        process_btn = ttk.Button(form_frame, text="Add text", 
                                command=self.start_processing, padding=(20, 10))
-        process_btn.grid(row=4, column=0, columnspan=3, pady=20)
+        process_btn.grid(row=4, column=0, columnspan=3, padx=10, pady=20, sticky="e")
         
         # Create log panel (right side)
         log_frame = ttk.LabelFrame(main_frame, text="Processing Log")
@@ -130,7 +214,7 @@ class ImageMetadataApp:
         directory = filedialog.askdirectory()
         if directory:
             self.image_dir_var.set(directory)
-            # If "Same as Source Directory" is checked, update destination directory too
+            # If "In the pictures themselves" is checked, update destination directory too
             if self.same_dir_var.get():
                 self.dest_dir_var.set(directory)
     
@@ -181,9 +265,8 @@ class ImageMetadataApp:
                 elif message_type == "progress":
                     self.progress_bar["value"] = message
                 elif message_type == "done":
-                    messagebox.showinfo("Complete", message)
                     self.progress_bar["value"] = 0
-                    self.status_var.set("Ready")
+                    self.status_var.set(message)
                 
                 self.queue.task_done()
         except queue.Empty:
@@ -238,171 +321,61 @@ class ImageMetadataApp:
     def process_images(self, image_folder, dest_folder, process_subdirs, delete_txt, convert_images, delete_originals):
         """Process images and add metadata from text files"""
         try:
-            # Define supported image formats
-            jpeg_formats = ['.jpg', '.jpeg']
-            convertible_formats = ['.png', '.webp', '.bmp', '.tiff', '.tif', '.gif']
-            supported_formats = jpeg_formats + (convertible_formats if convert_images else [])
-            
-            # Get all image files
-            all_files = []
-            total_processed = 0
-            
-            if process_subdirs:
-                for root, dirs, files in os.walk(image_folder):
-                    for file in files:
-                        file_lower = file.lower()
-                        if any(file_lower.endswith(ext) for ext in supported_formats):
-                            all_files.append(os.path.join(root, file))
-            else:
-                for file in os.listdir(image_folder):
-                    file_lower = file.lower()
-                    if any(file_lower.endswith(ext) for ext in supported_formats):
-                        all_files.append(os.path.join(image_folder, file))
-            
-            if not all_files:
+            work = plan(image_folder, dest_folder, process_subdirs, convert_images)
+            if not work:
                 self.log_message("No supported image files found in the selected directory.")
-                self.update_status("No images found")
                 self.queue.put(("done", "No images found"))
                 return
-            
-            self.log_message(f"Found {len(all_files)} image files")
-            
-            # Process each image
-            for i, image_path in enumerate(all_files):
+            self.log_message(f"Found {len(work)} image files")
+            done = 0
+            for i, picture in enumerate(work):
+                self.update_progress(int(i / len(work) * 100))
+                self.log_message(f"Processing {picture.path}")
                 try:
-                    # Update progress
-                    progress = int((i / len(all_files)) * 100)
-                    self.update_progress(progress)
-                    
-                    self.log_message(f"Processing {image_path}")
-                    
-                    # Get file extension and name
-                    file_ext = os.path.splitext(image_path)[1].lower()
-                    file_name = os.path.basename(image_path)
-                    base_name = os.path.splitext(file_name)[0]
-                    
-                    # Create relative path structure if needed
-                    if image_folder != dest_folder and process_subdirs:
-                        # Get the relative path from source folder
-                        rel_path = os.path.dirname(os.path.relpath(image_path, image_folder))
-                        target_dir = os.path.join(dest_folder, rel_path)
-                        
-                        # Create the directory structure in destination
-                        if not os.path.exists(target_dir):
-                            os.makedirs(target_dir)
-                    else:
-                        target_dir = dest_folder
-                    
-                    # Determine if this is a JPEG or needs conversion
-                    needs_conversion = file_ext not in jpeg_formats and convert_images
-                    
-                    # Prepare target path
-                    if needs_conversion:
-                        target_path = os.path.join(target_dir, base_name + '.jpg')
-                    else:
-                        target_path = os.path.join(target_dir, file_name)
-                    
-                    # Copy or convert the image
-                    if image_folder == dest_folder and not needs_conversion:
-                        # No need to copy, use the original path
-                        metadata_target = image_path
-                    else:
-                        if needs_conversion:
-                            try:
-                                self.log_message(f"Converting {file_ext} to JPEG: {image_path}")
-                                
-                                # Open and convert image to JPEG
-                                image = PilImage.open(image_path)
-                                rgb_image = image.convert('RGB')
-                                rgb_image.save(target_path, 'JPEG')
-                                
-                                # Use the new JPEG path for metadata
-                                metadata_target = target_path
-                            except Exception as e:
-                                self.log_message(f"Error converting image: {str(e)}")
-                                # Skip to next file if conversion failed
-                                continue
-                        else:
-                            # Copy the JPEG file to destination
-                            import shutil
-                            shutil.copy2(image_path, target_path)
-                            metadata_target = target_path
-                    
-                    # Check for corresponding text file
-                    text_file_path = os.path.splitext(image_path)[0] + '.txt'
-                    
-                    # Get caption from text file if it exists
-                    caption_text = ""
-                    if os.path.exists(text_file_path):
-                        with open(text_file_path, 'r', encoding='utf-8') as file:
-                            caption_text = file.read().strip()
-                        self.log_message(f"Found text file: {text_file_path}")
-                        
-                        # Add metadata to the image if text file exists and has content
-                        if caption_text:
-                            self.add_metadata_to_image(metadata_target, caption_text)
-                            total_processed += 1
-                        
-                        # Delete the text file if requested
-                        if delete_txt:
-                            os.remove(text_file_path)
-                            self.log_message(f"Deleted text file: {text_file_path}")
-                    
-                    # Delete original if requested and we're not already in the same directory
-                    if delete_originals and needs_conversion and os.path.exists(image_path):
-                        os.remove(image_path)
-                        self.log_message(f"Deleted original image: {image_path}")
-                
+                    done += process(picture, delete_txt, delete_originals)
                 except Exception as e:
-                    self.log_message(f"Error processing {image_path}: {str(e)}")
-            
-            # Final update
+                    self.log_message(f"Error processing {picture.path}: {e}")
             self.update_progress(100)
-            message = f"Completed! Processed {total_processed} images."
+            message = f"Processed {done} images."
             self.log_message(message)
             self.queue.put(("done", message))
-            
         except Exception as e:
-            error_message = f"Error during processing: {str(e)}"
-            self.log_message(error_message)
-            self.queue.put(("done", error_message))
-    
-    def add_metadata_to_image(self, image_path, metadata_text):
-        """Add metadata to an image file using pyexiv2"""
+            self.log_message(f"Error during processing: {e}")
+            self.queue.put(("done", f"Error during processing: {e}"))
+
+
+def run_order(files, folder, dest, recursive, delete_txt, convert, delete_originals):
+    """Does what the page in FastRack shows (qml_hub/visual_tools.py)."""
+    shared_job.on_stop()
+    wanted = set(files)
+    work = [p for p in plan(folder, dest or folder, recursive, convert) if p.path in wanted]
+    texts, failed = 0, 0
+    for i, picture in enumerate(work):
         try:
-            # Open the image with pyexiv2
-            image = pyexiv2.Image(image_path)
-            
-            # Create metadata dictionary
-            metadata = {}
-            
-            # Add caption to metadata fields
-            if metadata_text:
-                metadata['Exif.Image.ImageDescription'] = metadata_text
-                metadata['Exif.Photo.UserComment'] = metadata_text
-            
-            # Write metadata to the image
-            image.modify_exif(metadata)
-            
-            # Close the image
-            image.close()
-            
-            self.log_message(f"Added metadata to: {image_path}")
-            return True
-            
-        except Exception as e:
-            self.log_message(f"Error adding metadata to {image_path}: {str(e)}")
-            return False
+            shared_job.progress(i, len(work), f"{os.path.basename(picture.path)}  ({i + 1} of {len(work)})")
+        except shared_job.Stopped:
+            shared_job.result(f"Stopped after {i} of {shared_job.many(len(work), 'picture')}", attention=True)
+            return 1
+        try:
+            texts += process(picture, delete_txt, delete_originals)
+        except Exception as why:
+            failed += 1
+            print(f"{picture.path}: {why}")
+    shared_job.result(shared_job.numbers(**{"with their text": texts, "without a text": len(work) - texts - failed, "failed": failed}), attention=failed > 0)
+    return 0
+
 
 # Run the application
 if __name__ == "__main__":
+    order = shared_job.order()
+    if order is not None:
+        sys.exit(run_order(**order))
     root = tk.Tk()
     apply_category_icon(root)
-    if pyexiv2 is None:
+    missing = needs()
+    if missing:
         root.withdraw()
-        install = "pip install pyexiv2" if isinstance(PROBLEM, ImportError) else "brew install brotli gettext inih"
-        messagebox.showerror("Image Metadata Tool", f"This tool needs pyexiv2, which doesn't work here yet. "
-                                                    f"Run this in a terminal, then open the tool again:\n\n{install}\n\n{PROBLEM}")
+        messagebox.showerror(APP_NAME, missing)
         sys.exit(1)
     app = ImageMetadataApp(root)
     # Pre-seed source/dest from a project folder passed by the launcher.

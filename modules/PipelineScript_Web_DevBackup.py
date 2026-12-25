@@ -11,11 +11,13 @@ Dev backups are portable to any LAMP/LEMP host — they contain the full site
 files plus a mysqldump. The environment backup is Laragon-specific.
 """
 
+import _thread
 import os
 import sys
 import glob
 import backup_manager as storage
 import project_identity
+import shared_job
 import shutil
 import zipfile
 import threading
@@ -1280,11 +1282,70 @@ class DevBackupUI:
 
 
 # ====================================
+# WITHOUT A WINDOW
+# ====================================
+
+def run_order(sites=(), environment=False, restore="", site="") -> int:
+    """What was chosen on the page in FastRack (qml_hub/web_tools.py). sites: names, to back up; environment: Laragon's settings too.
+    restore: a backup to put back, over this site, or over Laragon's settings when there is no site."""
+    config = DevBackupConfig()
+    laragon, there = config.get_laragon_path(), {s.name: s for s in SiteDiscovery.discover(config.get_www_path())}
+    mysql_mgr, failed, skipped = MysqlManager(laragon), [], []
+
+    def said(line):
+        print(line)
+        if line.startswith("    skip "):
+            skipped.append(line)
+
+    if restore:
+        shared_job.on_stop(lambda: None, seconds=3600)      # half a database is worse than waiting
+        shared_job.progress(0, 0, f"Restoring {site or 'the settings of Laragon'}")
+        if site and site not in there:
+            shared_job.problem(f"There is no site called {site} in {config.get_www_path()}")
+            return 1
+        ok, message = (RestoreManager.restore_site(there[site], restore, mysql_mgr, on_output=said) if site
+                       else RestoreManager.restore_environment(laragon, restore, on_output=said))
+        if not ok:
+            shared_job.problem(message)
+            return 1
+        left = f". {shared_job.many(len(skipped), 'file')} could not be replaced: stop Laragon and restore again" if skipped else ""
+        shared_job.result(message + left, attention=bool(skipped))
+        return 0
+
+    shared_job.on_stop(_thread.interrupt_main, seconds=20)      # like Ctrl+C: a half backup goes too
+    todo = [*sites, *([""] if environment else [])]
+    for i, name in enumerate(todo):
+        shared_job.progress(i, len(todo), name or "The settings of Laragon")
+        try:
+            if name:
+                ok, message = BackupManager.backup_site(there[name], config.get_site_backup_dir(name), mysql_mgr, config.get_exclude_dirs(),
+                                                        keep=config.get_max_per_site(), on_output=said) if name in there else (False, "not there any more")
+            else:
+                ok, message = BackupManager.backup_environment(laragon, config.get_env_backup_dir(), keep=config.get_max_env(), on_output=said)
+        except KeyboardInterrupt:
+            shared_job.result(f"Stopped. {shared_job.many(i - len(failed), 'backup')} made")
+            return 1
+        except Exception as why:        # one site can't stop the others
+            ok, message = False, str(why)
+        if not ok:
+            failed.append(f"{name or 'Laragon'}: {message}")
+    done = len(todo) - len(failed)
+    if not done:
+        shared_job.problem(failed[0])
+        return 1
+    shared_job.result(f"{shared_job.many(done, 'backup')} made and checked" + "".join(f". {why}" for why in failed), attention=bool(failed))
+    return 0
+
+
+# ====================================
 # MAIN
 # ====================================
 
 def main():
     setup_shared_logging("web_devbackup")
+    order = shared_job.order()
+    if order is not None:
+        return run_order(**order)
     root = tk.Tk()
     apply_category_icon(root)
     ui = DevBackupUI(root)

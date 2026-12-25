@@ -1,4 +1,5 @@
 """Local backup history for a selected Web project."""
+import _thread
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
@@ -7,6 +8,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import backup_manager as storage
 import project_identity
+import shared_job
 from shared_open_path import open_path
 from shared_window_icon import apply_category_icon
 from shared_project_db import ProjectDatabase
@@ -20,7 +22,7 @@ class BackupWindow:
         self.pool = ThreadPoolExecutor(max_workers=1)
         self.busy = False
         apply_category_icon(root)
-        root.title("FastRack  /  Website backups")
+        root.title("Backup Manager")
         root.minsize(720, 390)
         root.geometry("810x490")
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -37,7 +39,7 @@ class BackupWindow:
             b.pack(side="left", padx=(0, 6))
             self.buttons.append(b)
         if project["status"] == "active":
-            button(actions, "Back up development", lambda: self.create("dev"))
+            button(actions, "Back up the site", lambda: self.create("dev"))
             button(actions, "Back up publish folder", lambda: self.create("pub"))
         button(actions, "Open folder", self.open_folder)
         button(actions, "Refresh", self.refresh)
@@ -55,8 +57,8 @@ class BackupWindow:
         self.tree.pack(fill="both", expand=True)
         bottom = ttk.Frame(body)
         bottom.pack(fill="x", pady=(12, 0))
-        button(bottom, "Verify selected", self.verify)
-        button(bottom, "Restore as new copy…", self.extract)
+        button(bottom, "Check the backup", self.verify)
+        button(bottom, "Restore as a copy…", self.extract)
         self.status = ttk.Label(body, wraplength=670)
         self.status.pack(anchor="w", pady=(10, 0))
         self.refresh()
@@ -141,17 +143,50 @@ class BackupWindow:
         self.root.destroy()
 
 
+def website(folder):
+    """The project of this folder."""
+    folder = Path(folder)
+    project = ProjectDatabase().get_project_by_id(project_identity.read(folder))
+    if not project or project["project_type"] != "Web" or not folder.samefile(project_identity.folder_path(project["path"])):
+        raise ValueError("Select a registered website and sync its folder first.")
+    return project
+
+
+def run_order(folder, create=(), check="", restore="", into=""):
+    """What was chosen on the page in FastRack (qml_hub/web_tools.py). create: "dev", "pub". check, restore: a backup; into: the folder
+    that gets the copy."""
+    shared_job.on_stop(_thread.interrupt_main, seconds=20)      # like Ctrl+C: a half backup goes too
+    try:
+        if check:
+            shared_job.progress(0, 0, "Reading the whole backup")
+            shared_job.result(f"This backup is fine: {shared_job.many(storage.verify(check), 'file')}")
+        elif restore:
+            shared_job.progress(0, 0, "Unpacking the backup")
+            to = storage.restore_copy(restore, into)
+            shared_job.result(f"Restored in {to}. No database was imported")
+        else:
+            project = website(folder)
+            for i, kind in enumerate(create):
+                shared_job.progress(i, len(create), "Backing up the site" if kind == "dev" else "Backing up what was published")
+                print(web_backups.create(project, kind, print))
+            shared_job.result(f"{shared_job.many(len(create), 'backup')} made and checked")
+    except KeyboardInterrupt:
+        shared_job.result("Stopped")
+        return 1
+    except Exception as why:            # what is wrong is said in words by what these call
+        shared_job.problem(str(why))
+        return 1
+    return 0
+
+
 def main():
+    order = shared_job.order()
+    if order is not None:
+        return run_order(sys.argv[1], **order)
     root = tk.Tk()
     root.withdraw()
     try:
-        folder = Path(sys.argv[1])
-        pid = project_identity.read(folder)
-        project = ProjectDatabase().get_project_by_id(pid)
-        if not project or project["project_type"] != "Web" or not folder.samefile(
-                project_identity.folder_path(project["path"])):
-            raise ValueError("Select a registered website and sync its folder first.")
-        BackupWindow(root, project)
+        BackupWindow(root, website(sys.argv[1]))
     except Exception as exc:
         messagebox.showerror("Cannot open website backups", str(exc), parent=root)
         root.destroy()
@@ -161,4 +196,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

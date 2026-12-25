@@ -13,7 +13,7 @@ follow the life of a stem:
             and waits on Traktor's log for each result)
   Re-link   set the link again on tracks whose stem file still exists (matched by title through Traktor's logs, and
             only where a collection backup says the link was there)
-  Clean up  remove the links (all, or only those without a stem file), delete the stem files (to the Trash on a Mac),
+  Clean up  remove the links (all, or only those without a stem file), delete the stem files (to the Recycle Bin or the Trash),
             or both
 
 Whatever changes collection.nml makes a backup next to it first, and Traktor must be closed for those. Every command
@@ -32,6 +32,7 @@ line action only previews unless --apply is given.
 
 import argparse
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -40,6 +41,8 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable, List, Optional
 
+import shared_job
+from shared_trash import BIN
 from shared_window_icon import apply_category_icon
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_json_store import read_json, write_json
@@ -131,7 +134,7 @@ def restore_report(plan: RestorePlan) -> List[str]:
 
 
 def describe_delete(result: DeleteResult) -> str:
-    where = "Deleted" if result.permanent else "Moved to the Trash:"
+    where = "Deleted" if result.permanent else f"Moved to the {BIN}:"
     text = f"{where} {result.removed} stem files ({human_size(result.size)})."
     return text + (f" {len(result.failed)} could not be removed." if result.failed else "")
 
@@ -338,7 +341,7 @@ class StemsUI:
         ttk.Label(files, textvariable=self.files_var, wraplength=640, justify="left").grid(row=0, column=0, columnspan=2, sticky="w", padx=10, pady=(6, 2))
         self.permanent_var = tk.BooleanVar(value=not can_trash())
         permanent = ttk.Checkbutton(files, variable=self.permanent_var, state=tk.NORMAL if can_trash() else tk.DISABLED,
-                                    text="Delete permanently instead of moving to the Trash (frees the space at once, can't be undone)")
+                                    text=f"Delete permanently instead of moving to the {BIN} (frees the space at once, can't be undone)")
         permanent.grid(row=1, column=0, sticky="w", padx=10, pady=(0, 8))
         holder = ttk.Frame(files)
         holder.grid(row=0, column=1, rowspan=2, padx=10, pady=(0, 8))
@@ -347,7 +350,7 @@ class StemsUI:
         everything = ttk.LabelFrame(tab, text="Everything")
         everything.grid(row=2, column=0, sticky="ew", padx=6, pady=4)
         ttk.Label(everything, foreground="gray", wraplength=820, justify="left",
-                  text="Removes every link and then deletes every stem file (the 'Remove everything' button above, same Trash / "
+                  text=f"Removes every link and then deletes every stem file (the 'Remove everything' button above, same {BIN} / "
                        "permanent choice as the stem files). Afterwards there is nothing left to re-link, and every track needs "
                        "its stems created again.").pack(anchor="w", padx=10, pady=8)
         self.everything_btn = self._button(self.action_bar.group("clean"), "Remove everything", self._remove_everything, "#8e1b1b", 22)
@@ -665,7 +668,7 @@ class StemsUI:
         self._in_background(work, "Removing the links failed")
 
     def _where(self) -> str:
-        return "permanently" if self.permanent_var.get() else "to the Trash"
+        return "permanently" if self.permanent_var.get() else f"to the {BIN}"
 
     def _delete_files(self):
         path = self._collection()
@@ -829,7 +832,7 @@ def cmd_unlink(args) -> int:
 
 def _delete(path: str, args) -> int:
     stems = find_stem_files(default_stem_roots(docs_for(path)))
-    where = "permanently" if args.permanent else "to the Trash"
+    where = "permanently" if args.permanent else f"to the {BIN}"
     print(f"{len(stems)} stem files, {human_size(sum(s.size for s in stems))} - would be deleted {where}")
     if not args.apply:
         for stem in stems[:10]:
@@ -871,6 +874,63 @@ def cmd_clean(args) -> int:
     return 0
 
 
+def _create_order(collection: str, name: str, skip_existing: bool, minutes: int) -> int:
+    playlist = next((p for p in load_playlists(collection) if p.name == name), None)
+    if playlist is None:
+        raise ValueError(f"The playlist {name} isn't in the collection any more.")
+    if not running_traktor():
+        raise ValueError("Open Traktor first, with this playlist in its browser.")
+    plan, stop = make_plan(playlist.rows, skip_existing, recent_stem_titles(docs_for(collection))), threading.Event()
+    shared_job.on_stop(stop.set, seconds=10)
+
+    def log(line):
+        print(line, flush=True)
+        at = re.match(r"\[(\d+)/(\d+)\] (.*)", line)
+        if at:
+            shared_job.progress(int(at[1]) - 1, int(at[2]), f"{at[1]} of {at[2]}: {at[3]}")
+    awake = keep_awake()
+    try:
+        summary = run_plan(plan, MacTraktorKeys(), LogWatcher(log_for(collection)), RunOptions(job_timeout=minutes * 60), log, stop)
+    finally:
+        if awake:
+            awake.terminate()
+    print("\n".join(summarize_run(summary)))
+    said = shared_job.numbers(created=len(summary.created), skipped=summary.skipped, failed=len(summary.failed))
+    if not summary.complete and not stop.is_set():
+        shared_job.problem(f"{said}. {summary.stopped}")
+        return 1
+    shared_job.result(f"Stems: {said}" + ("" if stop.is_set() else ". Quit Traktor to save them in its collection"), attention=bool(summary.failed))
+    return 0
+
+
+def run_order(wanted) -> int:
+    """What was chosen on the tool's page in FastRack (qml_hub/music_tools.py)."""
+    collection, side = wanted["collection"], wanted["side"]
+    try:
+        if side == "create":
+            return _create_order(collection, wanted["playlist"], wanted["skip_existing"], wanted["minutes"])
+        if running_traktor():
+            raise ValueError("Close Traktor first: it would write over the change when it closes.")
+        if side == "relink":
+            result = restore_collection(collection, wanted["backup"], stems_for(collection), apply=True)
+            print("\n".join(restore_report(result.plan)))
+            shared_job.result(f"{shared_job.many(len(result.plan.to_flag), 'track')} linked to {'its' if len(result.plan.to_flag) == 1 else 'their'} stems again")
+        elif wanted["everything"]:
+            links = clean_collection(collection, apply=True)        # links first: a track that claims stems that are gone won't load
+            deleted = delete_stem_files(find_stem_files(default_stem_roots(docs_for(collection))), log=print)
+            shared_job.result(shared_job.many(links.flagged, "link") + " removed, " + shared_job.many(deleted.removed, "stem file")
+                              + f" moved to the {BIN}" + (f", {len(deleted.failed)} could not be deleted" if deleted.failed else ""),
+                              attention=bool(deleted.failed))
+        else:
+            links = clean_collection(collection, apply=True, only_missing_in=stems_for(collection))
+            shared_job.result(f"{shared_job.many(links.flagged, 'link')} removed")
+    except (CleanupError, DriverError, ValueError, OSError) as why:
+        print(f"ERROR: {why}")
+        shared_job.problem(str(why))
+        return 1
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=APP_NAME, epilog="Every action only previews unless --apply is given.")
     parser.add_argument("--collection", help="collection.nml to use (default: the newest Traktor version's); goes before the action")
@@ -900,7 +960,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     for name, text in (("delete", "delete the stem files"), ("clean", "remove all links, then delete the stem files")):
         sub = actions.add_parser(name, help=text)
-        sub.add_argument("--permanent", action="store_true", help="delete for good instead of moving to the Trash")
+        sub.add_argument("--permanent", action="store_true", help=f"delete for good instead of moving to the {BIN}")
         sub.add_argument("--apply", action="store_true")
         sub.set_defaults(run=cmd_delete if name == "delete" else cmd_clean)
     return parser
@@ -908,6 +968,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main():
     setup_shared_logging("traktor_stems")
+    wanted = shared_job.order()
+    if wanted:
+        return run_order(wanted)
     parser = build_parser()
     args, _unknown = parser.parse_known_args()
     if args.action:

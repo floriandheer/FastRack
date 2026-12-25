@@ -587,6 +587,32 @@ def preview(receipts: Iterable[Receipt], columns: int = DEFAULT_COLUMNS,
     return out
 
 
+def paper_length_m(receipts: Iterable[Receipt]) -> float:
+    """How much paper these take. Line spacing is 1/6 inch; double-height lines take two."""
+    rows = sum(sum(2 if line.size in (TALL, BIG) else 1 for line in r.lines) + 6 for r in receipts)    # 6: feed to the cutter
+    return rows * 25.4 / 6 / 1000
+
+
+def length_words(metres: float) -> str:
+    return f"{metres * 100:.0f} cm" if metres < 1 else f"{metres:.1f} m"
+
+
+def print_job(receipts: Sequence[Receipt], settings: Dict, printer: str) -> int:
+    """Prints for the bar at the bottom of FastRack (shared_job.py). Returns the exit code."""
+    import shared_job
+    if not receipts:
+        shared_job.problem("There is nothing to print.")
+        return 1
+    try:
+        used = print_receipts(receipts, settings, printer or None)
+    except Exception as e:      # PrintError, or a ctypes surprise
+        shared_job.problem(f"It didn't print: {e}")
+        return 1
+    names = ", ".join(r.title for r in receipts[:3]) + (f" and {len(receipts) - 3} more" if len(receipts) > 3 else "")
+    shared_job.result(f"{names} sent to {used}")
+    return 0
+
+
 # ---------------------------------------------------------------- spooler
 
 class PrintError(Exception):

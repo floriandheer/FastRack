@@ -123,6 +123,19 @@ def needs_copy(src: str, dst: str) -> bool:
     return src_stat.st_size != dst_stat.st_size or src_stat.st_mtime > dst_stat.st_mtime + 2
 
 
+def plan_folder(src_dir: str, dst_dir: str, prune: bool = False, overwrite: bool = False):
+    """What sync_folder() would do, without doing it: ([(path, size, it replaces an older one)], [paths it removes], how many stay as they are)."""
+    copies, there = [], {_nfc(n): n for n in _library_files(dst_dir)}
+    names = _library_files(src_dir)
+    for name in names:
+        src, old = resolve_existing(src_dir, name), there.get(_nfc(name))
+        if overwrite or old is None or needs_copy(src, os.path.join(dst_dir, old)):
+            copies.append((src, os.path.getsize(src), old is not None))
+    keep = {_nfc(n) for n in names}
+    gone = [os.path.join(dst_dir, old) for name, old in there.items() if name not in keep] if prune else []
+    return copies, gone, len(names) - len(copies)
+
+
 def sync_folder(src_dir: str, dst_dir: str, log: Log, prune: bool = False,
                 overwrite: bool = False, compose_names: bool = False) -> CopyStats:
     """Copy new/changed top-level files from src_dir into dst_dir. With prune,
@@ -254,6 +267,8 @@ def export_bundle(dj_library_dir: str, itunes_xml: str, bundle_dir: str, log: Lo
         raise FileNotFoundError(f"DJ Library folder not found: {dj_library_dir}")
     if not os.path.isfile(itunes_xml):
         raise FileNotFoundError(f"XML not found: {itunes_xml}")
+    if prune and not _library_files(dj_library_dir):
+        raise FileNotFoundError(f"There is no music in {dj_library_dir}, so everything on the drive would be deleted")
     os.makedirs(bundle_dir, exist_ok=True)
 
     result = ExportResult()

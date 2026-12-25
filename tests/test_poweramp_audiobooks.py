@@ -110,6 +110,7 @@ def test_sync_copies_only_ticked_books_and_mirror_removes_unticked(app, tmp_path
 
     monkeypatch.setattr(pa.messagebox, "askyesno", lambda *a, **k: True)
     monkeypatch.setattr(pa.messagebox, "showinfo", lambda *a, **k: None)
+    monkeypatch.setattr(pa, "to_trash", lambda paths: [Path(p).unlink() for p in paths] and [])
     done = []
     monkeypatch.setattr(app, "_sync_complete", lambda msg="": done.append(msg))
     started = []

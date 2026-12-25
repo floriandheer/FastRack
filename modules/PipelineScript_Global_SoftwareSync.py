@@ -19,6 +19,7 @@ from tkinter import ttk, messagebox
 from shared_window_icon import apply_category_icon
 from typing import Dict, List, Optional, Tuple
 
+import shared_job
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_form_keyboard import FormKeyboardMixin, FORM_COLORS
 from rack_settings import RackSettings
@@ -193,6 +194,64 @@ def profile_status(source: str, mapped: str,
     if abs(diff) < 2:
         return "synced"
     return "local newer" if diff > 0 else "NAS newer"
+
+
+def load_programs(settings) -> Dict:
+    """The manifest, with where the copy of each profile is on the NAS."""
+    programs, base = load_manifest(), settings.get_mapped_software_path()
+    for program in programs.values():
+        for prof in program.get("profiles", []):
+            if prof.get("mapped") and not os.path.isabs(prof["mapped"]):
+                prof["mapped"] = os.path.join(base, prof["mapped"])
+    return programs
+
+
+def version_before(sw_cfg: Dict, prof: Dict, target_ver: str) -> Tuple[Optional[str], str]:
+    """The highest version below this one that has this profile, here or on the NAS, and in which folder."""
+    def parts(version):
+        return [int(x) for x in version.split('.')]
+    for v in sorted(set(scan_installed_versions(sw_cfg)) | set(_scan_nas_versions(sw_cfg)), key=parts, reverse=True):
+        if parts(v) < parts(target_ver):
+            cfg_dir = get_config_dir(sw_cfg, v)
+            for folder in (_resolve_path(prof["source"], v, cfg_dir), _resolve_path(prof["mapped"], v, cfg_dir)):
+                if os.path.isdir(folder):
+                    return v, folder
+    return None, ""
+
+
+def entries(programs: Dict) -> List[Dict]:
+    """Each profile of each version that is here: where it is, where its copy is, and which of them is newer (profile_status)."""
+    out = []
+    for key, program in programs.items():
+        for ver in scan_installed_versions(program):
+            cfg_dir = get_config_dir(program, ver)
+            for prof in program.get("profiles", []):
+                source, mapped = (_resolve_path(prof[side], ver, cfg_dir) for side in ("source", "mapped"))
+                before, folder = version_before(program, prof, ver) if not os.path.isdir(source) else (None, "")
+                out.append({"key": f"{key}/{ver}/{prof['name']}", "name": f"{program.get('label', key)} {ver}", "profile": prof["name"], "source": source,
+                            "mapped": mapped, "patterns": prof.get("patterns"), "status": profile_status(source, mapped, prof.get("patterns")),
+                            "before": before, "before_folder": folder})
+    return out
+
+
+def run_order(copies: List[Dict]) -> int:
+    """Copies the settings chosen on the page in FastRack (qml_hub/computer_tools.py): {name, from, to: [folders], patterns} of each."""
+    done, files, failed = 0, 0, []
+    for i, copy in enumerate(copies):
+        shared_job.progress(i, len(copies), copy["name"])
+        try:
+            for to in copy["to"]:
+                count = _copy_tree(copy["from"], to, copy["patterns"])
+                print(f"{copy['name']}: {count} files to {to}")
+                files += count
+            done += 1
+        except OSError as why:
+            logger.error(f"{copy['name']}: {why}")
+            print(f"{copy['name']}: {why}")
+            failed.append(copy["name"])
+    shared_job.result(f"{shared_job.many(done, 'folder')} with settings copied, {shared_job.many(files, 'file')}"
+                      + (f". Not copied: {', '.join(failed)}. Is that program still open?" if failed else ""), attention=bool(failed))
+    return 0
 
 
 # ============================================================================
@@ -536,6 +595,9 @@ class SoftwareSyncManager(FormKeyboardMixin):
 
 def main():
     setup_shared_logging("software_sync")
+    order = shared_job.order()
+    if order is not None:
+        return run_order(**order)
     root = tk.Tk()
     apply_category_icon(root)
     app = SoftwareSyncManager(root)

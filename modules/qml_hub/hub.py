@@ -77,7 +77,9 @@ class Hub(HubCommands, QObject):
                                     config.get("filter_scopes") or sorted(BOTH))
         self._tracker = Tracker(self.root, self.session, self.update_status, self.set_hint)
         self._jobs = self._tracker.jobs = Jobs(self.update_status, self._open_for_job, self)
-        self._frames = self._tracker.frames = Frames(self._jobs, self.update_status, self._tracker._resolve_project_folder, self)
+        self._frames = self._tracker.frames = Frames(self._jobs, self.update_status, self._tracker._resolve_project_folder,
+                                                       self._open_for_job, self)
+        self._frames.kept.connect(self.refreshTools)
         self._tracker.show_in_category = self.showProject
         self._jobs.ended.connect(self._job_ended)
         self._jobs.changed.connect(self._tracker.detailsChanged)        # its buttons say what is running
@@ -347,21 +349,29 @@ class Hub(HubCommands, QObject):
         self._recents.note((category_key, subcat_key, script_key), window=not direct_run)
         super().run_script(category_key, script_key, subcat_key, direct_run)
 
+    @staticmethod
+    def _saved_ref(ref):
+        """run_script() has the tool before its subcategory; a saved reference to a tool, and its page, have it last."""
+        category, key, sub = ref
+        return category, sub, key
+
     def _start_tool(self, ref, script, args, config, direct_run):
-        """One click on its name runs it with the last choices: a job in the bar at the bottom. Everything else has a window."""
+        """One click on its name runs it with the last choices, or it has nothing to choose: a job in the bar at the bottom.
+        Everything else has a page or a window."""
         if not direct_run and has_frame(script):
-            self._frames.open(ref)
+            self._frames.open(self._saved_ref(ref))
             return
-        if not direct_run:
+        if not direct_run and not script.get("job"):
             super()._start_tool(ref, script, args, config, direct_run)
             return
-        self._jobs.start("/".join(filter(None, ref)), script["name"], tool_command(script["path"], *args, python=console_python()),
-                         icon=script["icon"], color=CATEGORIES[PIPELINE_CATEGORIES[ref[0]]["category_key"]]["color"],
-                         env=config.get("env_vars"), again=lambda: self.run_script(*ref, direct_run=True),
-                         window=lambda _args: self.run_script(*ref))
+        job = self._jobs.start("/".join(filter(None, self._saved_ref(ref))), script["name"], tool_command(script["path"], *args, python=console_python()),
+                               icon=script["icon"], color=CATEGORIES[PIPELINE_CATEGORIES[ref[0]]["category_key"]]["color"],
+                               env=config.get("env_vars"), again=lambda: self.run_script(*ref, direct_run=True),
+                               window=None if script.get("job") else lambda _args: self.run_script(*ref))
+        self._frames.join(job)
 
     def _open_for_job(self, path, args):
-        """A job goes on in the window of another tool."""
+        """A job goes on in the window of another tool, or a page opens the window its tool has by itself."""
         threading.Thread(target=ScriptRunner.run_script, args=(path, args), kwargs={"callback": self.update_status}, daemon=True).start()
 
     def _job_ended(self, job):
@@ -407,7 +417,10 @@ class Hub(HubCommands, QObject):
 
     @Slot(int, str, result=bool)
     def setMode(self, index, mode):
-        saved = self._set_traktor_mode(self._tools[index]["module"], mode)
+        tool = self._tools[index]
+        saved = self._set_traktor_mode(tool["module"], mode)
+        if saved:
+            self._frames.turn((tool["category"], tool["sub"] or None, tool["key"]), mode)
         self.refreshTools()
         return saved
 

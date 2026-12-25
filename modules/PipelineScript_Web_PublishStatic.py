@@ -1276,7 +1276,7 @@ class PublishStaticUI:
 
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title("Publish Static Site")
+        self.root.title("Publish")
         self.root.geometry("800x650")
         self.root.minsize(700, 550)
         self.root.configure(bg=FORM_COLORS["bg"])
@@ -1297,7 +1297,7 @@ class PublishStaticUI:
         header = tk.Frame(self.root, bg="#2c3e50", height=55)
         header.pack(fill=tk.X)
         header.pack_propagate(False)
-        tk.Label(header, text="Publish Static Site", font=("Arial", 15, "bold"),
+        tk.Label(header, text="Publish", font=("Arial", 15, "bold"),
                  fg="white", bg="#2c3e50").place(relx=0.5, rely=0.5, anchor=tk.CENTER)
 
         # Controls frame
@@ -1330,11 +1330,6 @@ class PublishStaticUI:
         self.settings_btn = make_button(ctrl, text="Settings", command=self._open_settings,
                                         bg=colors["accent"], fg=colors["fg"], relief=tk.FLAT)
         self.settings_btn.pack(side=tk.RIGHT)
-
-        self.start_btn = make_button(ctrl, text="Start Publish", command=self._start_publish,
-                                     bg="#27ae60", fg="white", font=("Arial", 10, "bold"),
-                                     relief=tk.FLAT, padx=15)
-        self.start_btn.pack(side=tk.RIGHT, padx=8)
 
         # Path info
         info_frame = tk.Frame(self.root, bg=colors["bg"])
@@ -1374,7 +1369,14 @@ class PublishStaticUI:
         self.status_var = tk.StringVar(value="Ready")
         status_bar = tk.Label(self.root, textvariable=self.status_var, bg=colors["border"],
                               fg=colors["fg_dim"], anchor=tk.W, padx=10, font=("Arial", 9))
-        status_bar.pack(fill=tk.X, side=tk.BOTTOM)
+        status_bar.pack(fill=tk.X, side=tk.BOTTOM, before=output_frame)
+
+        bottom = tk.Frame(self.root, bg=colors["bg"])
+        bottom.pack(fill=tk.X, side=tk.BOTTOM, padx=12, pady=10, before=output_frame)
+        self.start_btn = make_button(bottom, text="Publish", command=self._start_publish,
+                                     bg="#27ae60", fg="white", font=("Arial", 10, "bold"),
+                                     relief=tk.FLAT, padx=15)
+        self.start_btn.pack(side=tk.RIGHT)
 
     def _get_current_site_key(self) -> str:
         return self.site_labels_map.get(self.site_var.get(), "")

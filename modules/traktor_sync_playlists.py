@@ -12,6 +12,42 @@ from shared_playlist_doctor_dialog import show_check as show_doctor_check
 from traktor_sync_config import DEFAULT_PRESET_NAME
 
 
+AUTO_GENERATED = {"Library", "Music", "Liked Songs", "Recently Added", "Top 100 Most Played", "Recently Played", "My Top Rated"}
+
+
+def _pairs(element):
+    """The (key, value element) pairs of a <dict>."""
+    return [(element[i].text, element[i + 1]) for i in range(0, len(element) - 1, 2) if element[i].tag == 'key']
+
+
+def playlists_in(itunes_root):
+    """[(name, what is known about it)] of an iTunes XML, in its order. None when it has no playlists at all."""
+    library = next((child for child in itunes_root if child.tag == 'dict'), None)
+    if library is None:
+        return None
+    array = next((library[i + 1] for i in range(len(library) - 1)
+                  if library[i].tag == 'key' and library[i].text == 'Playlists' and library[i + 1].tag == 'array'), None)
+    if array is None:
+        return None
+    found = []
+    for playlist in array:
+        if playlist.tag != 'dict':
+            continue
+        values = dict(_pairs(playlist))
+        name = values['Name'].text if 'Name' in values else None
+        if not name:
+            continue
+        items = values.get('Playlist Items')
+        items = items if items is not None and items.tag == 'array' else ()
+        track_ids = [value.text for item in items if item.tag == 'dict' for key, value in _pairs(item) if key == 'Track ID' and value.text]
+        master, smart = 'Master' in values, 'Smart Info' in values
+        kind = ("Master" if master else "System" if name in AUTO_GENERATED or name.startswith("Top 25 ") else "Smart" if smart else "User")
+        found.append((name, {'id': values['Playlist ID'].text if 'Playlist ID' in values else None, 'track_count': len(items),
+                             'track_ids': track_ids, 'type': kind, 'is_smart': smart, 'is_master': master, 'is_folder': 'Folder' in values,
+                             'new_track_count': 0}))       # calculated later
+    return found
+
+
 class PlaylistSelectionMixin:
     """The playlist list, its selection and presets."""
 
@@ -366,82 +402,19 @@ class PlaylistSelectionMixin:
                 xml_content = f.read()
                 self.itunes_root = ET.fromstring(xml_content)
                 
-            library_dict = next((child for child in self.itunes_root if child.tag == 'dict'), None)
-            if library_dict is None:
+            if next((child for child in self.itunes_root if child.tag == 'dict'), None) is None:
                 if not silent:
                     messagebox.showerror("Error", "Invalid iTunes XML format!")
                 return
-                
-            playlists_element = None
-            for i in range(len(library_dict)):
-                if library_dict[i].tag == 'key' and library_dict[i].text == 'Playlists':
-                    if i + 1 < len(library_dict) and library_dict[i + 1].tag == 'array':
-                        playlists_element = library_dict[i + 1]
-                    break
-                    
-            if playlists_element is not None:
-                auto_generated = {"Library", "Music", "Liked Songs", "Recently Added", 
-                                "Top 100 Most Played", "Recently Played", "My Top Rated"}
-                
-                for playlist_dict in playlists_element:
-                    if playlist_dict.tag == 'dict':
-                        playlist_name = None
-                        playlist_id = None
-                        track_count = 0
-                        track_ids = []
-                        is_smart = False
-                        is_master = False
 
-                        # Extract playlist information
-                        for i in range(0, len(playlist_dict), 2):
-                            if i+1 < len(playlist_dict) and playlist_dict[i].tag == 'key':
-                                key = playlist_dict[i].text
-                                value_element = playlist_dict[i+1]
+            playlists = playlists_in(self.itunes_root)
+            if playlists is not None:
+                for name, info in playlists:
+                    self.all_playlists.append(name)
+                    self.playlist_data[name] = info
+                    # new_track_count will be shown as 0 initially
+                    self.playlist_tree.insert("", "end", text=name, values=(info['track_count'], 0, info['type']))
 
-                                if key == 'Name':
-                                    playlist_name = value_element.text
-                                elif key == 'Playlist ID':
-                                    playlist_id = value_element.text
-                                elif key == 'Playlist Items' and value_element.tag == 'array':
-                                    track_count = len(value_element)
-                                    # Extract track IDs from playlist items
-                                    for item in value_element:
-                                        if item.tag == 'dict':
-                                            for j in range(0, len(item), 2):
-                                                if j+1 < len(item) and item[j].tag == 'key' and item[j].text == 'Track ID':
-                                                    if item[j+1].text:
-                                                        track_ids.append(item[j+1].text)
-                                elif key == 'Smart Info':
-                                    is_smart = True
-                                elif key == 'Master':
-                                    is_master = True
-                        
-                        if playlist_name:
-                            # Determine playlist type
-                            if is_master:
-                                playlist_type = "Master"
-                            elif playlist_name in auto_generated or playlist_name.startswith("Top 25 "):
-                                playlist_type = "System"
-                            elif is_smart:
-                                playlist_type = "Smart"
-                            else:
-                                playlist_type = "User"
-                            
-                            self.all_playlists.append(playlist_name)
-                            self.playlist_data[playlist_name] = {
-                                'id': playlist_id,
-                                'track_count': track_count,
-                                'track_ids': track_ids,
-                                'type': playlist_type,
-                                'is_smart': is_smart,
-                                'is_master': is_master,
-                                'new_track_count': 0  # Will be calculated later
-                            }
-
-                            # Add to treeview (new_track_count will be shown as 0 initially)
-                            item_id = self.playlist_tree.insert("", "end", text=playlist_name,
-                                                               values=(track_count, 0, playlist_type))
-                
                 self.status_var.set(f"Loaded {len(self.all_playlists)} playlists")
                 self._loaded_xml_path = xml_path
                 try:

@@ -19,12 +19,13 @@ windows in the new colours.
    A website that is never finished says what is online in place of progress.
    Projects, datasets and sandbox files have the same one; invoices follow in **[4]**. Everything else is under *More*, which is
    also the right-click menu.
-4. **One frame for every tool** (`ToolFrame.qml`, **[3]**: the Photo tools have it, the others follow). At the top the name it has in the Tools list, then its settings folded into one line, then the
+4. **One frame for every tool** (`ToolFrame.qml`, every tool with something to choose has it). At the top the name it has in the Tools list, then its settings folded into one line, then the
    list or the result, and the green button at the bottom right: red when it
-   deletes, Stop while it runs. It opens inside the hub and can pop out to the other screen.
+   deletes, Stop while it runs. Smaller grey buttons beside it are for what goes before it (*Look what changes*). A long list has a
+   search box, a print shows its paper beside the list, and *More…* opens the tool's own window for what is rarely needed.
+   It opens inside the hub and can pop out to the other screen.
 5. **Jobs run in the bar at the bottom.** It shows progress and the result, and can stop them. No console, no "Done" box. What went
-   well leaves by itself, what went wrong stays until you click it away, and a click shows what the job printed. **[3]** All of
-   them: many tools still work in their own window.
+   well leaves by itself, what went wrong stays until you click it away, and a click shows what the job printed.
 6. **One Settings page, with search, that saves by itself. [4]**
 7. **The same gesture, word and colour means the same everywhere.** See below.
 8. **Ask only when there is no way back.** A question says what will be lost, and its button says what it does ("Delete 3 files",
@@ -105,8 +106,7 @@ A click selects, a double-click or Enter opens, a right-click shows the rest, Es
 
 | Phase | What changes |
 |---|---|
-| 3. The tools | one tool at a time into the frame, the most used first (Traktor, PowerAmp, Print Notes are next): their names, words, sizes and button places, no "Done" boxes, and deleted files go to the Recycle Bin |
 | 4. Settings and Business | one page that saves itself; the panel for invoices; Business without a title bar, settings and status bar of its own |
-| 5. Clean up | `tkqt.py`, which imitates tkinter for the old windows, goes |
+| 5. Clean up | the tools' own windows, now under *More…*: what is still needed from them goes into the page. Then `tkqt.py`, which imitates tkinter for them, goes. Display Profiles, the settings of Publish, Format Genres and Format Titles still have only a window |
 
 A change counts by the steps it saves. The keys stay, and buttons don't move for their own sake.

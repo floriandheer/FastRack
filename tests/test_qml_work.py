@@ -307,18 +307,18 @@ def picture(kind):
     "art/render.png": picture("PNG"), "art/render.txt": "A lamp in the evening", "art/photo.jpg": picture("JPEG"), "art/photo.txt": "A chair"})
 def test_captions_into_pictures(ran):
     """
-said = report["said"] = []
-dialogs.auto = lambda kind, title, message, initial: said.append(message) or 0
+import os
 ui = app("ImageMetadataApp")
+type(ui).process_images.__globals__["to_trash"] = lambda paths: [None for p in paths if os.remove(p)]       # not in the real one
 ui.image_dir_var.set(str(folder / "art"))
 ui.dest_dir_var.set(str(folder / "out"))
-click(find("Process Images"))
-until(lambda: said, "the captions")
+click(find("Add text"))
+until(lambda: "Processed" in ui.status_var.get(), "the captions")
 shot("done")
 report["log"] = ui.log_text.get("1.0", "end")
 """
     run, folder = ran
-    assert "Processed 2 images" in run.said[0], run.log
+    assert "Processed 2 images" in run.log
     assert names(folder / "out") == ["photo.jpg", "render.jpg"] and names(folder / "art") == ["photo.jpg", "render.png"]
     assert [Image.open(folder / "out" / n).getexif().get(270) for n in ("photo.jpg", "render.jpg")] == ["A chair", "A lamp in the evening"]
 
@@ -486,7 +486,7 @@ def test_genres_on_the_clipboard(ran):
 from PySide6.QtGui import QGuiApplication
 board = QGuiApplication.clipboard()
 board.setText("House, deep house / Techno|house")
-click(find("Format Clipboard Now"))
+click(find("Format clipboard"))
 report["once"] = board.text()
 board.setText("Jazz / Soul")
 until(lambda: board.text() == "Jazz;Soul" or board.text() == "Jazz; Soul", "the clipboard to be put right by itself")

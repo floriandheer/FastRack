@@ -15,6 +15,7 @@ from shared_traktor_keep import (
 )
 from traktor_sync_config import source_changed_since_export
 from shared_logging import get_logger
+from shared_trash import BIN, to_trash
 
 logger = get_logger("traktor_sync")
 
@@ -192,6 +193,8 @@ class LibraryChangesMixin:
         try:
             existing_files = os.listdir(dj_library)
 
+            to_delete = []
+
             for existing_file in existing_files:
                 # Skip special folders (legacy _Removed, etc.)
                 if existing_file.startswith('_'):
@@ -215,9 +218,13 @@ class LibraryChangesMixin:
                         self.append_to_text_widget(self.sync_text, f"Moved to _Removed: {existing_file}\n")
                         deleted_count += 1
                     else:
-                        os.remove(file_path)
-                        self.append_to_text_widget(self.sync_text, f"Deleted: {existing_file}\n")
-                        deleted_count += 1
+                        to_delete.append(file_path)
+
+            left = {path for path, _why in to_trash(to_delete)} if to_delete else set()
+            for file_path in to_delete:
+                stayed = os.path.abspath(file_path) in left
+                self.append_to_text_widget(self.sync_text, f"{'Could not delete' if stayed else 'Deleted'}: {os.path.basename(file_path)}\n")
+                deleted_count += not stayed
 
         except Exception as e:
             self.append_to_text_widget(self.sync_text, f"Error deleting tracks: {e}\n")
@@ -226,7 +233,7 @@ class LibraryChangesMixin:
             self.append_to_text_widget(
                 self.sync_text, f"\nKept {kept_count} file(s) that Traktor playlists still reference\n")
         if deleted_count > 0:
-            verb = "Moved to _Removed" if settings.quarantine_removed else "Deleted"
+            verb = "Moved to _Removed" if settings.quarantine_removed else f"Moved to the {BIN}:"
             self.append_to_text_widget(self.sync_text, f"\n{verb} {deleted_count} removed track(s) from {dj_library}\n")
         else:
             self.append_to_text_widget(self.sync_text, "No orphaned tracks to delete.\n")

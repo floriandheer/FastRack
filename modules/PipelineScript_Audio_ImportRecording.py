@@ -27,6 +27,7 @@ from typing import Dict, List, Optional
 sys.path.insert(0, str(Path(__file__).parent))
 
 import shared_channels as ch
+import shared_job
 import shared_recordings as sr
 from shared_color_button import make_button
 from shared_colors import (
@@ -88,19 +89,7 @@ class ImportRecordingApp:
 
     def _dj_projects(self, projects: Optional[List[Dict]]) -> Dict[str, Path]:
         """Existing DJ projects, newest first: {folder name: folder}."""
-        if projects is None:
-            try:
-                projects = ProjectDatabase().get_all_projects("active")
-            except Exception as e:
-                logger.warning(f"Could not read the projects: {e}")
-                projects = []
-        found = {}
-        for p in projects:
-            if p.get("project_type") == "Audio-DJ":
-                folder = ch.project_folder(p)
-                if folder is not None:
-                    found[folder.name] = folder
-        return dict(sorted(found.items(), reverse=True))
+        return dj_projects(projects)
 
     # ------------------------------------------------------------- layout
 
@@ -288,13 +277,8 @@ class ImportRecordingApp:
         message = f"Moved to {dest}."
 
         if rec.kind == "web" and self.publish_var.get():
-            try:
-                item = ch.item_for("hyphenv", sr.project_dict(folder), folder=folder)
-                ch.publish(item)
-                message += " Linked to local HYPHEN-V (open wp-admin to see it in the Media Library)."
-                logger.info(f"Published {folder} to HYPHEN-V")
-            except (ch.PublishError, OSError) as e:
-                message += f" Not published: {e}"
+            wrong = publish(folder)
+            message += f" Not published: {wrong}" if wrong else " Linked to local HYPHEN-V (open wp-admin to see it in the Media Library)."
         if created:
             message += " FastRack lists the new project when you switch back to it."
             self.projects = {folder.name: folder, **self.projects}
@@ -303,7 +287,57 @@ class ImportRecordingApp:
         self.status_var.set(message)
 
 
+def dj_projects(projects: Optional[List[Dict]] = None) -> Dict[str, Path]:
+    """Existing DJ projects, newest first: {folder name: folder}."""
+    if projects is None:
+        try:
+            projects = ProjectDatabase().get_all_projects("active")
+        except Exception as e:
+            logger.warning(f"Could not read the projects: {e}")
+            projects = []
+    found = {}
+    for p in projects:
+        if p.get("project_type") == "Audio-DJ":
+            folder = ch.project_folder(p)
+            if folder is not None:
+                found[folder.name] = folder
+    return dict(sorted(found.items(), reverse=True))
+
+
+def publish(folder: Path) -> str:
+    """Link the set to the local HYPHEN-V site. Returns why that didn't work, or ""."""
+    try:
+        ch.publish(ch.item_for("hyphenv", sr.project_dict(folder), folder=folder))
+    except (ch.PublishError, OSError) as e:
+        return str(e)
+    logger.info(f"Published {folder} to HYPHEN-V")
+    return ""
+
+
+def run_order(recording: str, project: str, date: str, name: str, publish_it: bool) -> int:
+    """What the page in FastRack shows (qml_hub/audio_tools.py). project: "" for a new one, with this date and name."""
+    try:
+        rec = sr.Recording(Path(recording))
+        if not rec.path.exists():
+            raise sr.RecordingImportError(f"{rec.path} isn't there any more.")
+        folder = Path(project) if project else sr.create_project(audio_root(), date, name)
+        dest = sr.import_recording(rec, folder)
+    except (sr.RecordingImportError, OSError) as e:
+        shared_job.problem(str(e))
+        return 1
+    logger.info(f"Imported {rec.path} -> {dest}")
+    print(f"Moved to {dest}")
+    wrong = publish(folder) if publish_it and rec.kind == "web" else ""
+    shared_job.result(f"{rec.name} is in {folder.name}" + (f", but not on HYPHEN-V: {wrong}" if wrong else
+                      " and on the local HYPHEN-V" if publish_it and rec.kind == "web" else ""), attention=bool(wrong))
+    return 0
+
+
 def main(argv: Optional[List[str]] = None) -> int:
+    order = shared_job.order() if argv is None else None
+    if order is not None:
+        setup_shared_logging("audio_import_recording")
+        return run_order(**order)
     parser = argparse.ArgumentParser(description="Import a DJ recording into a DJ project.")
     parser.add_argument("project_folder", nargs="?", help="import into this DJ project")
     args = parser.parse_args(argv)

@@ -4,8 +4,8 @@
 
 Traktor keeps a stem file per track as <Stems folder>/<nnn>/<ID>.stem.mp4 (and works on new ones in a temp folder
 first). Only files of exactly that shape are ever listed, so nothing else in those folders - or anywhere else -
-can be touched: no other file name, no other depth, no symlinks. On a Mac the files go to the Trash through Finder
-(Python itself is not allowed into ~/.Trash), so a mistake can be undone; permanent deletion is a separate choice.
+can be touched: no other file name, no other depth, no symlinks. The files go to the Recycle Bin or the Trash, so a
+mistake can be undone; permanent deletion is a separate choice.
 """
 
 import glob
@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Tuple
 
 from shared_traktor_stems import LinkAudit, audit_links, scan_stem_flags, surviving_stems
-from shared_trash import TrashError as CleanupError, trash_with_finder
+from shared_trash import BIN, TrashError as CleanupError, to_trash
 
 STEM_SUFFIX = ".stem.mp4"
 _NUMBERED_FOLDER = re.compile(r"^\d{3}$")
@@ -135,7 +135,7 @@ def collection_status(collection: str) -> StemStatus:
 # ----------------------------------------------------------------------
 
 def can_trash() -> bool:
-    return sys.platform == "darwin"
+    return sys.platform in ("darwin", "win32")
 
 
 @dataclass
@@ -147,11 +147,11 @@ class DeleteResult:
 
 
 def delete_stem_files(files: List[StemFile], permanent: bool = False, log: Callable[[str], None] = lambda _m: None,
-                      trash: Callable[[List[str]], None] = trash_with_finder) -> DeleteResult:
-    """Move the stem files to the Trash (macOS) or delete them for good (`permanent`, and the only way elsewhere).
+                      trash: Callable[[List[str]], object] = to_trash) -> DeleteResult:
+    """Move the stem files to the Recycle Bin or the Trash, or delete them for good (`permanent`, and the only way on Linux).
     Numbered stem sub-folders left empty are removed too."""
     if not permanent and not can_trash():
-        raise CleanupError("Moving to the Trash is only set up for macOS - choose permanent deletion instead.")
+        raise CleanupError(f"Moving to the {BIN} only works on Windows and on a Mac - choose permanent deletion instead.")
     result = DeleteResult(permanent=permanent)
     safe = [f for f in files if f.path.endswith(STEM_SUFFIX) and not os.path.islink(f.path) and os.path.isfile(f.path)]
     if permanent:
@@ -163,8 +163,12 @@ def delete_stem_files(files: List[StemFile], permanent: bool = False, log: Calla
                 result.failed.append((stem.path, str(e)))
                 log(f"  could not delete {stem.path}: {e}")
     else:
-        trash([f.path for f in safe])
-        result.removed, result.size = len(safe), sum(f.size for f in safe)
+        result.failed = list(trash([f.path for f in safe]) or [])
+        left = {path for path, _why in result.failed}
+        for path, why in result.failed:
+            log(f"  could not delete {path}: {why}")
+        gone = [f for f in safe if os.path.abspath(f.path) not in left]
+        result.removed, result.size = len(gone), sum(f.size for f in gone)
     for parent in {os.path.dirname(f.path) for f in files}:
         if _NUMBERED_FOLDER.match(os.path.basename(parent)):
             try:

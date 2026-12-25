@@ -73,6 +73,7 @@ RCLONE_DEFAULT_OPTIONS = [
 # LOGGING SETUP
 # ============================================================================
 
+import shared_job
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_json_store import read_json, write_json
 from shared_open_path import open_terminal
@@ -338,7 +339,8 @@ class RcloneManager:
         stats = BackupStats()
 
         # Build command
-        cmd = [self.rclone_path, "sync", source, dest]
+        # "sync" always deletes what the source doesn't have; "copy" compares in the same way and leaves it.
+        cmd = [self.rclone_path, "sync" if delete else "copy", source, dest]
         cmd.extend(RCLONE_DEFAULT_OPTIONS)
 
         if dry_run:
@@ -670,7 +672,7 @@ class MusicBeeBackupApp:
 
         title_label = tk.Label(
             header_frame,
-            text="Backup Music to OneDrive",
+            text="Sync to Cloud",
             font=("Arial", 16, "bold"),
             fg="white",
             bg=HEADER_COLOR
@@ -695,7 +697,7 @@ class MusicBeeBackupApp:
 
     def _create_config_frame(self, parent) -> None:
         """Create the configuration section."""
-        config_frame = ttk.LabelFrame(parent, text="Backup Configuration")
+        config_frame = ttk.LabelFrame(parent, text="Settings")
         config_frame.grid(row=0, column=0, sticky="ew", padx=5, pady=5)
         config_frame.columnconfigure(1, weight=1)
 
@@ -709,7 +711,7 @@ class MusicBeeBackupApp:
         )
         ttk.Button(
             config_frame,
-            text="Browse",
+            text="Browse…",
             command=lambda: self._browse_directory(self.source_var, "Select MusicBee Library")
         ).grid(row=0, column=2, padx=5, pady=10)
 
@@ -767,14 +769,14 @@ class MusicBeeBackupApp:
         self.dry_run_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(
             checkbox_frame,
-            text="Preview changes before backup",
+            text="Look what changes first",
             variable=self.dry_run_var
         ).pack(side=tk.LEFT, padx=(0, 20))
 
         self.delete_var = tk.BooleanVar(value=False)
         ttk.Checkbutton(
             checkbox_frame,
-            text="Delete orphaned files (CAUTION)",
+            text="Delete in the cloud what is no longer here",
             variable=self.delete_var
         ).pack(side=tk.LEFT, padx=(0, 20))
 
@@ -808,7 +810,7 @@ class MusicBeeBackupApp:
 
         self.preview_btn = make_button(
             btn_frame,
-            text="Preview Changes",
+            text="Look what changes",
             command=self._run_preview,
             bg="#3498db",
             fg="white",
@@ -834,7 +836,7 @@ class MusicBeeBackupApp:
 
         self.backup_btn = make_button(
             btn_frame,
-            text="Start Backup",
+            text="Back up",
             command=self._run_backup,
             bg="#27ae60",
             fg="white",
@@ -861,7 +863,7 @@ class MusicBeeBackupApp:
 
         self.save_btn = ttk.Button(
             btn_frame,
-            text="Save Settings",
+            text="Save",
             command=self._save_settings
         )
         self.save_btn.grid(row=0, column=4, padx=5)
@@ -1602,10 +1604,73 @@ class MusicBeeBackupApp:
 # MAIN ENTRY POINT
 # ============================================================================
 
+PLANNED = re.compile(r"NOTICE: (.+): Skipped (copy|delete|update modification time) as --dry-run is set(?: \(size ([^)]*)\))?")
+COUNTED = re.compile(r"Transferred:\s*(\d+)\s*/\s*(\d+),")
+
+
+def planned(settings: BackupSettings, rclone: RcloneManager):
+    """What a backup would do, as rclone says it: ([(file, size)] to copy, [files to delete]). Raises OSError with why it can't tell."""
+    copies, gone, wrong = [], [], []
+
+    def heard(line):
+        what = PLANNED.search(line)
+        if what and what[2] == "copy":
+            copies.append((what[1], what[3] or ""))
+        elif what and what[2] == "delete":
+            gone.append(what[1])
+        elif "ERROR" in line or "Failed" in line:
+            wrong.append(line)
+    ok, _stats = rclone.run_sync(settings.source_path, settings.dest_remote, dry_run=True, delete=settings.delete_excluded, settings=settings, output_callback=heard)
+    if not ok:
+        raise OSError(wrong[-1] if wrong else "rclone stopped")
+    return copies, gone
+
+
+def run_order() -> int:
+    """The backup as the page in FastRack has it (qml_hub/computer_tools.py), with the saved settings."""
+    settings, rclone = ConfigManager().settings, RcloneManager()
+    found, _why = rclone.find_rclone()
+    if not found:
+        shared_job.problem("The program rclone isn't there. Install it from rclone.org, then try again.")
+        return 1
+    if not os.path.isdir(settings.source_path):
+        shared_job.problem(f"There is no folder {settings.source_path}")
+        return 1
+    shared_job.on_stop(rclone.cancel)
+    seen, deleted, wrong = [0, 0], [], []
+
+    def heard(line):
+        count = COUNTED.search(line)
+        if count:
+            seen[:] = int(count[1]), int(count[2])
+        elif ": Deleted" in line:
+            deleted.append(line)
+        elif " ERROR " in line:
+            wrong.append(line)
+        if not line.startswith("Transferred:"):
+            print(line)
+
+    def went(stats):
+        shared_job.progress(*seen, f"{seen[0]} of {seen[1]} files" + (f", {stats.transfer_speed}" if stats.transfer_speed else "") if seen[1] else "Comparing")
+    ok, stats = rclone.run_sync(settings.source_path, settings.dest_remote, delete=settings.delete_excluded, settings=settings, progress_callback=went, output_callback=heard)
+    told = shared_job.numbers(copied=stats.files_transferred, deleted=len(deleted), failed=stats.errors if not ok else 0)
+    if shared_job.stopping.is_set():
+        shared_job.result(f"Stopped: {told}. Back up again to finish it", attention=True)
+        return 1
+    if not ok and not stats.files_transferred:
+        why = wrong[-1].split(" ERROR ", 1)[1].strip(" :") if wrong else "rclone stopped"
+        shared_job.problem(f"The backup didn't work: {why[:200]}")
+        return 1
+    shared_job.result("Everything was in the cloud already" if told == "nothing to do" else told, attention=not ok)
+    return 0
+
+
 def main():
     """Main application entry point."""
     # Setup logging when the app actually runs (not at import time)
     setup_shared_logging("musicbee_backup")
+    if shared_job.order() is not None:
+        return run_order()
 
     root = tk.Tk()
     apply_category_icon(root)

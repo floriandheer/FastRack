@@ -180,7 +180,7 @@ def test_format_titles(reports):
     """
 from PySide6.QtGui import QGuiApplication
 QGuiApplication.clipboard().setText("THE SOUND OF A DRUM")
-click(find("Format Clipboard Now"))
+click(find("Format clipboard"))
 report["text"] = QGuiApplication.clipboard().text()
 report["above"] = bool(root._popup.flags() & Qt.WindowStaysOnTopHint)
 QTest.keyClick(root._popup, Qt.Key_Escape)

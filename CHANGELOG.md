@@ -5,6 +5,48 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2026-12-25
+
+### Added
+- **The other tools have the same page too**: Traktor Music Sync, Traktor Playlist Sync, Traktor Stems, Sync to
+  PowerAmp, Import Recording, MusicBee Cleanup, Sync to Cloud, Print Notes, Receipts, Resolume Sync, Add Text to Image
+  Metadata, Global Cleanup, Software Config Sync, Software Launcher, Laragon Workspace Manager, Backup Manager,
+  WP Backup and the four Channels (Webshop, Portfolio, HYPHEN-V, Social post). Each shows what it will do before you
+  start it, and its button says so. What is rarely needed is still in the tool's own window, under **More…**
+- **Print Notes and Receipts show the paper** beside the list, with how long it gets.
+- **Search in a long list** of a tool: press **/**. F5 looks again.
+- **Backup Manager can check a backup** you choose, and **Channels can publish several projects at once**.
+
+### Changed
+- **More files go to the Recycle Bin** instead of being deleted for good: Global Cleanup and Resolume Sync.
+- **Syncthing, Quick Write and Obsidian** say in the bar at the bottom how it went.
+- **Publish, Display Profiles, Format Genres and Format Titles** keep their own window. Their main button is green, at the
+  bottom right, and says what it does.
+- A WP Backup that is being restored, and a site that Laragon Workspace Manager is moving, are finished before Stop
+  works, so you never end up with half a database or half a site.
+
+### Fixed
+- **A tool's page filled the memory on a sharp screen** (150% or 200% on Windows, Retina on a Mac), because its icon
+  kept growing. Since 0.12.0.
+- **Sync to Cloud deleted files in the cloud, also when it was told not to.** Everything that was no longer in the music
+  folder went. It only copies now, unless you switch deleting on.
+- **Sync to PowerAmp** took the cover away from a folder that still had other songs in it, and didn't say when
+  a song could not be removed.
+
+## [0.13.0] - 2026-12-25
+
+### Added
+- **Traktor Drive Sync has the new page.** Export and Import are one switch, the same as out and in in the Tools
+  list. Before you start, it lists which songs are new, which are a newer version and which get deleted from the
+  drive, and says when they may not fit. A drive that you connect shows by itself, and settings save at once.
+
+### Changed
+- **Sync to PowerAmp says how many songs it will remove** from the phone before it starts, and asks when that is a
+  lot: more than 25 files and over a tenth of what is there. One click on its name can't ask, so it leaves those
+  where they are and says so.
+- **Traktor Drive Sync stops when the DJ Library is empty** and it was told to delete from the drive what is no
+  longer in it. It used to empty the drive.
+
 ## [0.12.0] - 2026-12-25
 
 ### Added

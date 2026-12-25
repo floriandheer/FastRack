@@ -125,7 +125,7 @@ def test_cli_status_and_previews_change_nothing(setup, capsys):
     assert run_cli("--collection", str(nml), "unlink", "--all") == 0
     assert "2 stem links would be removed" in capsys.readouterr().out
     assert run_cli("--collection", str(nml), "delete") == 0
-    assert "would be deleted to the Trash" in capsys.readouterr().out
+    assert "would be deleted to the " in capsys.readouterr().out
     assert run_cli("--collection", str(nml), "clean", "--permanent") == 0
     assert "would be deleted permanently" in capsys.readouterr().out
 
