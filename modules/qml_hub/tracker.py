@@ -31,6 +31,7 @@ from ui_session_state import CHANGE_SCOPES
 from . import cards, covers, panel, tkqt
 from .panel import button
 from .runtime import RowsModel, Var
+from .sites import Sites
 
 logger = get_logger("project_tracker")
 
@@ -77,6 +78,9 @@ class Tracker(ProjectCommands, QObject):
         self.creation = self.jobs = self.recents = None     # set by the hub
         self.on_star_changed = self.open_invoice_manager = self.on_show_project = None
         self.show_in_category = None                # set by the hub
+        self.sites = Sites(self)
+        self.sites.changed.connect(self.detailsChanged)
+        self.pick_on_overview = None                # set by the hub
         self._record_windows, self._receipt = {}, None
         self._statusbar = status
         self.selected_project, self.selected_ids, self._anchor = None, [], None
@@ -441,7 +445,7 @@ class Tracker(ProjectCommands, QObject):
             "sandbox": project_focus.is_sandbox(p), "order": bool(order),
             "hasDetails": data.has_details if data else True, "canInvoice": bool(order or (data and data.can_invoice)),
             "steps": [step_row(s) for s in state.steps] if state else [], "complete": bool(state and state.complete),
-            "ready": panel.is_ready(p, state),
+            "ready": panel.is_ready(p, state), "site": self.sites.about(p),
             "done": state.done_count if state else 0, "required": state.required_count if state else 0,
             "green": green or button("", "Reading the folder\u2026"), "usual": self._usual(p, data, green), "more": self._more(p, state, data)}
 
@@ -485,6 +489,7 @@ class Tracker(ProjectCommands, QObject):
             *tools,
             website and button("website", "Open website", "\U0001f310", website, apart=True),
             category == "Web" and button("editWebsite", "Website address\u2026", "\u270f", "The address of the live site", apart=not website),
+            *(self.sites.commands(project) if category == "Web" and active else ()),
             button("document", "Details document" if not data or data.has_details else "Create document", "\U0001f4c4",
                    "Its own details document", apart=True),
             button("print", "Print\u2026", "\U0001f5a8", "Its details as a receipt"),
@@ -509,6 +514,14 @@ class Tracker(ProjectCommands, QObject):
             return
         if command.startswith("tool:"):
             (self.openAction if other else self.runAction)(project["id"], command[5:])
+            return
+        if command.startswith("site:"):         # another one of the same family
+            (self.focus_project if self.listing else self.pick_on_overview)(command[5:])
+            return
+        if command == "ongoing" or command.startswith("under:"):
+            self.sites.do(project, command)
+            self._show(project)
+            self.worked.emit(project["id"])
             return
         commands = {
             "open": self._open_folder, "rename": self._rename_project, "archive": self._archive_project,

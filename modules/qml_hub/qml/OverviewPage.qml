@@ -12,6 +12,7 @@ ColumnLayout {
 
     function sync() { list.currentIndex = board.rows.find(board.selected) }
     function move(dx, dy) {
+        if (board.stepSite(dx, dy)) return
         if (dx) { board.stepCategory(dx); return }
         const target = Math.max(0, Math.min(list.count - 1, list.currentIndex + dy))
         if (list.count) { board.select(board.rows.get(target).pid); list.positionViewAtIndex(target, ListView.Contain) }
@@ -25,6 +26,46 @@ ColumnLayout {
         Text { Layout.fillWidth: true; Layout.maximumWidth: implicitWidth; text: "What you are working on"; elide: Text.ElideRight; color: Theme.fg; font { pixelSize: 22; bold: true } }
         Places { hub: page.hub; compact: page.width < 640 }
         Text { Layout.fillWidth: true; elide: Text.ElideRight; text: page.board.busy ? "reading folders\u2026" : ""; color: Theme.muted; font.pixelSize: 13 }
+    }
+    Flickable {             // your ongoing websites, always in this place and order
+        objectName: "sites"
+        visible: page.board.sites.length > 0
+        Layout.fillWidth: true; Layout.preferredHeight: families.height; Layout.maximumHeight: Math.max(76, page.height * 0.35)
+        contentHeight: families.height
+        clip: true; boundsBehavior: Flickable.StopAtBounds
+        ScrollBar.vertical: ScrollBar {}
+        Flow {
+            id: families
+            width: parent.width
+            spacing: 8
+            Repeater {
+                model: page.board.sites
+                Rectangle {         // a site with the ones under it
+                    id: family
+                    required property var modelData
+                    readonly property int across: Math.max(1, Math.min(modelData.length, Math.floor((page.width - 8) / 170)))
+                    readonly property real each: Math.min(210, (page.width - 8 - (across - 1) * 4) / across)
+                    width: across * each + (across - 1) * 4 + 8; height: tiles.height + 8
+                    radius: 8; color: Theme.card; border.color: Theme.line
+                    Flow {
+                        id: tiles
+                        x: 4; y: 4; width: parent.width - 8
+                        spacing: 4
+                        Repeater {
+                            model: family.modelData
+                            SiteTile {
+                                required property var modelData
+                                site: modelData; width: Math.floor(family.each); chosen: page.board.selected === modelData.pid
+                                onClicked: { page.touched(); page.board.select(modelData.pid) }
+                                onRightClicked: { page.touched(); page.board.select(modelData.pid); page.moreAsked(at) }
+                                onDoubleClicked: page.hub.tracker.openFolderOf(modelData.pid)
+                                onHinted: t => page.hub.set_hint(t)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     Flow {                  // one line: what doesn't fit is in Ctrl+K
         objectName: "runAgain"

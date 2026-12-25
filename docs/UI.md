@@ -16,6 +16,7 @@ windows in the new colours.
    shop" is one tool for one project. Shift+Enter does the other thing: a tool's window, a project's folder. The same jobs are on
    the Overview as "Run again".
 3. **One panel for what is selected,** on the right: the green button, two or three usual actions in fixed places, progress, facts.
+   A website that is never finished says what is online in place of progress.
    Projects, datasets and sandbox files have the same one; invoices follow in **[4]**. Everything else is under *More*, which is
    also the right-click menu.
 4. **One frame for every tool. [3]** At the top the name it has in the Tools list, then its settings folded into one line, then the

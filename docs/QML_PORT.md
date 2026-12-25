@@ -60,6 +60,8 @@ How everything has to look and work is in [UI.md](UI.md).
 - The bar at the bottom names the keys that do something on the page in front (`keysHere` in `Main.qml`). Logs folder is there
   too. Exit only shows in fullscreen, where the window has no X.
 - The Overview has the same filter strip as the projects, with what is on the board behind the button next to it.
+- Ongoing websites (`website_family.py`: personal ones, unless changed) have a fixed place above the board (`sites.py`,
+  `SiteTile.qml`) and aren't on it. Publish leaves the folders of the sites under one alone: `folders_to_keep()`.
 - Overview always opens on All projects; the filter is not saved here (the Tk hub saves its own). A project there has the icon
   and colour of its card in its own category.
 - The filters over the projects (`Segments.qml`) all work the same, by mouse and by key: one choice each, All last, blue only
@@ -162,6 +164,8 @@ Not checked yet
 - [x] at merge: raise the version and add the changelog entry together (`tests/test_version.py`)
 - [ ] timings and resizing on an unlocked screen: `prototypes/qml_hub/bench_hub.py`
 - [ ] Sync to PowerAmp as a job, with a real phone: also its Stop, and unplugging it halfway
+- [ ] publishing a site with another one below it, with the real WinSCP: `test_qml_jobs_tools.py` does it on Windows, on a server of
+      its own. Run that once before publishing floriandheer.com
 - [ ] phase 2 by eye on Windows and on a Mac: *Continue* with the real programs, More on two screens, light and dark mode. It was built
       and tested on Linux, on made-up projects
 - [ ] phase 1 on a Mac: a job and its Stop, ⌘K, a second `python3 fastrack_hub.py` while FastRack is open

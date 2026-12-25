@@ -36,6 +36,8 @@ from shared_wordpress import is_wordpress_folder
 from rack_settings import get_rack_settings, join_native_path
 from shared_appdata import get_appdata_path
 from shared_color_button import make_button
+import website_family
+from website_family import STALE_TOLERANCE_SECONDS, newest_export_file, newest_source_change
 
 # Get logger reference (configured in main())
 logger = get_logger("web_publish_static")
@@ -258,18 +260,6 @@ class WebPublishConfig:
 
 BUILD_SCRIPT = "docs:build"
 
-# Folders under 02_Development that are not site source: dependencies, VCS,
-# editor state (Obsidian rewrites .obsidian/ just by being open), VitePress
-# caches/output, and the DokuWiki copy the publish itself downloads into
-# brainii/ (which would otherwise make every next publish look stale).
-SOURCE_SKIP_DIRS = {
-    "node_modules", ".git", ".claude", ".obsidian", ".temp", ".cache",
-    "cache", "dist", "dist-check", "__pycache__", "brainii",
-}
-
-# Ignore differences smaller than this (filesystem timestamp granularity).
-STALE_TOLERANCE_SECONDS = 2.0
-
 
 def find_build_dir(site_cfg: Dict) -> Optional[str]:
     """Return the dev folder if the site is built with `npm run docs:build`
@@ -288,40 +278,6 @@ def find_build_dir(site_cfg: Dict) -> Optional[str]:
         logger.warning(f"Could not parse {pkg}: {e}")
         return None
     return dev_dir if BUILD_SCRIPT in scripts else None
-
-
-def newest_source_change(dev_dir: str, exclude_dir: str = "") -> Tuple[float, str]:
-    """Return (mtime, path) of the most recently modified source file."""
-    exclude = os.path.normcase(os.path.abspath(exclude_dir)) if exclude_dir else ""
-    newest, newest_path = 0.0, ""
-    for dirpath, dirs, files in os.walk(dev_dir):
-        dirs[:] = [
-            d for d in dirs
-            if d not in SOURCE_SKIP_DIRS
-            and os.path.normcase(os.path.abspath(os.path.join(dirpath, d))) != exclude
-        ]
-        for name in files:
-            path = os.path.join(dirpath, name)
-            try:
-                mtime = os.path.getmtime(path)
-            except OSError:
-                continue
-            if mtime > newest:
-                newest, newest_path = mtime, path
-    return newest, newest_path
-
-
-def newest_export_file(export_dir: str) -> float:
-    newest = 0.0
-    if not os.path.isdir(export_dir):
-        return newest
-    for dirpath, _dirs, files in os.walk(export_dir):
-        for name in files:
-            try:
-                newest = max(newest, os.path.getmtime(os.path.join(dirpath, name)))
-            except OSError:
-                pass
-    return newest
 
 
 def check_export_freshness(dev_dir: str, export_dir: str) -> Tuple[bool, str]:
@@ -417,13 +373,14 @@ class WinSCPManager:
         return f'open "{url}" -passive=on -timeout=60'
 
     def build_upload_script(self, ftp_cfg: Dict, local_dir: str, remote_path: str,
-                            exclude_wiki: bool = False, by_size_too: bool = False) -> str:
+                            exclude_wiki: bool = False, by_size_too: bool = False, keep=()) -> str:
         """Build WinSCP script for uploading (synchronize remote -delete).
 
         Uses synchronize with -delete to make the remote match the local,
         ensuring a completely fresh upload. Wiki folder is excluded when needed.
         by_size_too: after an upload that was cut off. The half file it left on
         the server is newer than the local one, so by time alone it would stay.
+        keep: folders online that belong to other sites (website_family.folders_to_keep). Without them -delete removes those sites.
         """
         lines = [
             "option batch abort",
@@ -433,9 +390,8 @@ class WinSCPManager:
         ]
         # synchronize remote -delete makes the remote match the local,
         # removing any extra files on the server for a fresh upload
-        excludes = ""
-        if exclude_wiki:
-            excludes = ' -filemask="|brainii/"'
+        masks = (["brainii/"] if exclude_wiki else []) + website_family.keep_masks(keep, local_dir, remote_path)
+        excludes = f' -filemask="|{";".join(masks)}"' if masks else ""
         if by_size_too:
             lines.append(f'synchronize remote -delete -criteria=size "{local_dir}" "{remote_path}"{excludes}')
         lines.append(f'synchronize remote -delete "{local_dir}" "{remote_path}"{excludes}')
@@ -507,6 +463,14 @@ class WinSCPManager:
 # PUBLISH WORKFLOW
 # ====================================
 
+def website_projects() -> Tuple[List[Dict], Dict[str, str]]:
+    """Every website project, also an archived one: it can still be online. And their live addresses, by id."""
+    from invoice_manager.order_project_linker import get_website_url
+    from shared_project_db import ProjectDatabase
+    projects = [p for p in ProjectDatabase().get_all_projects(status="all") if website_family.is_website(p)]
+    return projects, {p["id"]: get_website_url(p) for p in projects}
+
+
 class PublishWorkflow:
     """Orchestrates the publish pipeline in a background thread."""
 
@@ -531,6 +495,7 @@ class PublishWorkflow:
 
         self._cancel = threading.Event()
         self._build = None          # npm, while it builds
+        self.keep = []              # folders online that belong to other sites (_validate)
 
     @staticmethod
     def steps_for(site_cfg: Dict) -> List[str]:
@@ -785,6 +750,18 @@ class PublishWorkflow:
             self._output("FTP credentials not configured. Open Settings to configure.")
             self._complete(False, "Validation failed: FTP not configured")
             return False
+        try:
+            self.keep = website_family.folders_to_keep(
+                self.site_key, self.config.config["sites"], *website_projects())
+        except website_family.SamePlace as other:
+            self._output(f"{self.site_key} and {other} have the same server, login and remote path in Settings. Publishing one "
+                         "would remove the other: give each its own remote path.")
+            self._complete(False, f"Nothing was uploaded: {other} is uploaded to the same folder. Change the remote path of one")
+            return False
+        except Exception as exc:
+            logger.exception("Could not read which sites are in this one's folder")
+            self._complete(False, f"Nothing was uploaded: couldn't check which other sites are in the same place ({exc})")
+            return False
         warning = protocol_warning(ftp_cfg.get("protocol", "ftp"))
         if warning:
             self._output(f"Note: {warning}")
@@ -857,17 +834,21 @@ class PublishWorkflow:
             self._output("(the last upload was cut off: comparing every file's size too)")
         if exclude_wiki:
             self._output("(excluding /brainii/ directory)")
+        if self.keep:
+            self._output("(leaving the other sites in there alone: " + ", ".join(f"/{name}/" for name in self.keep) + ")")
+        content = newest_export_file(export_dir)
 
         max_attempts = 3
         for attempt in range(1, max_attempts + 1):
             if attempt > 1:
                 self._output(f"Retry attempt {attempt}/{max_attempts} ...")
             script = self.winscp_mgr.build_upload_script(ftp_cfg, export_dir, remote_path, exclude_wiki,
-                                                         by_size_too=cut_off or attempt > 1)
+                                                         by_size_too=cut_off or attempt > 1, keep=self.keep)
             exit_code = self.winscp_mgr.execute_script(
                 winscp_path, script, on_output=self._output
             )
             if exit_code == 0:
+                self.site_cfg.update(published_at=time.time(), published_content=content)     # for the Overview
                 self._note_upload(False)
                 self._output("FTP upload completed")
                 return True
