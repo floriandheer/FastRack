@@ -5,6 +5,12 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.0] - 2026-12-25
+
+### Changed
+- **Photo has its own size slider.** With only *Photo* open, the slider above the projects sets the size of the photo covers, and of
+  the lines in the list, without changing the other categories. Both sizes are remembered, and start as they were.
+
 ## [0.22.2] - 2026-12-25
 
 ### Changed

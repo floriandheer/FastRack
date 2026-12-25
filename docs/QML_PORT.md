@@ -72,7 +72,7 @@ How everything has to look and work is in [UI.md](UI.md).
   only the names.
 - Photo on its own shows covers: the same card with its picture on top. `covers.py` picks one by itself, exports first, and keeps
   a small copy in the profile's `covers` folder (not in the profile backup). It never opens a photo that is only in the cloud.
-- The size of the cards is `card_width`.
+- The size of the cards is `card_width`, that of the timeline `list_scale`. Photo has its own: `photo_card_width` and `photo_list_scale`.
 - A tool without a window is a job in the bar at the bottom: `jobs.py` (what is running and how it went), `process.py` (the process:
   what it prints, and an end for it and all it started), `JobBar.qml` and `JobPanel.qml`. A tool is one when it is clicked with
   `direct_run`, or has `job` in `pipeline_categories.py`. It tells the bar more with `modules/shared_job.py`: how far it is, one line

@@ -78,7 +78,8 @@ def many(env):
 @pytest.fixture
 def grid(env, many):
     env.tracker.setSetting("view_mode", "grid")
-    env.tracker.setSetting("card_width", 260)
+    for key in ("card_width", "photo_card_width"):      # Photo has its own
+        env.tracker.setSetting(key, 260)
     env.hub.select("VISUAL", False)
     env.tracker.setSearch("Y202")
     QTest.qWait(80)
@@ -88,7 +89,8 @@ def grid(env, many):
     yield env.tracker
     env.tracker.sort_column, env.tracker.sort_reverse = "date", True
     env.tracker.setSearch("")
-    env.tracker.setSetting("card_width", 340)
+    for key in ("card_width", "photo_card_width"):
+        env.tracker.setSetting(key, 340)
     env.tracker.setSetting("view_mode", "list")
     assert env.warnings == []
 
@@ -393,3 +395,46 @@ def test_photo_projects_show_their_cover(env):
     finally:
         env.tracker.setSetting("view_mode", "list")
     assert env.warnings == []
+
+
+def test_photo_has_its_own_size(env, grid):
+    w, t = env.window, env.tracker
+    slider = lambda: next(i for i in items(w.contentItem(), lambda i: i.metaObject().className().startswith("SizeSlider")) if i.isVisible())
+    try:
+        for view, key, other, own in (("grid", "card_width", 300, 500), ("list", "list_scale", 100, 115)):
+            t.setSetting("view_mode", view)
+            size = lambda: t.cardWidth if view == "grid" else t.listScale
+            env.hub.select("VISUAL", False)
+            t.setSetting(key, other)
+            env.hub.select("PHOTO", False)
+            t.setSetting(key, own)
+            QTest.qWait(60)
+            assert size() == slider().property("value") == own
+            wide = on_screen(env)[0][2][0].width()
+            env.hub.select("VISUAL", False)
+            QTest.qWait(60)
+            assert size() == slider().property("value") == other
+            assert view == "list" or on_screen(env)[0][2][0].width() < wide
+            env.hub.select("PHOTO", True)           # both open: cards like the others, so their size
+            assert not t.showCovers and size() == other
+            kept = type(t.settings)()               # as after a restart
+            assert (kept.get(key), kept.get(f"photo_{key}")) == (other, own)
+    finally:
+        t.settings.set("photo_list_scale", 100)
+        t.settings.set("list_scale", 100)
+        env.hub.select("VISUAL", False)
+    assert env.warnings == []
+
+
+def test_photo_starts_with_the_size_it_had(env):
+    from project_commands import TrackerSettings
+    path = TrackerSettings().settings_path
+    before = path.read_text(encoding="utf-8")
+    try:
+        path.write_text(json.dumps({"card_width": 420}), encoding="utf-8")      # from before Photo had its own
+        settings = TrackerSettings()
+        assert settings.get("photo_card_width") == 420
+        settings.set("card_width", 280)             # the others move first: Photo stays
+        assert TrackerSettings().get("photo_card_width") == 420
+    finally:
+        path.write_text(before, encoding="utf-8")
