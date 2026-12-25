@@ -2814,8 +2814,8 @@ TROUBLESHOOTING
                 else:
                     existing_set = set(self._local_list_files(music_dest))
                 self._append_sync_text(f"Found {len(existing_set)} existing file(s) in destination\n\n")
-                # find counts in blocks of 512 bytes
-                too_large = self._any_case(self._adb_list_files(music_dest, f"-name cover.jpg -size +{COVER_MAX_BYTES // 512}")) if is_adb_mode else set()
+                # In bytes (c): in blocks, the find of a new Android says yes to every file
+                too_large = self._any_case(self._adb_list_files(music_dest, f"-name cover.jpg -size +{COVER_MAX_BYTES}c")) if is_adb_mode else set()
                 there = self._any_case(existing_set)
 
                 for i, (source_path, track_info) in enumerate(unique_tracks.items()):
