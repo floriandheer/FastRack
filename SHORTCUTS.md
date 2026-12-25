@@ -167,7 +167,7 @@ Data Manager, which have no such filters.
 | **A** | Move focus one panel left: side panel → tracker → last selected left panel |
 | **D** | Move focus one panel right: left panel → tracker → side panel (Selected Project / Selected Dataset) |
 
-**Note:** The category's tools and the list at the bottom are one list for the keys: Down goes on from the last category into them, and Up from the first row goes back to the categories. In the list at the bottom Left/Right choose Business or Data Manager; that changes only the list, Enter opens a row. When in the Project Tracker: W goes to the categories (top), S goes to the lists (bottom), and A returns to the last selected left panel.
+**Note:** The category's tools and the list at the bottom are one list for the keys: Down goes on from the last category into them, and Up from the first row goes back to the categories. In the list at the bottom Left/Right choose Business or Data Manager; that changes only the list, Enter opens a row, and Esc folds the list away (Shift+B or Shift+D brings it back). When in the Project Tracker: W goes to the categories (top), S goes to the lists (bottom), and A returns to the last selected left panel.
 
 **Side panel:** D from the tracker (or the Data Manager's map) moves into the side panel on the right, unfolding it if it was folded. It needs a selected project (or dataset); without one, D stays on the list. There W/S and Up/Down move through its buttons and links, Left/Right move between the ones sharing a row (Open folder | More), Enter clicks, Shift+Enter right-clicks (copy a path, open a tool's window), and A or Esc go back to the list. The panel of the Sandbox works the same.
 

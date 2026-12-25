@@ -5,6 +5,13 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.1] - 2026-12-25
+
+### Added
+- Press *Business* or *Data Manager* again to fold its list away. Then neither is chosen and the categories and their tools have the
+  room, without scrolling on a small screen. The page you are on stays, and FastRack remembers it. **Esc** in the list does the
+  same. Opening a page of Business or the Data Manager (**Shift+B**, **Shift+D**) shows its list again.
+
 ## [0.20.0] - 2026-12-25
 
 ### Added

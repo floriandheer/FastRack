@@ -1,22 +1,23 @@
 import QtQuick
 
-// The bottom of the sidebar, on every page (dock.py): two buttons that are one switch, and the list of the chosen one above them.
+// The bottom of the sidebar, on every page (dock.py): two buttons that are one switch, and the list of the chosen one above them, unless it is folded away.
 Item {
     id: dock
     required property var hub
     required property real room                 // the height of the whole sidebar: the tiles need some of it too
     property int current: -1
     readonly property var source: hub.dock
-    readonly property bool low: room < 660
+    readonly property bool low: room < 700
     signal picked(int index)
     objectName: "dock"
     visible: source.tiles.length > 0
     width: 268
-    height: visible ? list.height + 8 + buttons.height : 0
+    height: visible ? buttons.y + buttons.height : 0
 
     PlacesBox {
         id: list
         objectName: "dockList"
+        visible: dock.source.chosen !== ""
         title: dock.source.title; rows: dock.source.rows; active: dock.source.active; current: dock.current
         rowHeight: dock.low ? 30 : 38
         height: Math.min(full, Math.max(92, dock.room * 0.55 - buttons.height - 8))
@@ -25,7 +26,7 @@ Item {
     }
     Rectangle {
         id: buttons
-        y: list.height + 8
+        y: list.visible ? list.height + 8 : 0
         width: parent.width; height: dock.low ? 38 : 46; radius: 8
         color: Theme.raised
         border { width: 1; color: Theme.line }
@@ -53,9 +54,10 @@ Item {
                         id: area
                         anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        onEntered: dock.hub.set_hint("Show its list here. " + tile.modelData.shortcut + " opens it")
+                        function hint() { dock.hub.set_hint((tile.on ? "Fold its list away. " : "Show its list here. ") + tile.modelData.shortcut + " opens it") }
+                        onEntered: hint()
                         onExited: dock.hub.set_hint("")
-                        onClicked: m => { dock.source.choose(tile.modelData.key); if (m.button === Qt.RightButton) dock.source.openSettings(tile.modelData.key) }
+                        onClicked: m => { if (m.button === Qt.RightButton) dock.source.openSettings(tile.modelData.key); else { dock.source.press(tile.modelData.key); hint() } }
                     }
                 }
             }

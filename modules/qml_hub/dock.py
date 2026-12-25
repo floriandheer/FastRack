@@ -1,7 +1,7 @@
 """Business and the Data Manager, at the bottom of the sidebar on every page (Dock.qml).
 
-Two buttons that work as one switch: the one you choose has its list above them. The switch only changes the list, so the page
-stays as it is, with its project; a row of the list opens something. A page of Business or the Data Manager that opens in
+Two buttons that work as one switch: the one you choose has its list above them, and pressing it again folds that away. This only
+changes the list, so the page stays as it is, with its project; a row of the list opens something. A page of Business or the Data Manager that opens in
 another way (Shift+B, Ctrl+K, an invoice) brings its own list along.
 """
 from PySide6.QtCore import Property, QObject, Signal, Slot
@@ -19,7 +19,7 @@ class Dock(QObject):
 
     def __init__(self, hub):
         super().__init__(hub)
-        self._hub, self.tiles_, self.chosen_ = hub, [], hub.config_manager.config.get("sidebar_list", "")
+        self._hub, self.tiles_, self.chosen_ = hub, [], hub.config_manager.config.get("sidebar_list")       # "": folded away
         self._data = hub.tool_rows("DATA")
         self._shown = None
         hub.selectionChanged.connect(self._look)
@@ -30,8 +30,8 @@ class Dock(QObject):
     def put(self, tiles):
         """The buttons, without what Settings took off the sidebar."""
         self.tiles_ = tiles
-        if tiles and self.chosen_ not in [t["key"] for t in tiles]:
-            self.chosen_ = tiles[0]["key"]
+        if self.chosen_ != "" and self.chosen_ not in [t["key"] for t in tiles]:
+            self.chosen_ = tiles[0]["key"] if tiles else None
         self._look()
 
     def _look(self):
@@ -44,8 +44,22 @@ class Dock(QObject):
 
     @Slot(str)
     def choose(self, key):
-        if key == self.chosen_ or key not in [t["key"] for t in self.tiles_]:
-            return
+        if key != self.chosen_ and key in [t["key"] for t in self.tiles_]:
+            self._keep(key)
+
+    @Slot(str)
+    def press(self, key):
+        """A click on its button: its list, or that folded away when it shows already."""
+        if key == self.chosen_:
+            self.fold()
+        else:
+            self.choose(key)
+
+    @Slot()
+    def fold(self):
+        self._keep("")
+
+    def _keep(self, key):
         self.chosen_ = self._hub.config_manager.config["sidebar_list"] = key
         self._hub.config_manager._save_config()
         self._look()
@@ -54,7 +68,7 @@ class Dock(QObject):
     def step(self, by):
         """Left / Right in the list: the other one."""
         keys = [t["key"] for t in self.tiles_]
-        if keys:
+        if self.chosen_ in keys:
             self.choose(keys[max(0, min(len(keys) - 1, keys.index(self.chosen_) + by))])
 
     @Slot(str)
@@ -64,7 +78,7 @@ class Dock(QObject):
             self._hub.openSettings(key)
 
     def rows_(self):
-        if not self.tiles_:
+        if not self.tiles_ or not self.chosen_:
             return []
         if self.chosen_ == "BUSINESS":
             return [{**place, "hint": ""} for place in self._hub.business.places]
@@ -95,11 +109,11 @@ class Dock(QObject):
         if frame is not None:
             ref = getattr(frame, "ref", None)
             return ref[2] if ref and ref[0] == "DATA" and self.chosen_ == "DATA" else ""
-        if hub.view != self.chosen_.lower():
+        if not self.chosen_ or hub.view != self.chosen_.lower():
             return ""
         return MAP if self.chosen_ == "DATA" else "" if hub.business.apart else hub.business.active
 
     tiles = Property("QVariantList", lambda s: s.tiles_, notify=changed)
-    chosen = Property(str, lambda s: s.chosen_, notify=changed)
+    chosen = Property(str, lambda s: s.chosen_ or "", notify=changed)
     title = Property(str, lambda s: TITLES.get(s.chosen_, ""), notify=changed)
     rows = Property("QVariantList", rows_, notify=changed)

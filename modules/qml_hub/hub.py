@@ -115,6 +115,8 @@ class Hub(HubCommands, QObject):
         saved = self.session.categories
         self.session._categories = [k for k in saved if k in self._keys and k != HOME] or [
             HOME if HOME in saved and HOME in self._keys else self._fallback()]
+        if "sidebar_list" not in config and self.view in ("business", "data"):
+            self._dock.choose(self.primary)
         self._apply()
 
     def start(self):
@@ -307,6 +309,8 @@ class Hub(HubCommands, QObject):
     def _session_changed(self, change):
         if change == CHANGE_CATEGORIES:
             self._back = None
+            if self.view in ("business", "data"):
+                self._dock.choose(self.primary)
             self._apply()
             config = self.config_manager.config
             config["last_selected_category"], config["last_selected_categories"] = self.primary, self.session.categories
@@ -324,8 +328,6 @@ class Hub(HubCommands, QObject):
         self._creation.cancel()
         self._tools = self._build_tools()
         self.toolsChanged.emit()
-        if self.view in ("business", "data"):
-            self._dock.choose(self.primary)
         self._tracker.listing, self._overview.shown = self.view == "projects", self.view == "overview"
         creative = [CREATIVE_CATEGORIES[k]["category_key"] for k in self.session.categories if k in CREATIVE_CATEGORIES]
         if creative:

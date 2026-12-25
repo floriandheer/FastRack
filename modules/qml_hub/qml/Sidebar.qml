@@ -19,7 +19,7 @@ Item {
         readonly property bool inTools: panel === "tools" && tool < hub.tools.length
         width: parent.width; height: parent.height - (dock.visible ? dock.height + 28 : 0)
         clip: true
-        contentHeight: (box.visible ? box.y + box.height : side.y + side.height) + 16
+        contentHeight: (box.visible ? box.y + box.height : side.y + side.height) + 6
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar { policy: bar.contentHeight > bar.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff; width: 8 }
         onToolChanged: if (inTools) reveal()
@@ -117,7 +117,7 @@ Item {
                         width: toolRows.width
                         Text { visible: text !== ""; text: entry.modelData.header; color: Theme.muted; font.pixelSize: 12; topPadding: 6; bottomPadding: 4 }
                         Rectangle {
-                            width: toolRows.width; height: 38; radius: 5
+                            width: toolRows.width; height: dock.low ? 34 : 38; radius: 5
                             color: entry.here || toolArea.containsMouse ? Theme.hover : "transparent"
                             border { width: entry.here ? 2 : 0; color: Theme.accent }
                             Glyph { x: 8; anchors.verticalCenter: parent.verticalCenter; text: entry.modelData.icon; color: Theme.tint(entry.modelData.color); size: 16 }

@@ -566,10 +566,11 @@ def test_business_and_the_data_manager_at_the_bottom_are_one_switch(env):
     hub, w, dock = env.hub, env.window, env.hub.dock
     make(env, "WEB", name="StaysSelected")
     picked = env.tracker.selected
+    dock.choose("BUSINESS")
     names = lambda: [r["name"] for r in dock.rows]
     here = lambda: (hub.view, hub.session.categories, env.tracker.selected)
     was = here()
-    for key_, title, first in (("DATA", "TOOLS", "Data map"), ("BUSINESS", "BUSINESS", "Dashboard"), ("BUSINESS", "BUSINESS", "Dashboard")):
+    for key_, title, first in (("DATA", "TOOLS", "Data map"), ("BUSINESS", "BUSINESS", "Dashboard")):
         click(env, named(env, "tile_" + key_))
         assert dock.chosen == key_ and dock.title == title and names()[0] == first and dock.active == ""
         assert here() == was, "the switch only changes the list"
@@ -587,6 +588,55 @@ def test_business_and_the_data_manager_at_the_bottom_are_one_switch(env):
     assert hub.view == "business" and dock.chosen == "BUSINESS"
     hub.select("WEB", False)
     assert dock.chosen == "BUSINESS" and env.tracker.selected == picked
+    assert env.warnings == []
+
+
+def test_pressing_the_chosen_one_again_folds_its_list_away(env):
+    from qml_hub.dock import Dock
+    hub, w, dock = env.hub, env.window, env.hub.dock
+    saved = lambda: hub.config_manager.config["sidebar_list"]
+    hub.select("WEB", False)
+    dock.choose("BUSINESS")
+    QTest.qWait(40)
+    open_height = named(env, "dock").height()
+    click(env, named(env, "tile_BUSINESS"))
+    QTest.qWait(40)
+    assert dock.chosen == saved() == "" and dock.rows == [] and named(env, "dockList") is None
+    assert named(env, "dock").height() < open_height / 4 and hub.view == "projects"
+    size = w.width(), w.height()
+    w.resize(1200, 740)                                     # a small laptop: the longest list of tools fits without scrolling
+    hub.select("AUDIO", False)
+    QTest.qWait(80)
+    log_was = hub.logOpen
+    hub.setLogOpen(False)
+    QTest.qWait(80)
+    below, tools = named(env, "dock"), named(env, "tools")
+    assert tools.mapToItem(below.parentItem(), QPointF(0, tools.height())).y() < below.y()
+    hub.setLogOpen(log_was)
+    w.resize(*size)
+    hub.select("WEB", False)
+    again = Dock(hub)                                       # FastRack starts again
+    again.put(dock.tiles)
+    assert again.chosen == "" and again.rows == []
+    hub.sidebarChanged()
+    hub.refreshTools()
+    assert dock.chosen == ""
+    key(env, Qt.Key_Down)                                   # there is no list to go to
+    assert w.property("panel") != "tools" and w.property("tool") == 0
+    click(env, named(env, "tile_DATA"))
+    assert dock.chosen == saved() == "DATA" and hub.view == "projects"
+
+    key(env, Qt.Key_B, Qt.ShiftModifier)                    # its page brings its list along, and it folds there too
+    assert dock.chosen == "BUSINESS"
+    click(env, named(env, "tile_BUSINESS"))
+    hub.settingsChanged()
+    assert dock.chosen == "" and hub.view == "business"
+    key(env, Qt.Key_D, Qt.ShiftModifier)
+    w.setProperty("tool", 0)
+    w.enter("tools")
+    key(env, Qt.Key_Escape)
+    assert dock.chosen == "" and hub.view == "data" and w.property("panel") == "categories"
+    dock.choose("BUSINESS")
     assert env.warnings == []
 
 
