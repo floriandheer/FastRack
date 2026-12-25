@@ -163,7 +163,13 @@ One panel (phase 2 of [UI.md](UI.md), 0.10.0; invoices get it in phase 4)
 Tools (phase 3 of [UI.md](UI.md), from 0.12.0 on)
 - [x] the frame: inside the hub, popped out, its job, Stop, coming back to it (`test_qml_frames.py`)
 - [x] Photo: Import from card, RAW Cleanup; Darktable, IrfanView and Affinity as jobs (`test_qml_frames.py`, `test_trash.py`)
-- [ ] Traktor, PowerAmp (how many songs it removes, and a question when that is a lot), Print Notes, then the rest
+- [x] Traktor and PowerAmp, with how many songs it removes and a question when that is a lot (`test_qml_music.py`)
+- [x] Print Notes and Receipts, with the paper beside the list (`test_qml_paper.py`)
+- [x] Import Recording, MusicBee Cleanup, Resolume Sync, Add Text to Image Metadata (`test_qml_more_tools.py`)
+- [x] Sync to Cloud, Global Cleanup, Software Config Sync, Software Launcher (`test_qml_computer.py`)
+- [x] Backup Manager, WP Backup, Laragon Workspace Manager (`test_qml_web_tools.py`), Channels (`test_qml_channel_tools.py`)
+- [x] Syncthing, Quick Write and Obsidian as jobs; Publish, Display Profiles, Format Genres and Format Titles: name, words and button place
+- [ ] with the real things: the Recycle Bin and the Trash, a phone, a USB drive, the NAS, the receipt printer, rclone, Laragon, Traktor, MusicBee
 
 Finish
 - [x] README, full suite with system Python, timings on a locked screen

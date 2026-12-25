@@ -72,7 +72,7 @@ Layer 3: Item Navigation (Arrows + Enter)
 Layer 4: Quick Actions (context-sensitive)
 ├── R = The green button of what is selected
 ├── J = The jobs in the bar at the bottom
-├── In a tool: Space = choose, Ctrl+A = all or none, Enter = open the file, Left/Right = export or import, R = its button, Ctrl+D = pop out, Esc = back
+├── In a tool: Space = choose, Ctrl+A = all or none, / = search the list, F5 = look again, Enter = open the file, Left/Right = export or import, R = its button, Ctrl+D = pop out, Esc = back
 ├── Ctrl+N = New project (requires selected category)
 ├── G or 0 = Open folder (requires selected category)
 ├── N or . = Open notes (requires selected category)

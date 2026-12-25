@@ -44,6 +44,7 @@ def test_backups_of_a_website(env, shop, tmp_path, monkeypatch, bar):
     monkeypatch.setattr(publish.WebPublishConfig, "get_site_config", lambda self, key: {"export_dir": str(folder / "03_Publish")})
     frame = opened(env, ("WEB", None, "website_backups"), project)
     assert words(env, "toolTitle") == "Backup Manager" and words(env, "toolGo") == "Back up both"
+    assert named(env, "toolSides") is not None and named(env, "toolSettings") is None, "two sides, and nothing to set on this one"
     frame.tick("pub")
     assert words(env, "toolGo") == "Back up the site"
     frame.tick("pub")

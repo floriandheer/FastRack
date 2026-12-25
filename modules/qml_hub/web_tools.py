@@ -196,7 +196,8 @@ class LaragonWorkspace(Frame):
                 if p["status"] != "junction":
                     category = "personal" if name in laragon.PERSONAL_SITES else values["place"]
                     links[name] = {"name": name, "target": tool.compute_target_path(name, category), "category": category}
-                    rows.append(row(name, name, f"goes to {links[name]['target']}", path=p["path"]))
+                    target = links[name]["target"]
+                    rows.append(row(name, name, f"{target} is there already, so it can't move" if os.path.exists(target) else f"goes to {target}", path=p["path"]))
         else:
             for name, saved_ in known.items():
                 if saved_.get("target") and name not in there and name not in wrong:

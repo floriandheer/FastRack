@@ -12,6 +12,7 @@ import sys
 import datetime
 import subprocess
 
+import shared_job
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from rack_settings import get_rack_settings, join_native_path
 from workstation_apps import load_apps, resolve_exe_path
@@ -45,11 +46,13 @@ def main() -> int:
         print(f"Created {file_path} - LibreOffice wasn't found, "
               "opening with the default app instead.", file=sys.stderr)
         open_path(file_path)
+        shared_job.result(f"Made {os.path.basename(file_path)} in {write_dir}")
         return 0
 
     subprocess.Popen([exe, file_path], creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
-                      close_fds=True)
+                      close_fds=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     print(f"Opened {file_path} in LibreOffice Writer")
+    shared_job.result(f"Made {os.path.basename(file_path)} in {write_dir}")
     return 0
 
 

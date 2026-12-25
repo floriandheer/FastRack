@@ -62,7 +62,7 @@ def test_a_project_on_a_website(env, ch, tmp_path, monkeypatch, bar):
 
 def test_images_to_post(env, ch, bar):
     import PipelineScript_Business_Channels as tool
-    shoot = make(env, "PHOTO", location="Zele")
+    shoot = make(env, "PHOTO", location="Zele", activity="Walk")
     files(Path(shoot["path"]) / "_aff", one_dot_jpg=1, two_dot_jpg=1)
     frame = shown(env, ("BUSINESS", "Channels", "channel_social"))
     assert [r["name"] for r in frame.rows.rows] == ["one.jpg", "two.jpg"] and words(env, "toolGo") == "Mark as posted"
@@ -86,3 +86,10 @@ def test_from_a_project(env, ch):
     env.hub.frames.open(("BUSINESS", "Channels", "channel_portfolio"), project)
     settled(env.hub.frames.current)
     assert words(env, "toolGo") == "Publish 1 project"
+
+
+def test_a_tool_without_anything_to_choose(env):
+    """No window of its own, so the bar says how it went."""
+    from ui_pipeline_categories import all_tool_refs
+    env.hub.use(next(ref for ref, _label in all_tool_refs() if ref[2] == "quick_write"))
+    assert Program.started and Program.started[-1].command[-1].endswith("PipelineScript_Write_QuickWrite.py")

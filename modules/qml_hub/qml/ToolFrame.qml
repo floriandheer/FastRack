@@ -43,7 +43,7 @@ FocusScope {
         }
         Rectangle {
             Layout.fillWidth: true
-            visible: page.frame.options.length > 0
+            visible: page.frame.options.length > 0 || page.frame.sides.length > 0 || page.frame.summary !== ""
             implicitHeight: settings.height + 16
             radius: 8; color: Theme.card
             border.color: Theme.line
@@ -56,10 +56,10 @@ FocusScope {
                     width: parent.width; height: 30
                     Text { objectName: "toolSettled"; anchors { left: sides.visible ? sides.right : parent.left; leftMargin: sides.visible ? 12 : 0; right: fold.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                            elide: Text.ElideMiddle; textFormat: Text.PlainText; text: page.frame.summary; color: Theme.fg; font.pixelSize: 13 }
-                    MouseArea { anchors { fill: parent; rightMargin: fold.width } cursorShape: Qt.PointingHandCursor; onClicked: page.unfold(!page.unfolded) }
+                    MouseArea { enabled: fold.visible; anchors { fill: parent; rightMargin: fold.width } cursorShape: Qt.PointingHandCursor; onClicked: page.unfold(!page.unfolded) }
                     Segments { id: sides; objectName: "toolSides"; visible: page.frame.sides.length > 0; enabled: !page.frame.running; opacity: enabled ? 1 : 0.5
                                options: page.frame.sides; value: page.frame.now.side || ""; onPicked: key => { page.frame.put("side", key); page.start() } onHinted: t => page.hub.set_hint(t) }
-                    FlatButton { id: fold; objectName: "toolSettings"; activeFocusOnTab: true; focused: activeFocus; anchors.right: parent.right; text: "Settings  " + (page.unfolded ? "\u25b2" : "\u25bc")
+                    FlatButton { id: fold; objectName: "toolSettings"; visible: page.frame.options.length > 0; activeFocusOnTab: visible; focused: activeFocus; anchors.right: parent.right; text: "Settings  " + (page.unfolded ? "\u25b2" : "\u25bc")
                                  Keys.onSpacePressed: page.unfold(!page.unfolded); Keys.onReturnPressed: page.unfold(!page.unfolded); onClicked: page.unfold(!page.unfolded) }
                 }
                 Repeater {

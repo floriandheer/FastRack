@@ -13,7 +13,7 @@ The Laragon environment (`etc/` and `usr/`) is backed up separately, as a distin
 | Module | What it backs up | Format |
 |---|---|---|
 | **Backup Manager** | Local website development files and SQL for WordPress | `dev_<project>_*.zip` |
-| **Publish Static Site** | Published static-site exports sent to FTP | `pub_<site>_*.zip` (local) |
+| **Publish** | Published static-site exports sent to FTP | `pub_<site>_*.zip` (local) |
 | **WordPress Dev Backup** (this) | WP site files + database, Laragon env | `dev_<site>_*.zip`, `env_laragon_*.zip` |
 
 ## Prerequisites

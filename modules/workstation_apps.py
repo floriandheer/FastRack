@@ -700,9 +700,9 @@ def launch_app(name: str) -> Optional[str]:
         DETACHED_PROCESS = 0x00000008
         CREATE_NEW_PROCESS_GROUP = 0x00000200
         subprocess.Popen([exe], creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP,
-                         close_fds=True, cwd=os.path.dirname(exe) or None)
+                         close_fds=True, cwd=os.path.dirname(exe) or None, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
-        subprocess.Popen([exe], start_new_session=True, close_fds=True)
+        subprocess.Popen([exe], start_new_session=True, close_fds=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     return None
 
 

@@ -240,12 +240,12 @@ def test_run_again_on_the_overview(env, projects):
     strip = env.window.findChild(QObject, "runAgain")
     assert not strip.isVisible()
     env.tracker.runAction(projects["hobo"]["id"], "vitepress_build")
-    env.hub.run_script("DATA", "global_cleanup")
+    env.hub.run_script("DATA", "format_genres")
     until(lambda: env.ran)
     env.hub.run_script("AUDIO", "sync_playlists", "DJ", direct_run=True)
     assert [(r["name"], r["about"]) for r in env.hub.recents.rows] == [
-        ("Traktor Music Sync", ""), ("Global Cleanup", ""), ("Build", "Hobo Shop")]
-    assert env.ran == ["PipelineScript_Global_Cleanup"], "it has a window"
+        ("Traktor Music Sync", ""), ("Format Genres", ""), ("Build", "Hobo Shop")]
+    assert env.ran == ["PipelineScript_Audio_FormatGenres"], "it has a window"
     for program in Program.started:
         program.finish()
     count = len(Program.started)
@@ -254,7 +254,7 @@ def test_run_again_on_the_overview(env, projects):
     assert len(Program.started) == count + 1 and "--build" in Program.started[-1].command
     assert env.hub.recents.rows[0]["name"] == "Build"                   # each only once, the last one first
     saved = json.loads((Path(os.environ["FASTRACK_APPDATA"]) / "config.json").read_text(encoding="utf-8"))["recent_tools"]
-    assert [s["tool"][2] for s in saved] == ["vitepress_build", "sync_playlists", "global_cleanup"]
+    assert [s["tool"][2] for s in saved] == ["vitepress_build", "sync_playlists", "format_genres"]
 
 
 def test_a_tool_that_moved_is_still_there_once(env):

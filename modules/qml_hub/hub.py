@@ -356,17 +356,18 @@ class Hub(HubCommands, QObject):
         return category, sub, key
 
     def _start_tool(self, ref, script, args, config, direct_run):
-        """One click on its name runs it with the last choices: a job in the bar at the bottom. Everything else has a window."""
+        """One click on its name runs it with the last choices, or it has nothing to choose: a job in the bar at the bottom.
+        Everything else has a page or a window."""
         if not direct_run and has_frame(script):
             self._frames.open(self._saved_ref(ref))
             return
-        if not direct_run:
+        if not direct_run and not script.get("job"):
             super()._start_tool(ref, script, args, config, direct_run)
             return
         job = self._jobs.start("/".join(filter(None, self._saved_ref(ref))), script["name"], tool_command(script["path"], *args, python=console_python()),
                                icon=script["icon"], color=CATEGORIES[PIPELINE_CATEGORIES[ref[0]]["category_key"]]["color"],
                                env=config.get("env_vars"), again=lambda: self.run_script(*ref, direct_run=True),
-                               window=lambda _args: self.run_script(*ref))
+                               window=None if script.get("job") else lambda _args: self.run_script(*ref))
         self._frames.join(job)
 
     def _open_for_job(self, path, args):

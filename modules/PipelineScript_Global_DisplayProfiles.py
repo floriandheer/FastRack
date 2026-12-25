@@ -67,16 +67,16 @@ class DisplayProfilesManager(FormKeyboardMixin):
                               bd=0, padx=10, pady=4)
         bar = tk.Frame(c, bg=FORM_COLORS["bg"])
         bar.pack(fill=tk.X, padx=8, pady=(6, 2))
-        for text, cmd in (("Save New Calibration…", self._save_calibration),
+        for text, cmd in (("Save new calibration…", self._save_calibration),
                           ("Identify", self._identify),
-                          ("Edit Display…", self._edit_display),
-                          ("Reload Curves", self._reload_curves),
-                          ("Clean Up…", self._cleanup),
+                          ("Rename…", self._edit_display),
+                          ("Load curves again", self._reload_curves),
+                          ("Clean up…", self._cleanup),
                           ("Refresh", self.refresh)):
             make_button(bar, text=text, command=cmd, **self.btn_style).pack(side=tk.LEFT, padx=2)
-        for text, cmd in (("Open Color Folder", lambda: open_path(dp.color_directory())),
-                          ("Windows Color Management", self._open_colorcpl),
-                          ("Run Spyder", self._run_spyder)):
+        for text, cmd in (("Open folder", lambda: open_path(dp.color_directory())),
+                          ("Windows color settings", self._open_colorcpl),
+                          ("Start Spyder", self._run_spyder)):
             make_button(bar, text=text, command=cmd, **self.btn_style).pack(side=tk.RIGHT, padx=2)
 
         self._configure_tree_style()
@@ -121,15 +121,15 @@ class DisplayProfilesManager(FormKeyboardMixin):
         self.prof_tree.tag_configure("archived", foreground=FORM_COLORS["text_dim"])
 
         pbar = tk.Frame(c, bg=FORM_COLORS["bg"])
-        pbar.pack(fill=tk.X, padx=8, pady=(4, 2))
-        make_button(pbar, text="Use This Profile", command=self._use_profile,
-                    **self.btn_style).pack(side=tk.LEFT, padx=2)
-        make_button(pbar, text="Show in Folder", command=self._show_profile,
-                    **self.btn_style).pack(side=tk.LEFT, padx=2)
+        pbar.pack(fill=tk.X, padx=8, pady=8, side=tk.BOTTOM, before=prof_frame)
+        green = {**self.btn_style, "bg": "#238636", "fg": "#ffffff", "activebackground": "#2ea043", "activeforeground": "#ffffff",
+                 "font": ("Segoe UI", 10, "bold"), "padx": 14, "pady": 7}
+        make_button(pbar, text="Use this profile", command=self._use_profile, **green).pack(side=tk.RIGHT, padx=2)
+        make_button(pbar, text="Show in folder", command=self._show_profile, **self.btn_style).pack(side=tk.RIGHT, padx=8)
 
         log_frame = tk.LabelFrame(c, text="Log", bg=FORM_COLORS["bg"], fg=FORM_COLORS["text_dim"],
                                   font=("Segoe UI", 9))
-        log_frame.pack(fill=tk.X, padx=8, pady=(2, 8))
+        log_frame.pack(fill=tk.X, padx=8, pady=(6, 0), side=tk.BOTTOM, before=prof_frame)
         self.log_text = tk.Text(log_frame, height=6, bg=FORM_COLORS["bg_input"], fg=FORM_COLORS["text"],
                                 insertbackground=FORM_COLORS["text"], font=("Consolas", 9), bd=0, wrap=tk.WORD)
         self.log_text.pack(fill=tk.X, padx=4, pady=4)
@@ -206,7 +206,7 @@ class DisplayProfilesManager(FormKeyboardMixin):
                 self._log(f"{label}: its active profile was made for another monitor (cables swapped?). "
                           "Pick this monitor's own profile below.")
             elif status == "Not saved yet":
-                self._log(f"{label}: '{self.active[d.stable_id]}' isn't saved yet — use Save New Calibration "
+                self._log(f"{label}: '{self.active[d.stable_id]}' isn't saved yet: use Save new calibration "
                           "so it gets a dated name and an archived copy.")
 
     def _selected_display(self) -> Optional[dp.Display]:
@@ -344,7 +344,7 @@ class DisplayProfilesManager(FormKeyboardMixin):
             return
         settings = self.store.settings_for(d)
         win = tk.Toplevel(self.root)
-        win.title("Edit Display")
+        win.title("Rename display")
         win.configure(bg=FORM_COLORS["bg"])
         win.transient(self.root)
         win.resizable(False, False)
@@ -451,7 +451,7 @@ class DisplayProfilesManager(FormKeyboardMixin):
             return
         try:
             os.startfile(exe)
-            self._log("Started Spyder. When it's done, come back and press Save New Calibration "
+            self._log("Started Spyder. When it's done, come back and press Save new calibration "
                       "for each monitor you calibrated.")
         except OSError as exc:
             self._log(f"Could not start Spyder: {exc}")

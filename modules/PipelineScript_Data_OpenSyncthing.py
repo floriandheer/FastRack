@@ -22,6 +22,7 @@ import urllib.request
 import webbrowser
 import xml.etree.ElementTree as ET
 
+import shared_job
 from shared_appdata import get_appdata_path
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_json_store import read_json, write_json
@@ -134,16 +135,19 @@ def main() -> int:
             find_exe()  # learn the exe path while it's running, for next time
         webbrowser.open(url)
         print(f"Syncthing is running - opened {url}")
+        shared_job.result("Opened in the browser")
         return 0
 
     if MAC:
         if subprocess.call(["open", "-g", "-a", "Syncthing"]):
+            shared_job.problem("Syncthing isn't in Applications. Get it from syncthing.net")
             print("Syncthing isn't in Applications. Get it from https://syncthing.net/downloads/", file=sys.stderr)
             return 1
         print("Starting Syncthing...")
     else:
         exe = find_exe() or ask_for_exe()
         if not exe:
+            shared_job.problem("Syncthing isn't on this computer. Install it, or choose syncthing.exe when asked")
             print("Couldn't find syncthing.exe. Install it via Software Launcher / winget, "
                   "or pick the exe when asked.", file=sys.stderr)
             return 1
@@ -155,14 +159,17 @@ def main() -> int:
         )
         print(f"Starting Syncthing ({exe})...")
 
+    shared_job.progress(0, 0, "Starting Syncthing")
     deadline = time.time() + START_TIMEOUT
     while time.time() < deadline:
         if is_running(url):
             webbrowser.open(url)
             print(f"Syncthing started - opened {url}")
+            shared_job.result("Started, and opened in the browser")
             return 0
         time.sleep(0.5)
 
+    shared_job.problem(f"Syncthing was started, but its page doesn't answer at {url}")
     print(f"Syncthing was started but its web UI didn't answer at {url} "
           f"within {START_TIMEOUT}s.", file=sys.stderr)
     return 1

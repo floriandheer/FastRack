@@ -486,7 +486,7 @@ def test_genres_on_the_clipboard(ran):
 from PySide6.QtGui import QGuiApplication
 board = QGuiApplication.clipboard()
 board.setText("House, deep house / Techno|house")
-click(find("Format Clipboard Now"))
+click(find("Format clipboard"))
 report["once"] = board.text()
 board.setText("Jazz / Soul")
 until(lambda: board.text() == "Jazz;Soul" or board.text() == "Jazz; Soul", "the clipboard to be put right by itself")

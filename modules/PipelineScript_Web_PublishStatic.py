@@ -1369,10 +1369,10 @@ class PublishStaticUI:
         self.status_var = tk.StringVar(value="Ready")
         status_bar = tk.Label(self.root, textvariable=self.status_var, bg=colors["border"],
                               fg=colors["fg_dim"], anchor=tk.W, padx=10, font=("Arial", 9))
-        status_bar.pack(fill=tk.X, side=tk.BOTTOM)
+        status_bar.pack(fill=tk.X, side=tk.BOTTOM, before=output_frame)
 
         bottom = tk.Frame(self.root, bg=colors["bg"])
-        bottom.pack(fill=tk.X, side=tk.BOTTOM, padx=12, pady=(0, 10), before=output_frame)
+        bottom.pack(fill=tk.X, side=tk.BOTTOM, padx=12, pady=10, before=output_frame)
         self.start_btn = make_button(bottom, text="Publish", command=self._start_publish,
                                      bg="#27ae60", fg="white", font=("Arial", 10, "bold"),
                                      relief=tk.FLAT, padx=15)
