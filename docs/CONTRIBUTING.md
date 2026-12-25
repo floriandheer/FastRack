@@ -69,8 +69,8 @@ What it does without drawing anything:
 
 **Settings**: the page is [settings.py](../modules/qml_hub/settings.py) (saving, undo, search) and
 [SettingsPage.qml](../modules/qml_hub/qml/SettingsPage.qml); what is on it is one class per section in
-[settings_pages.py](../modules/qml_hub/settings_pages.py). These do the work behind some sections, and are the old window
-([ui_settings_dialog.py](../modules/ui_settings_dialog.py)) that More… still opens:
+[settings_pages.py](../modules/qml_hub/settings_pages.py). These do the work behind some sections, and were the old window
+([ui_settings_dialog.py](../modules/ui_settings_dialog.py)), which goes in phase 5:
 
 | Section | Behind it |
 | --- | --- |

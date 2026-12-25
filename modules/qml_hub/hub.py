@@ -483,7 +483,7 @@ class Hub(HubCommands, QObject):
             page.go_to(tab or category.lower())
 
     def openSettingsWindow(self, category):
-        """The window it was before, until phase 5 (docs/UI.md): of a category, or FastRack's own ("")."""
+        """The window it was before, which nothing opens any more: phase 5 (docs/UI.md) takes it away. Of a category, or FastRack's own ("")."""
         if self._settings_window is not None and self._settings_window.winfo_exists():
             self._settings_window.lift()
             return

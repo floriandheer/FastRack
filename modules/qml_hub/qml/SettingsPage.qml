@@ -62,7 +62,6 @@ FocusScope {
                 color: ({good: Theme.good, error: Theme.error, warning: Theme.warning})[page.frame.tone] || Theme.muted; font.pixelSize: 13
             }
             FlatButton { objectName: "settingsUndo"; visible: page.frame.undoes !== ""; text: "Undo"; hint: "Back as it was: " + page.frame.undoes + " (Ctrl+Z)"; onHinted: t => page.hub.set_hint(t); onClicked: page.frame.undo() }
-            FlatButton { objectName: "settingsMore"; text: "More\u2026"; hint: "The Settings window as it was before"; onHinted: t => page.hub.set_hint(t); onClicked: page.frame.more() }
         }
         RowLayout {
             spacing: 14

@@ -384,11 +384,13 @@ def test_light_and_dark_mode(env):
     scheme = QGuiApplication.styleHints().colorScheme
     dark, had = env.window.color().name(), scheme()
     assert dark == "#0d1117" and not env.hub.light
-    switch = env.window.findChild(QQuickItem, "theme")
-    assert switch.property("text") == "Light mode"
+    assert env.window.findChild(QQuickItem, "theme") is None, "it is in Settings, and in Ctrl+K"
     try:
-        click(env, switch)
-        assert env.hub.light and switch.property("text") == "Dark mode"
+        env.hub.openSettings("", "General")
+        env.hub.frames.settings.put("general/light", "light", "light")
+        env.hub.frames.settings.close()
+        QTest.qWait(20)
+        assert env.hub.light
         assert env.window.color().lightnessF() > 0.9
         assert ConfigManager().config["qml_light"] is True      # the next start is light too
         if QGuiApplication.platformName() == "windows":         # the title bars

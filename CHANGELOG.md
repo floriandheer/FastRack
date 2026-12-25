@@ -10,7 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Settings is one page in FastRack**, in the look of the tools, and no window any more. Each change is saved at once, and
   **Undo** (Ctrl+Z) takes it back as long as the page is open. It opens over the tool you have open, and Back shows that again.
-  Nothing moves: the same files hold the settings. The window as it was is still under **More…**
+  Nothing moves: the same files hold the settings. Everything in the old
+  window is on the page.
+- **Dark or light** is in Settings > General, and in Ctrl+K (type "light"). The button at the top is gone.
 - **Search in Settings** (press **/**): "ableton", "archive", "backup". It looks in every section.
 - *Software Defaults* is called **Software versions**, *Pipeline* is **Sidebar**, and what a new computer needs has its own
   section, **Setup**.

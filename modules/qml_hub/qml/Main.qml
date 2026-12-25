@@ -214,7 +214,6 @@ ApplicationWindow {
             }
             Item { Layout.fillWidth: true }
             FlatButton { text: "Refresh"; hint: "Refresh what's on screen (F5)"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.refresh() }
-            FlatButton { objectName: "theme"; text: Theme.light ? "Dark mode" : "Light mode"; hint: "Switch between dark and light colours"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.setLight(!root.hub.light) }
             FlatButton { text: "Settings"; hint: "Settings (Ctrl+,)"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.openSettings("") }
             FlatButton { text: "Help"; hint: "Keyboard shortcuts (F1)"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.openHelp() }
             FlatButton { objectName: "exit"; visible: root.visibility === Window.FullScreen; text: "Exit"; base: Theme.close; onClicked: root.close() }

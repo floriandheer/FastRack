@@ -33,7 +33,7 @@ How everything has to look and work is in [UI.md](UI.md).
 - Business can have a window of its own: "Pop out" in its top bar, or Ctrl+D, moves the one Invoice Manager to `BusinessWindow.qml`
   and back, with whatever is being typed in it. Its place is remembered (`business_window`). What is opened from a window with
   `isPage` belongs to that window and opens on its screen (`_host` in `tkqt.py`).
-- Light mode: the button in the header, remembered as `qml_light`. Every colour of the pages is in `Theme.qml`, once per mode; don't
+- Light mode: in Settings > General and in Ctrl+K, remembered as `qml_light`. Every colour of the pages is in `Theme.qml`, once per mode; don't
   write one anywhere else. Colours from Python (categories, the windows on `tkqt.py`) are always the dark ones, and QML converts
   them where it draws them: `Theme.surface` (backgrounds), `ink` (text), `tint` (icons), `over` (text on a background from Python).
   The tools read the mode from `config.json` and follow a switch while they are open.
@@ -106,7 +106,7 @@ How everything has to look and work is in [UI.md](UI.md).
   a section is a class in `settings_pages.py` that says in `rows()` what there is. So a new setting is one `row()` and a line in
   `put()`. What can take long (a drive that is off, the registry, PowerShell) goes through `known()`, on a thread. What the rest of the hub has
   to read again, it reads when the page closes (`Hub.settingsChanged`); the sidebar changes at once. The old window
-  (`Hub.openSettingsWindow`) is under More… until phase 5; the page still uses its `ui_settings_*.py` for what starts in a console,
+  (`Hub.openSettingsWindow`) isn't opened by anything any more and goes in phase 5; the page still uses its `ui_settings_*.py` for what starts in a console,
   installs or edits a list.
 - Files are deleted with `shared_trash.to_trash()`: the Recycle Bin, or the Trash on a Mac. Never `os.remove` what is the user's.
 

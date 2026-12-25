@@ -238,11 +238,6 @@ class Settings(QObject):
         self.hub.frames.close(self)
 
     @Slot()
-    def more(self):
-        self.close()
-        self.hub.openSettingsWindow("")
-
-    @Slot()
     def go(self):
         """R does the green button of a tool. Here is none."""
 
