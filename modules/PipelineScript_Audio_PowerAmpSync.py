@@ -725,7 +725,14 @@ class MusicPlan:
         return wanted
 
     def _not_wanted(self, existing, wanted: set) -> List[str]:
-        return [f for f in existing if os.path.basename(f).lower() not in self.COVERS and f not in wanted]
+        """An "Artist" on the phone and an "ARTIST" in the library are one folder there: deleting the one deletes the other."""
+        wanted = self._any_case(wanted)
+        return [f for f in existing if os.path.basename(f).lower() not in self.COVERS and f.lower() not in wanted]
+
+    @staticmethod
+    def _any_case(files) -> set:
+        """To compare paths as Android, Windows and a Mac do: upper and lower case are the same file."""
+        return {f.lower() for f in files}
 
     def _is_a_lot(self, extra: int, existing: int) -> bool:
         return (extra > self.MANY_FILES and extra > existing * self.MANY_FRACTION
@@ -2439,7 +2446,7 @@ TROUBLESHOOTING
 
     def _ensure_cover_art_adb(self, source_path: str, dest_dir: str, relative_dest_key: str,
                                existing_set: set, processed_dirs: set, too_large: set) -> bool:
-        """The same on the phone. existing_set is what is there, too_large the covers PowerAmp skips.
+        """The same on the phone. existing_set is what is there, too_large the covers PowerAmp skips, both from _any_case().
 
         Also called when the song itself was skipped as already there: a cover that failed once, or
         that an earlier version pushed too large, would otherwise never be put right.
@@ -2448,7 +2455,7 @@ TROUBLESHOOTING
             return False
         processed_dirs.add(dest_dir)
 
-        cover_rel = (os.path.dirname(relative_dest_key) + '/cover.jpg').lstrip('/')
+        cover_rel = (os.path.dirname(relative_dest_key) + '/cover.jpg').lstrip('/').lower()
         if cover_rel in existing_set and cover_rel not in too_large:
             return False
 
@@ -2456,8 +2463,7 @@ TROUBLESHOOTING
             cover = os.path.join(tmp, "cover.jpg")
             if self._make_cover(source_path, cover):
                 success, error = self._adb_push(cover, dest_dir + '/cover.jpg')
-                if not success:
-                    self._append_sync_text(f"Cover not pushed: {cover_rel}: {error}\n")
+                self._append_sync_text(f"Cover added: {cover_rel}\n" if success else f"Cover not pushed: {cover_rel}: {error}\n")
                 return success
         self._append_sync_text(f"No cover found: {os.path.dirname(source_path)}\n")
         return False
@@ -2809,7 +2815,8 @@ TROUBLESHOOTING
                     existing_set = set(self._local_list_files(music_dest))
                 self._append_sync_text(f"Found {len(existing_set)} existing file(s) in destination\n\n")
                 # find counts in blocks of 512 bytes
-                too_large = set(self._adb_list_files(music_dest, f"-name cover.jpg -size +{COVER_MAX_BYTES // 512}")) if is_adb_mode else set()
+                too_large = self._any_case(self._adb_list_files(music_dest, f"-name cover.jpg -size +{COVER_MAX_BYTES // 512}")) if is_adb_mode else set()
+                there = self._any_case(existing_set)
 
                 for i, (source_path, track_info) in enumerate(unique_tracks.items()):
                     if not self.syncing:
@@ -2855,13 +2862,13 @@ TROUBLESHOOTING
                         dest_dir = os.path.dirname(dest_path)
 
                         # ADB mode: O(1) check against the pre-scanned set
-                        if skip_existing and relative_dest_key in existing_set:
+                        if skip_existing and relative_dest_key.lower() in there:
                             skipped_count += 1
                             # Still check for cover art even though the audio
                             # itself is skipped - see _ensure_cover_art_adb.
                             if dest_dir not in processed_cover_dirs:
                                 if self._ensure_cover_art_adb(source_path, dest_dir, relative_dest_key,
-                                                               existing_set, processed_cover_dirs, too_large):
+                                                               there, processed_cover_dirs, too_large):
                                     covers_count += 1
                             continue
 
@@ -2901,11 +2908,11 @@ TROUBLESHOOTING
                         # Handle cover art for ADB
                         if dest_dir not in processed_cover_dirs:
                             if self._ensure_cover_art_adb(source_path, dest_dir, relative_dest_key,
-                                                           existing_set, processed_cover_dirs, too_large):
+                                                           there, processed_cover_dirs, too_large):
                                 covers_count += 1
                     else:
                         # Local mode: O(1) check against the pre-scanned set
-                        if skip_existing and relative_dest_key in existing_set:
+                        if skip_existing and relative_dest_key.lower() in there:
                             skipped_count += 1
                             # Still check for cover art even if audio is skipped
                             dest_dir = os.path.dirname(dest_path)
@@ -2974,7 +2981,7 @@ TROUBLESHOOTING
                 else:
                     self._append_sync_text("Nothing to remove\n")
 
-                in_use = {os.path.dirname(f) for f in (existing_set - set(orphaned)) | wanted if os.path.basename(f).lower() not in self.COVERS}      # folders that keep their cover
+                in_use = {os.path.dirname(f) for f in self._any_case((existing_set - set(orphaned)) | wanted) if os.path.basename(f) not in self.COVERS}      # folders that keep their cover
                 if is_adb_mode:
                     if orphaned:
                         for orphan in orphaned:
@@ -3001,7 +3008,7 @@ TROUBLESHOOTING
                         for parent in sorted(deleted_parents, key=lambda x: x.count('/'), reverse=True):
                             full_dir = music_dest + '/' + parent
                             # Try to delete cover art in the directory first
-                            for cover_name in () if parent in in_use else ('cover.jpg', 'cover.png', 'folder.jpg'):
+                            for cover_name in () if parent.lower() in in_use else ('cover.jpg', 'cover.png', 'folder.jpg'):
                                 self._adb_delete(full_dir + '/' + cover_name)
                             if self._adb_rmdir_empty(full_dir):
                                 deleted_dirs += 1
@@ -3018,7 +3025,7 @@ TROUBLESHOOTING
                             while parent_dir and parent_dir != local_music_dest:
                                 try:
                                     # Remove cover art first
-                                    used = os.path.relpath(parent_dir, local_music_dest).replace(os.sep, '/') in in_use
+                                    used = os.path.relpath(parent_dir, local_music_dest).replace(os.sep, '/').lower() in in_use
                                     for cover_name in () if used else ('cover.jpg', 'cover.png', 'folder.jpg'):
                                         cover_path = os.path.join(parent_dir, cover_name)
                                         if os.path.exists(cover_path):
