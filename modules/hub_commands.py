@@ -8,7 +8,6 @@ import importlib
 import os
 import sys
 import threading
-from tkinter import messagebox
 from typing import Dict, Optional
 
 from pipeline_categories import archive_category as archive_category_for
@@ -46,8 +45,9 @@ class BusinessContext:
             def on_invoice():
                 row = tracker.db.get_project_by_id(pid)
                 if row is not None and not tracker._open_project_invoice(row, state=manager.state):
-                    messagebox.showinfo("Invoice", "This project can't be invoiced from here.",
-                                        parent=self.root)
+                    manager.navigate("compose")
+                    if not manager.sections["compose"].is_for(pid):
+                        manager.sections["compose"].start_with_project()
         manager.set_project_context(
             project, on_invoice=on_invoice,
             on_record=lambda: tracker.open_project_record(pid),

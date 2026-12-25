@@ -2,8 +2,8 @@
 
 The rules for everything FastRack shows: the hub, Business, Settings and the small tools. Read this page before you make or change
 a window. It describes the hub drawn by Qt Quick (`modules/qml_hub/`). A number like **[2]** is the phase that builds something.
-The end of the page says what doesn't follow the rules yet: mostly Business and the tools' own windows, which are still the old
-windows in the new colours.
+The end of the page says what doesn't follow the rules yet: mostly the screens inside Business and the tools' own
+windows, which are still the old ones in the new colours.
 
 ## The rules
 
@@ -13,11 +13,11 @@ windows in the new colours.
    kind usually needs, such as *Continue*, which opens the newest work file; *Open folder*. It never only ticks a step, and never
    publishes a website.
 2. **One box to start anything.** Ctrl+K, a few letters, Enter: projects, tools, folders and settings, the last jobs first. "dev
-   shop" is one tool for one project. Shift+Enter does the other thing: a tool's window, a project's folder. The same jobs are on
-   the Overview as "Run again".
+   shop" is one tool for one project. Shift+Enter does the other thing: a tool's window, a project's folder. The same jobs are
+   at the bottom of the Overview, above your websites.
 3. **One panel for what is selected,** on the right: the green button, two or three usual actions in fixed places, progress, facts.
    A website that is never finished says what is online in place of progress.
-   Projects, datasets and sandbox files have the same one; invoices follow in **[4]**. Everything else is under *More*, which is
+   Projects, datasets, sandbox files and invoices have the same one. Everything else is under *More*, which is
    also the right-click menu.
 4. **One frame for every tool** (`ToolFrame.qml`, every tool with something to choose has it). At the top the name it has in the Tools list, then its settings folded into one line, then the
    list or the result, and the green button at the bottom right: red when it
@@ -109,7 +109,6 @@ A click selects, a double-click or Enter opens, a right-click shows the rest, Es
 
 | Phase | What changes |
 |---|---|
-| 4. Business | the panel for invoices; Business without a title bar, settings and status bar of its own |
 | 5. Clean up | the tools' own windows, now under *More…*: what is still needed from them goes into the page. The Settings window goes too. Then `tkqt.py`, which imitates tkinter for them, goes. Display Profiles, Publish, Format Genres and Format Titles still have only a window |
 
 A change counts by the steps it saves. The keys stay, and buttons don't move for their own sake.

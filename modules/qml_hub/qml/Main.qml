@@ -8,7 +8,19 @@ ApplicationWindow {
 
     property string panel: "categories"         // categories, tools, content or side: what the arrow keys move in
     property string lastLeft: "categories"
-    property int tool: 0
+    property int tool: 0                        // a row of the tools, or after them of the list at the bottom (Dock.qml)
+    readonly property int listed: hub.tools.length + hub.dock.rows.length
+    property int above: 0                       // how many tools there were: the row at the bottom stays the same one when that changes
+    onListedChanged: settle()
+    function settle() {
+        const tools = hub.tools.length, all = tools + hub.dock.rows.length
+        if (above && tool >= above || !above && panel === "tools") tool += tools - above
+        above = tools
+        tool = Math.max(0, Math.min(tool, all - 1))
+        if (all) return
+        lastLeft = "categories"                 // A can't go back to an empty list
+        if (panel === "tools") panel = "categories"
+    }
     property bool sidebarOpen: true
     property var decks: []                      // the open pop-outs: QML removes a window that nothing refers to
     readonly property bool sideOpen: !hub.tracker.detailsCollapsed
@@ -51,20 +63,22 @@ ApplicationWindow {
     function enter(name) {
         if (name === "side" && (!side || !side.items().length)) return
         if (name === "side" && !sideOpen) hub.tracker.setSetting("details_collapsed", false)
-        if (name === "tools" && !hub.tools.length) return
+        if (name === "tools" && !listed) return
         panel = name
         if (name === "categories" || name === "tools") { lastLeft = name; sidebarOpen = true }
         home()
     }
     function go(category) { enter("categories"); hub.select(category, false) }
     function arrows(dx, dy, shift) {
-        if (panel === "categories") hub.moveCategory(dx, dy)
-        else if (panel === "tools") tool = Math.max(0, Math.min(hub.tools.length - 1, tool + dy))
+        if (panel === "categories") { if (!hub.moveCategory(dx, dy) && dy > 0) { tool = 0; enter("tools") } }
+        else if (panel === "tools" && dx) { if (tool >= hub.tools.length) hub.dock.step(dx) }
+        else if (panel === "tools") { if (tool + dy < 0) enter("categories"); else tool = Math.min(listed - 1, tool + dy) }
         else if (panel === "side" && side) side.move(dx, dy)
         else if (page && !working) page.move(dx, dy, shift)
     }
     function activate(shift) {
-        if (panel === "tools") hub.runTool(tool, shift)
+        if (panel === "tools" && tool >= hub.tools.length) hub.dock.open(tool - hub.tools.length, shift)
+        else if (panel === "tools") hub.runTool(tool, shift)
         else if (panel === "side" && side) side.press(shift)
         else if (panel === "content" && shift && side) side.openMore(false)
         else if (panel === "content" && page && !working) page.activate()
@@ -112,12 +126,7 @@ ApplicationWindow {
     Connections {
         target: root.hub
         function onSelectionChanged() { if (!root.working && root.panel === "side" && !root.side) root.panel = "content" }
-        function onToolsChanged() {
-            root.tool = Math.max(0, Math.min(root.tool, root.hub.tools.length - 1))
-            if (root.hub.tools.length) return
-            root.lastLeft = "categories"            // A can't go back to an empty list
-            if (root.panel === "tools") root.panel = "categories"
-        }
+        function onToolsChanged() { root.settle() }
         function onRefreshAsked(view) { if (root.page && root.page.refresh) root.page.refresh() }
     }
 
@@ -158,7 +167,7 @@ ApplicationWindow {
                 case Qt.Key_S: root.panel === "side" ? root.side.move(0, 1) : root.enter("tools"); break
                 case Qt.Key_A: root.enter(root.panel === "side" ? "content" : root.panel === "content" ? root.lastLeft : root.panel); break
                 case Qt.Key_D: root.enter(root.working ? "content" : root.panel === "content" ? "side" : root.panel === "side" ? "side" : "content"); break
-                case Qt.Key_Escape: if (root.working) hub.frames.current.close(); else if (root.panel === "side") root.enter("content"); else event.accepted = false; break
+                case Qt.Key_Escape: if (root.working) hub.frames.current.close(); else if (root.panel === "side") root.enter("content"); else if (root.panel === "tools" && root.tool >= hub.tools.length) hub.dock.fold(); else event.accepted = false; break
                 case Qt.Key_Q: root.sidebarOpen = !root.sidebarOpen; break
                 case Qt.Key_E: hub.tracker.setSetting("details_collapsed", root.sideOpen); if (!root.sideOpen && root.panel === "side") root.enter("content"); break
                 case Qt.Key_T: if (hub.view === "projects") hub.tracker.setSetting("view_mode", hub.tracker.gridView ? "list" : "grid"); else if (root.page && root.page.toggleView) root.page.toggleView(); break

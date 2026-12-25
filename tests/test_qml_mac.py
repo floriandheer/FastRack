@@ -80,7 +80,7 @@ look("new")
 hub.creation.cancel()
 hub.select("BUSINESS", False)
 look("BUSINESS")
-for key in list(hub.business.invoice_manager.sidebar._items):
+for key in hub.business.LEFT:
     hub.business.invoice_manager.navigate(key)
     look(key)
 from qml_hub import tkqt

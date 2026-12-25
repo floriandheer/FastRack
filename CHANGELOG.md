@@ -5,6 +5,97 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.20.2] - 2026-12-25
+
+### Changed
+- *Business* and *Data Manager* open the Dashboard and the Data map right away, with their list. Pressing the chosen one again still only
+  folds the list away. The selected project stays, and Compose starts with it.
+
+### Fixed
+- **Test mode counted 0 test PDFs** when you had made one, and Compose showed the old next number until you left it. What is open
+  now follows at once when test mode goes on or off. Only what was shown was wrong: a number is always taken from the books.
+- **The folder _DEBUG stayed after test mode**, because Finder had put a hidden file in it. Files of a test that wasn't counted are
+  deleted too. If some of an earlier test are left, Settings > Business says so and can move them to the Recycle Bin or Trash.
+- An invoice window that was opened from a project before test mode went on didn't know of it: it would have put its test PDF with
+  the real invoices.
+- Test mode can't go on or off while an invoice is being made. An invoice you worked on in test mode asks before it becomes a
+  real one, and the button in Compose says *Generate test PDF* while it is on.
+- A saved draft of a project's invoice stays when you make that invoice in test mode.
+
+## [0.20.1] - 2026-12-25
+
+### Added
+- Press *Business* or *Data Manager* again to fold its list away. Then neither is chosen and the categories and their tools have the
+  room, without scrolling on a small screen. The page you are on stays, and FastRack remembers it. **Esc** in the list does the
+  same. Opening a page of Business or the Data Manager (**Shift+B**, **Shift+D**) shows its list again.
+
+## [0.20.0] - 2026-12-25
+
+### Added
+- **Business and the Data Manager are at the bottom of the sidebar, on every page.** They are one switch: the one you choose has its
+  list above it, Dashboard to Companies or the Data Manager's tools. The switch only changes that list, so the page and
+  the selected project stay as they are until you click a row. FastRack remembers which one you chose.
+- *Data map*, the first row of the Data Manager's list, opens its page. **Shift+B** and **Shift+D** still open Business and the
+  Data Manager at once.
+
+### Changed
+- The other list of tools says whose they are, such as *Audio tools*. Those of Business (Contacts, Channels, Inventory) show there while
+  Business is open.
+- In a low window the categories scroll and Business stays in view. **Down** from the last category goes on into the lists; there
+  **Left** and **Right** choose Business or the Data Manager.
+
+## [0.19.1] - 2026-12-25
+
+### Added
+- **Start over** in Compose empties the invoice you are making. It asks first when there is something of yours in it, and no invoice
+  number is used up. (It was called *Reset*, and didn't ask.)
+- When you select another project while an invoice is under way, that stays as it is, and a line above it offers to start one for
+  the selected project.
+
+### Fixed
+- **Compose filled in the selected project only once.** After you took out the customer's name, its VAT number, address and line
+  stayed behind, and FastRack took those for work of yours. Now it knows what it filled in itself, and replaces only that.
+- Another customer no longer keeps the VAT number, e-mail and address that FastRack filled in for the one before.
+- A contact you add while Compose is open is known when you come back.
+
+## [0.19.0] - 2026-12-25
+
+### Added
+- **A new invoice starts with the project you selected**: Compose fills in its client, with the VAT number and address from
+  Contacts, and its name as the first line, without a price. Everything can be changed, and what you typed is never replaced.
+  Personal projects and webshop orders fill in nothing.
+- Compose asks before it makes an invoice with a line that has no price.
+
+### Fixed
+- **Test mode could change the live webshop.** While it is on, new orders now wait, and FastRack refuses to make an order, to change
+  the status or invoice number of one, and to get a PDF (the shop gives an order its number then). Before, a new order could get
+  another number because of a test invoice, and FastRack forgot it afterwards.
+- Switching test mode off says which webshop invoices and contacts from meanwhile would be lost.
+- Deleting an older invoice in test mode keeps its PDF, because switching it off brings the invoice back.
+
+## [0.18.0] - 2026-12-25
+
+### Added
+- **E-invoices for Peppol**: select an invoice in Outgoing and press *Make e-invoice*. The file goes beside the PDF, with the same
+  name, number and amounts, and has the PDF in it. FastRack doesn't send it: you give it to the service you send with. It is for
+  invoices made here to a Belgian business, and says why when it can't make one.
+- **Mark as sent**: a note for yourself, with the date, in the panel and in the list. *Not sent after all* takes it away. An
+  invoice that is marked can't be deleted, only voided. The marks are in a new table of the invoice database; the invoices and
+  their numbers stay as they are.
+
+## [0.17.0] - 2026-12-25
+
+### Changed
+- **Business is part of FastRack**: Dashboard, Compose, Outgoing and the others are in the sidebar, under the tiles. It has no
+  title bar and status bar of its own any more; year and company are beside the title. What is in the screens stayed.
+- **The settings of Business are on the Settings page**: the webshop, the folders of each quarter, test mode (it was called
+  debug mode), LibreOffice and the companies file. They stay in the same files, and invoices and their numbers are stored as before.
+- In the last quarter you can also make the folders for the first one of next year.
+
+### Added
+- **The panel on the right for invoices**: select one in Outgoing for its amounts, what it was for and where its PDF is, with one
+  green button for what it needs: *Open PDF*, or *Get the PDF* from the webshop for only that invoice. A right-click gives the rest.
+
 ## [0.16.0] - 2026-12-25
 
 ### Changed
@@ -16,6 +107,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Search in Settings** (press **/**): "ableton", "archive", "backup". It looks in every section.
 - *Software Defaults* is called **Software versions**, *Pipeline* is **Sidebar**, and what a new computer needs has its own
   section, **Setup**.
+- **The two rows at the bottom of the Overview**, the tools you used last and below them your websites, start at the same line.
+  A code sign and a globe in front say which is which, instead of the words "Run again".
 
 ### Added
 - **Websites in Settings**: the login and folders of every website, before you publish the first time, with **Test login** and

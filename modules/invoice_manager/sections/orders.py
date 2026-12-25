@@ -18,7 +18,9 @@ from shared_scrollbar_style import CleanScrolledText
 from typing import Dict, List, Optional
 
 from shared_logging import get_logger
+from shared_project_docs import LIBRARY_DIRNAME
 
+from invoice_manager.core import debug_mode
 from invoice_manager.sections.base import Section
 from invoice_manager.theme import PALETTE, FONTS
 from invoice_manager.widgets.buttons import primary_button, secondary_button
@@ -405,6 +407,8 @@ class OrdersSection(Section):
         order = selected[0]
         order_number = order.get("number", order["id"])
         order_folder = monitor._find_order_folder(order)
+        if not (order_folder and (order_folder / LIBRARY_DIRNAME / f"Invoice_{order_number}.pdf").exists()) and self._stopped():
+            return
         if not order_folder:
             try:
                 order_folder = monitor.doc_manager.create_order_folder(order)
@@ -434,6 +438,14 @@ class OrdersSection(Section):
                 self._on_status_update(
                     f"✗ Failed to download invoice for #{order_number}", "error")
         threading.Thread(target=go, daemon=True).start()
+
+    def _stopped(self) -> bool:
+        """Test mode is on, and that is said: what comes next can change the live shop."""
+        if not debug_mode.is_on():
+            return False
+        self._on_status_update(debug_mode.SHOP_BLOCKED, "warning")
+        messagebox.showinfo("Test mode", debug_mode.SHOP_BLOCKED, parent=self.frame)
+        return True
 
     def _view_label(self):
         selected = self._selected_orders()
@@ -477,7 +489,7 @@ class OrdersSection(Section):
     def _change_invoice_number(self):
         selected = self._selected_orders()
         monitor = self.state.wc_monitor()
-        if not selected or monitor is None:
+        if not selected or monitor is None or self._stopped():
             return
         order = selected[0]
         order_number = order.get("number", order["id"])
@@ -513,7 +525,7 @@ class OrdersSection(Section):
     def _create_folders(self):
         selected = self._selected_orders()
         monitor = self.state.wc_monitor()
-        if not selected or monitor is None:
+        if not selected or monitor is None or self._stopped():
             return
         def go():
             for order in selected:
@@ -531,7 +543,7 @@ class OrdersSection(Section):
     def _change_status(self, new_status: str):
         selected = self._selected_orders()
         monitor = self.state.wc_monitor()
-        if not selected or monitor is None:
+        if not selected or monitor is None or self._stopped():
             return
         if not messagebox.askyesno(
             "Confirm",
@@ -551,7 +563,7 @@ class OrdersSection(Section):
 
     def _file_quarter_dialog(self):
         monitor = self.state.wc_monitor()
-        if monitor is None:
+        if monitor is None or self._stopped():
             return
         win = tk.Toplevel(self.frame)
         win.title("File quarter invoices")

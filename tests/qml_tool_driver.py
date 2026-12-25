@@ -66,12 +66,12 @@ def wall(event, args):
 
 
 def catch_open(opened, put=setattr):
-    """What FastRack opens (a folder, a picture) goes to this list instead. On a Mac it does that with the command `open`."""
+    """What FastRack opens (a folder, a picture) goes to this list instead. On a Mac it does that with the command `open`, on Linux with `xdg-open`."""
     start, shell = subprocess.Popen, os.system
 
     class Popen(start):
         def __init__(self, args, *rest, **options):
-            if isinstance(args, str) or args[0] != "open":
+            if isinstance(args, str) or args[0] not in ("open", "xdg-open"):
                 super().__init__(args, *rest, **options)
                 return
             opened.append(str(args[-1]))
@@ -79,7 +79,7 @@ def catch_open(opened, put=setattr):
             self.stdin = self.stdout = self.stderr = None
 
     def system(command):
-        if not command.startswith("open "):
+        if not command.startswith(("open ", "xdg-open ")):
             return shell(command)
         opened.append(shlex.split(command)[-1])
         return 0

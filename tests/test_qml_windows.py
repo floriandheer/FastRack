@@ -115,7 +115,7 @@ def test_sections_by_keyboard(business):
     for _ in range(6):
         key(env, Qt.Key_Right)
         seen.append(env.manager._active)
-    assert seen == ["dashboard", "compose", "outgoing", "incoming", "orders", "companies", "settings"]
+    assert seen == ["dashboard", "compose", "outgoing", "incoming", "orders", "companies", "companies"]
     env.manager.navigate("outgoing")
 
 
@@ -134,14 +134,151 @@ def test_outgoing_list_and_search(business):
     first = next(i for g in tree.get_children() for i in tree.get_children(g) if tree.item(i, "values")[2] == "Atelier Noord")
     tree.selection_set(first)
     QTest.qWait(60)
-    labels = [b.cget("text") for b in section._action_btns_frame.winfo_children()]
+    panel = env.hub.business.details
+    assert panel["name"] == "Invoice 001" and "Atelier Noord" in panel["about"] and panel["green"]["text"] == "Open PDF"
+    labels = [b["text"] for b in panel["more"]]
     assert {"Open PDF", "Open folder", "Void…"} <= set(labels) and "Delete…" not in labels
+    assert "Open PDF" not in [b.cget("text") for b in section._action_btns_frame.winfo_children()], "the panel has it"
     key(env, Qt.Key_Return)
     assert env.opened and env.opened[-1].endswith("invoice0.pdf")
     env.hub.business.focusSearch()
     typed(env, "zaal")
     assert section._search.get() == "zaal"
     section._search.set("")
+
+
+def test_the_panel_says_what_an_invoice_needs(business, monkeypatch):
+    env, section = business, business.manager.sections["outgoing"]
+    env.manager.navigate("outgoing")
+    tree, about = section._tree, env.hub.business
+    rows = {tree.item(i, "values")[2]: i for g in tree.get_children() for i in tree.get_children(g)}
+
+    def pick(*names):
+        tree.selection_set(*(rows[n] for n in names))
+        QTest.qWait(60)
+        return about.details
+    shop = pick("J. Peeters")
+    assert shop["green"]["command"] == "get" and shop["warns"] and {"label": "From", "value": "Webshop, order 1042"} in shop["facts"]
+    assert "Delete…" in [b["text"] for b in shop["more"]], "it has the last number"
+    assert pick("Zaal Twee")["green"]["command"] == "folder"
+    assert pick("Atelier Noord", "Studio Vink")["name"] == "2 invoices" and not about.details["green"]
+    assert pick("Atelier Noord")["lines"] == [{"text": "Work", "amount": "€ 1.250,00"}]
+    opened = []
+    monkeypatch.setattr(section.state, "resolve_pdf_open", lambda path: opened.append(str(path)))
+    env.hub.business.focusList()
+    key(env, Qt.Key_R)
+    assert opened == [str(section._get_invoice(int(rows["Atelier Noord"]))["pdf_path"])]
+    env.manager.navigate("orders")
+    assert about.details == {} and env.window.property("side") is None
+    assert not env.warnings, env.warnings[:3]
+
+
+def test_e_invoice_and_sent(business, monkeypatch):
+    """Make the file, mark it as sent, take that back. The made-up invoice and its file are gone afterwards."""
+    env, section = business, business.manager.sections["outgoing"]
+    env.manager.navigate("outgoing")
+    about, year = env.hub.business, datetime.now().year
+    company = section.state.config.get_company("FD")
+    monkeypatch.setattr(company, "vat", "BE0123456749")
+    monkeypatch.setattr(company, "iban", "BE68539007547034")
+    row = env.registry.reserve_and_return_row(year, {
+        "company_key": "FD", "invoice_date": f"{datetime.now():%Y-%m-%d}", "customer_name": "Made Up NV", "customer_vat": "BE0987654394",
+        "line_items": [{"description": "Work", "quantity": 2, "unit_price_cents": 5000, "vat_rate": 21.0}], "source": "manual"})
+    pdf = env.registry.db_path.parent / "made up.pdf"
+    pdf.write_bytes(b"%PDF-1.4\n")
+    env.registry.finalize_invoice(row["id"], str(pdf))
+    section.reload()
+    section._tree.selection_set(str(row["id"]))
+    QTest.qWait(60)
+    commands = lambda name: [b["command"] for b in about.details[name]]
+    label = lambda name: next((f["value"] for f in about.details["facts"] if f["label"] == name), None)
+    assert about.details["green"]["command"] == "pdf" and commands("usual") == ["einvoice", "folder"]
+    about.do("einvoice")
+    assert pdf.with_suffix(".xml").read_bytes().startswith(b"<?xml")
+    assert about.details["name"] == f"Invoice {row['sequence']:03d}", "it stays selected"
+    assert about.details["green"]["command"] == "sent" and label("E-invoice") == "Made, not sent yet"
+    about.do("sent")
+    assert about.details["green"]["command"] == "pdf" and label("Sent") == f"{datetime.now():%d-%m-%Y}"
+    assert "Sent" in section._tree.item(str(row["id"]), "values")[5]
+    assert "delete" not in commands("more"), "the customer has this number"
+    about.do("unsent")
+    assert about.details["green"]["command"] == "sent" and "delete" in commands("more")
+    env.answers.next = [0]
+    about.do("delete")
+    assert not pdf.exists() and not pdf.with_suffix(".xml").exists()
+    assert env.registry.get_next_preview(year) == row["sequence"]
+    assert not env.warnings, env.warnings[:3]
+
+
+def test_sections_year_and_company_are_around_it(business):
+    env, about = business, business.hub.business
+    env.manager.navigate("outgoing")
+    assert [p["key"] for p in about.places] == ["dashboard", "compose", "outgoing", "incoming", "orders", "companies"]
+    about.open("incoming")
+    assert about.active == "incoming" and about.title == "Incoming"
+    env.manager._on_orders_for_badge([{"status": "processing"}, {"status": "completed"}])
+    assert [p["count"] for p in about.places if p["key"] == "orders"] == [1]
+    env.manager._on_orders_for_badge([])
+    about.open("outgoing")
+    about.setCompany(about.companies[-1])
+    tree = env.manager.sections["outgoing"]._tree
+    assert len(tree.get_children()) == 1 and about.company == about.companies[-1]
+    about.setCompany("All")
+    assert len(tree.get_children()) == 3
+    env.manager.navigate("settings")
+    assert env.hub.frames.settings.section == "business" and about.active == "outgoing"
+    env.hub.frames.settings.close()
+
+
+def test_business_settings(business):
+    import json
+    from invoice_manager import wc_monitor
+    env = business
+    env.manager.navigate("outgoing")
+    env.hub.openSettings("", "Business")
+    page = env.hub.frames.settings
+    page.put("business/url", "url", "https://shop.example.com")
+    page.put("business/secret", "consumer_secret", "made-up")
+    page.put("business/statuses", "order_statuses", "processing, on-hold")
+    kept = json.loads(wc_monitor.CONFIG_PATH.read_text(encoding="utf-8"))
+    assert kept["woocommerce"]["url"] == "https://shop.example.com" and kept["filters"]["order_statuses"] == ["processing", "on-hold"]
+    assert "made-up" not in wc_monitor.CONFIG_PATH.read_text(encoding="utf-8")
+    assert wc_monitor.read_monitor_config()["woocommerce"]["consumer_secret"] == "made-up"
+    page.put("business/every", "poll_interval", "often")
+    assert page.tone == "error"
+    for _ in range(3):
+        page.undo()
+    assert not wc_monitor.read_monitor_config().get("woocommerce", {}).get("consumer_secret")
+    quarter = f"business/quarter-{datetime.now().year}-Q1"
+    until(lambda: next(r for r in page.rows_.rows if r["id"] == quarter)["note"] == "Not there yet")
+    page.press(quarter, "make")
+    until(lambda: next(r for r in page.rows_.rows if r["id"] == quarter)["note"] == "There")
+    page.close()
+
+
+def test_test_mode_undoes_everything(business):
+    env = business
+    env.manager.navigate("outgoing")
+    env.hub.openSettings("", "Business")
+    page, year = env.hub.frames.settings, datetime.now().year
+    before = env.registry.get_next_preview(year)
+    page.press("business/test-mode", "on")
+    page.close()
+    QTest.qWait(30)
+    assert env.manager.debug_banner.winfo_ismapped()
+    env.registry.reserve_and_return_row(year, {"company_key": "FD", "invoice_date": f"{year}-01-05", "customer_name": "Not real", "line_items": [], "source": "manual"})
+    assert env.registry.get_next_preview(year) == before + 1
+    env.hub.openSettings("", "Business")
+    page = env.hub.frames.settings
+    env.answers.next = [1]
+    page.press("business/test-mode", "off")
+    assert env.manager.state.debug_session.is_active(), "Cancel leaves it on"
+    env.answers.next = [0]
+    page.press("business/test-mode", "off")
+    assert env.registry.get_next_preview(year) == before and page.tone == "good"
+    page.close()
+    QTest.qWait(30)
+    assert not env.manager.debug_banner.winfo_ismapped()
 
 
 def test_void_and_delete_keep_the_rules(business):
@@ -173,6 +310,117 @@ def test_compose_line_item_and_customer(business):
     assert section._m_vat.get() == "BE0123456789" and "Gent" in section._m_address.get("1.0", "end")
     during(env, section._add_line_item, press(Qt.Key_Escape))
     assert len(section._line_items) == 1
+
+
+@pytest.fixture
+def compose(business):
+    """Compose, empty, with a client in Contacts that projects know by its short name."""
+    env, section = business, business.manager.sections["compose"]
+    if not any(c["display_name"] == "Walking Example" for c in env.registry.list_contacts()):
+        env.registry.create_contact({"display_name": "Walking Example", "abbreviation": "WEX", "vat": "BE0987654394", "address": "Straat 2\n1000 Brussel"})
+    env.manager.navigate("compose")
+    env.manager.set_project_context(None)
+    section._reset_manual()
+    yield env, section
+    section._reset_manual()
+    env.manager.set_project_context(None)
+    env.hub.session.set_project(None)
+
+
+def project(pid, name, client, **more):
+    return {"id": pid, "name": name, "client": client, "category": "Visual", "project_type": "GD", "client_work": True, **more}
+
+
+A, B = project("p1", "Poster 2026", "WEX"), project("p2", "Logo", "Studio Vink")
+
+
+def filled(section):
+    return section._m_customer.get(), section._m_vat.get(), [(li.description, li.unit_price_cents) for li in section._line_items]
+
+
+FOR_A, FOR_B = ("Walking Example", "BE0987654394", [("Poster 2026", 0)]), ("Studio Vink", "BE0123456789", [("Logo", 0)])
+
+
+def test_every_project_you_come_from_is_filled_in(compose):
+    """By the way you go: a project in the hub, and back to Business with Compose still open."""
+    env, section = compose
+
+    def come_from(chosen):
+        env.hub.select("VISUAL", False)
+        env.hub.session.set_project(chosen)
+        QTest.qWait(40)
+        env.hub.select("BUSINESS", False)
+        QTest.qWait(40)
+        return filled(section)
+    assert come_from(A) == FOR_A and come_from(B) == FOR_B and come_from(A) == FOR_A
+    section._m_customer.set("")                         # only the name taken out: the rest FastRack filled in goes too
+    assert section._m_vat.get() == "" and section._m_address.get("1.0", "end").strip() == ""
+    assert come_from(B) == FOR_B
+    section._m_customer.set("")
+    assert come_from(B) == FOR_B, "the same project again"
+    assert come_from(project("p3", "Mine", "Personal", client_work=False)) == ("", "", [])
+    assert come_from(project("p4", "Order_12", "Peeters", order=True)) == ("", "", [])
+    assert come_from(project("p5", "Site", "Somebody New")) == ("Somebody New", "", [("Site", 0)])
+    assert not env.warnings, env.warnings[:3]
+
+
+def test_what_you_typed_stays_and_you_can_switch(compose):
+    env, section = compose
+    context = env.manager.set_project_context
+    context(A)
+    assert not section._offer.winfo_ismapped()
+    section._line_items[0].unit_price_cents = 50000
+    context(B)
+    assert filled(section) == (FOR_A[0], FOR_A[1], [("Poster 2026", 50000)]) and section._offer.winfo_ismapped()
+    assert "Logo" in section._offer_text.get()
+    env.answers.next = [1]
+    section.start_with_project()
+    assert section._line_items[0].unit_price_cents == 50000, "Cancel keeps it"
+    env.answers.next = [0]
+    section.start_with_project()
+    assert filled(section) == FOR_B and not section._offer.winfo_ismapped()
+    section._m_notes.set("typed by hand")
+    context(A)
+    assert filled(section) == FOR_B and section._m_notes.get() == "typed by hand"
+
+
+def test_start_over_empties_it_and_asks_first(compose):
+    env, section = compose
+    env.manager.set_project_context(A)
+    env.answers.next = []
+    section._start_over()                               # nothing of your own in it: no question
+    assert filled(section) == ("", "", []) and section._offer.winfo_ismapped()
+    section.start_with_project()
+    assert filled(section) == FOR_A
+    section._m_email.set("typed@example.com")
+    env.answers.next = [1]
+    section._start_over()
+    assert section._m_email.get() == "typed@example.com"
+    env.answers.next = [0]
+    section._start_over()
+    assert filled(section) == ("", "", []) and section._m_email.get() == ""
+
+
+def test_another_customer_does_not_keep_the_vat_number_of_the_one_before(compose):
+    env, section = compose
+    env.manager.set_project_context(A)
+    section._customer_cb._chosen("Studio Vink")
+    assert filled(section)[:2] == FOR_B[:2] and "Gent" in section._m_address.get("1.0", "end")
+    section._m_customer.set("S")                        # typed over it: somebody who isn't in Contacts
+    section._m_customer.set("Someone Else")
+    assert section._m_vat.get() == ""
+    section._m_vat.set("BE0111111111")
+    section._customer_cb._chosen("Walking Example")
+    assert section._m_vat.get() == "BE0111111111", "typed by hand stays"
+
+
+def test_a_line_without_a_price_is_asked_about(compose):
+    env, section = compose
+    env.manager.set_project_context(A)
+    before = env.registry.get_next_preview(datetime.now().year)
+    env.answers.next = [1]
+    section._generate_invoice()
+    assert env.registry.get_next_preview(datetime.now().year) == before
 
 
 def test_no_qml_warnings_in_business(business):
@@ -355,7 +603,7 @@ def says_elsewhere(env):
 def moved_out(env):
     """Its own window, once Business fills it."""
     page = env.hub.business.window
-    until(lambda: own_window() is not None and page._size == (own_window().width(), own_window().height()))
+    until(lambda: own_window() is not None and page._size == (own_window().width() - 300, own_window().height() - 52))
     return own_window()
 
 
@@ -379,7 +627,7 @@ def popped_out(movable):
     env = movable
     env.hub.select("BUSINESS", False)
     QTest.qWait(40)
-    env.manager.topbar.detach_btn.invoke()
+    env.hub.business.popOut()
     env.own = moved_out(env)
     return env
 
@@ -391,19 +639,19 @@ def test_business_moves_to_its_own_window_and_back(movable):
     QTest.qWait(40)
     section = env.manager.sections["compose"]
     section._customer_cb._chosen("Studio Vink")
-    button = env.manager.topbar.detach_btn
-    assert button.cget("text").endswith("Pop out") and page._item.window() is env.window
-    button.invoke()
+    button = lambda: next(i for w in (own_window(), env.window) if w for i in items(w.contentItem(), lambda i: i.objectName() == "businessPop"))
+    assert button().property("text") == "Pop out" and page._item.window() is env.window
+    button().clicked.emit()
     own = moved_out(env)
     assert framed(own) and own.title() == "Business" and own.transientParent() is None
     assert page._item.window() is own
     assert env.hub.business.invoice_manager is env.manager and section._m_vat.get() == "BE0123456789"
-    assert says_elsewhere(env) and button.cget("text").endswith("Put back")
+    assert says_elsewhere(env) and button().property("text") == "Put back"
     own.setGeometry(60, 70, 1000, 640)
-    until(lambda: page._size == (1000, 640))
+    until(lambda: page._size == (700, 588))
     own.close()                     # the X of the title bar
     moved_back(env)
-    assert not says_elsewhere(env) and button.cget("text").endswith("Pop out")
+    assert not says_elsewhere(env) and button().property("text") == "Pop out"
     assert env.manager._active == "compose" and section._m_vat.get() == "BE0123456789"
     key(env, Qt.Key_D, Qt.ControlModifier)
     own = moved_out(env)            # where it was
@@ -488,6 +736,22 @@ def test_the_hub_and_its_own_window(popped_out, monkeypatch):
     env.hub.select("OVERVIEW", False)
     env.hub.business._back_to_project(project["id"])
     assert env.hub.view == "projects" and raised == [env.window]
+    assert not env.warnings, env.warnings[:5]
+
+
+def test_the_list_at_the_bottom_opens_its_section(popped_out):
+    """In its own window when it has one, and else in the hub, with the selected project."""
+    env, dock = popped_out, popped_out.hub.dock
+    project = make(env, name="Leaflet")
+    dock.choose("BUSINESS")
+    dock.open([r["key"] for r in dock.rows].index("incoming"), False)
+    assert env.manager._active == "incoming" and env.hub.view == "projects" and dock.active == ""
+    env.own.close()
+    until(lambda: own_window() is None)
+    dock.open([r["key"] for r in dock.rows].index("outgoing"), False)
+    QTest.qWait(40)
+    assert env.hub.view == "business" and env.manager._active == dock.active == "outgoing"
+    assert env.hub.session.project["id"] == project["id"], "Compose starts with it"
     assert not env.warnings, env.warnings[:5]
 
 
@@ -709,3 +973,152 @@ def test_closing_the_hub_closes_what_is_open(env, monkeypatch):
     env.hub.root.after(100, env.hub.closing)
     assert env.hub.dialogs.ask("message", "Left open", "") == -1
     assert not env.warnings, env.warnings[:5]
+
+
+@pytest.fixture
+def makes(business, monkeypatch, tmp_path):
+    """makes(form, name): that invoice, by its button, without LibreOffice. Gives its PDF."""
+    from invoice_manager.core.models import LineItem
+    module = sys.modules[type(business.manager.sections["compose"]).__module__]
+    template = tmp_path / "template.odt"
+    template.write_bytes(b"made up")
+
+    def pdf(_odt, folder, **_more):
+        business.meanwhile()
+        out = Path(folder) / "out.pdf"
+        out.write_bytes(b"%PDF made up")
+        return out
+    business.meanwhile = lambda: None
+    opened = []
+    monkeypatch.setattr(module, "render_odt", lambda *_a, **_k: None)
+    monkeypatch.setattr(module, "odt_to_pdf", pdf)
+    monkeypatch.setattr(type(business.manager.state.config), "resolve_template_path", lambda *_a: template)
+    monkeypatch.setattr(type(business.manager.state), "resolve_pdf_open", lambda _s, path: opened.append(Path(path)))
+
+    def fill(form, name):
+        form._m_customer.set(name)
+        form._line_items[:] = [LineItem("Work", 1, 10000, 21.0)]
+        form._refresh_items()
+
+    def make(form):
+        before = len(opened)
+        form._generate_invoice()
+        until(lambda: len(opened) > before)
+        QTest.qWait(30)
+        return opened[-1]
+    make.fill, make.opened = fill, opened
+    return make
+
+
+def switch(env, on, *answers):
+    """Test mode, by its button in Settings. What the page says of it."""
+    env.hub.openSettings("", "Business")
+    page = env.hub.frames.settings
+    env.answers.next = list(answers) if on else [0, *answers]
+    page.press("business/test-mode", "on" if on else "off")
+    said = page._said
+    page.close()
+    QTest.qWait(30)
+    return said
+
+
+def debug_folder(env):
+    return Path(env.manager.state.config.resolve_boekhouding_base()) / "_DEBUG"
+
+
+def test_an_invoice_under_way_when_test_mode_goes_on(business, makes):
+    """Florian, 2026-12-25: it was in the folder _DEBUG, the banner went on saying 0, and the folder stayed afterwards."""
+    env, year = business, datetime.now().year
+    env.hub.business.go("compose")
+    form, before = env.manager.sections["compose"], env.registry.get_next_preview(year)
+    makes.fill(form, "Half a test")
+    switch(env, True)
+    pdf = makes(form)
+    assert debug_folder(env) in pdf.parents and env.registry.get_next_preview(year) == before + 1
+    assert "1 test PDF" in env.manager.debug_banner.text.get()
+    (pdf.parent / ".DS_Store").write_bytes(b"Finder looked in here")
+    switch(env, False)
+    assert not pdf.exists() and not debug_folder(env).exists()
+    assert env.registry.get_next_preview(year) == before
+
+
+@pytest.mark.parametrize("opened_first", [True, False])
+def test_the_invoice_window_of_a_project_knows_of_test_mode(business, makes, opened_first):
+    """It has its own connection to the books, and Business another."""
+    from qml_hub import tkqt
+    invoice_window = tkqt.load("ui_contact_roles").invoice_window
+    env, year = business, datetime.now().year
+    before = env.registry.get_next_preview(year)
+    if not opened_first:
+        switch(env, True)
+    form = invoice_window(tkqt.desk(), type(env.manager.state)())
+    makes.fill(form, "From a project")
+    if opened_first:
+        switch(env, True)
+    pdf = makes(form)
+    assert debug_folder(env) in pdf.parents, "not with the real invoices"
+    assert "1 test PDF" in env.manager.debug_banner.text.get()
+    switch(env, False)
+    assert not pdf.exists() and not debug_folder(env).exists() and env.registry.get_next_preview(year) == before
+
+
+def test_what_is_open_follows_test_mode(business, makes):
+    """The next number and the button in Compose; and what was filled in for a test isn't made real unnoticed."""
+    env, year = business, datetime.now().year
+    env.hub.business.go("compose")
+    form, before = env.manager.sections["compose"], env.registry.get_next_preview(year)
+    shows = lambda: (form._m_next_var.get().split()[0], form._make.cget("text").split("Generate ")[1])
+    switch(env, True)
+    makes.fill(form, "Test one")
+    makes(form)
+    assert shows() == (f"#{before + 1:03d}", "test PDF")
+    makes.fill(form, "Test two")
+    switch(env, False)
+    assert shows() == (f"#{before:03d}", "PDF"), "at once, also when Compose was open"
+    made = len(makes.opened)
+    env.answers.next = [1]
+    form._generate_invoice()
+    QTest.qWait(50)
+    assert len(makes.opened) == made and env.registry.get_next_preview(year) == before, "Cancel"
+    form._m_next_var.set("#999")                    # what it shows is never what it uses
+    env.answers.next = [0]
+    pdf = makes(form)
+    row = env.registry.get_invoice(year, before)
+    assert row["customer_name"] == "Test two" and row["pdf_path"] == str(pdf) and "_DEBUG" not in pdf.parts
+    makes.fill(form, "Nothing to ask")
+    env.answers.next = []
+    form._reset_manual()
+    env.registry.delete_invoice(row["id"])
+    pdf.unlink()
+
+
+def test_test_mode_waits_for_an_invoice_that_is_being_made(business, makes, monkeypatch):
+    from invoice_manager.core import debug_mode
+    env, said = business, []
+    monkeypatch.setattr(debug_mode, "BUSY", "Busy.")
+    env.hub.business.go("compose")
+    form = env.manager.sections["compose"]
+    makes.fill(form, "Slow")
+    env.meanwhile = lambda: said.append(debug_mode.ORDER_LOCK.locked())
+    pdf = makes(form)
+    assert said == [True] and "_DEBUG" not in pdf.parts
+    row = max(env.registry.list_invoices(year=datetime.now().year), key=lambda r: r["sequence"])
+    env.registry.delete_invoice(row["id"])
+    pdf.unlink()
+
+
+def test_files_of_an_earlier_test_can_go(business, monkeypatch):
+    from qml_hub import settings_pages
+    env, gone = business, []
+    old = debug_folder(env) / "2026" / "Q4" / "Uitgaand" / "FAC_old.pdf"
+    old.parent.mkdir(parents=True)
+    old.write_bytes(b"%PDF")
+    monkeypatch.setattr(settings_pages, "to_trash", lambda paths: gone.extend(paths) or [Path(p).unlink() for p in paths] and [])
+    env.hub.openSettings("", "Business")
+    page = env.hub.frames.settings
+    page.ui.forget("tests") if hasattr(page, "ui") else page.forget("tests")
+    page.draw()
+    until(lambda: any(r["id"] == "business/test-files" for r in page.rows_.rows))
+    page.press("business/test-files", "remove")
+    assert gone == [str(old)] and not debug_folder(env).exists()
+    page.close()

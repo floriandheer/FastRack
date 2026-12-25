@@ -310,6 +310,7 @@ class ProjectCommands:
             "project_type": project.get("project_type", ""),
             "status": project.get("status", "active"),
             "client_work": project_workflow.client_work(project_workflow.ProjectProbe(project, None)),
+            "order": project_workflow.physical_order(project_workflow.ProjectProbe(project, None)),
         }
 
     def focus_project(self, project_id: str) -> bool:
@@ -967,10 +968,11 @@ class ProjectCommands:
         """Open the linked WooCommerce invoice of the selected project (or
         `project`), downloading and caching it in the background if not
         already local."""
+        from invoice_manager.core import debug_mode
         self._update_status("Fetching invoice...")
         self._fetch_and_open_document(
             resolve_or_fetch_invoice, "Invoice",
-            "No invoice available for this project yet (not generated "
+            debug_mode.SHOP_BLOCKED if debug_mode.is_on() else "No invoice available for this project yet (not generated "
             "on WooCommerce, or credentials aren't configured).",
             project=project,
         )

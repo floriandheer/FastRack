@@ -30,7 +30,7 @@ How everything has to look and work is in [UI.md](UI.md).
 - The hub starts maximized with a title bar. F11 is fullscreen and is remembered (`qml_fullscreen`). An F11 posted by the Startup Apps watcher is ignored.
 - In fullscreen a click doesn't bring the hub in front of other windows; Alt+Tab, the taskbar and F11 do (`behind.py`, only on
   Windows, a checkbox in Settings > General). As long as another program's window is over it, Windows shows the taskbar there.
-- Business can have a window of its own: "Pop out" in its top bar, or Ctrl+D, moves the one Invoice Manager to `BusinessWindow.qml`
+- Business can have a window of its own: "Pop out" beside its title, or Ctrl+D, moves the one Invoice Manager to `BusinessWindow.qml`
   and back, with whatever is being typed in it. Its place is remembered (`business_window`). What is opened from a window with
   `isPage` belongs to that window and opens on its screen (`_host` in `tkqt.py`).
 - Light mode: in Settings > General and in Ctrl+K, remembered as `qml_light`. Every colour of the pages is in `Theme.qml`, once per mode; don't
@@ -45,6 +45,8 @@ How everything has to look and work is in [UI.md](UI.md).
   (`ON_TOP` in `hub.py`). Settings > Sidebar can rename, recolour or remove them; their place and button style there
   no longer do anything. The logo is only a logo. All tiles are equally low, so the tools are in view without scrolling; a banner
   still takes a whole row.
+- Business and the Data Manager are at the bottom of the sidebar on every page (`dock.py`, `Dock.qml`), as one switch with the list of
+  the chosen one above it. A button opens the Dashboard or the Data map, and pressing it again folds only the list away. In Settings > Sidebar only their order, name, icon and colour count.
 - A category's folder, notes and settings are buttons beside the title of its page (`Places.qml`), on every page that has them.
 - There is one Selected Project panel (`DetailsPanel.qml`), also for the Overview. The tracker has the one selected project:
   `Tracker.show_alone` selects one that needn't be in the list, and `Tracker.listing` is False while the list isn't in front, so
@@ -108,6 +110,11 @@ How everything has to look and work is in [UI.md](UI.md).
   to read again, it reads when the page closes (`Hub.settingsChanged`); the sidebar changes at once. The old window
   (`Hub.openSettingsWindow`) isn't opened by anything any more and goes in phase 5; the page still uses its `ui_settings_*.py` for what starts in a console,
   installs or edits a list.
+- Business keeps only its sections in `tkqt.py`. Their names (`Dock.qml`), year, company and the line of text beside the title come
+  from `business.py`, which the Invoice Manager tells when something changes (`on_change`). The panel for the invoice selected in
+  Outgoing is `invoice_panel.py`: only a view, every button calls what the section does. An e-invoice is a file from
+  `invoice_manager/core/ubl.py`, and *sent* a mark by hand: a service that sends takes that file and calls `registry.mark_sent`. `invoice_manager/shell` is for the
+  Invoice Manager as a program by itself, and goes in phase 5.
 - Files are deleted with `shared_trash.to_trash()`: the Recycle Bin, or the Trash on a Mac. Never `os.remove` what is the user's.
 
 ## Safety while building
@@ -141,6 +148,7 @@ Settings
 Business
 - [x] all sections by keyboard, Outgoing list, search and PDF opening, void, delete only the last number, line items and totals,
       customer lookup, line-item and client-contacts windows; one made-up invoice generated as PDF and filed
+- [x] the panel for a filed, a missing and a webshop invoice; year and company; its settings and test mode, on and off
 - [x] in a window of its own and back, also on the real screen beside the fullscreen hub
 Tools
 - [x] every tool with a window opens in light and dark mode without QML warnings or cut-off buttons; what the others ask

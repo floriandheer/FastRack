@@ -38,6 +38,7 @@ def invoice_window(parent, state, on_done=None, on_close=None):
     time; generating removes it. on_close() runs when it is closed unsent.
     """
     import project_context
+    from invoice_manager.core import debug_mode
     from invoice_manager.sections.compose import ComposeSection
     win = tk.Toplevel(parent)
     win.title("New invoice")
@@ -50,7 +51,8 @@ def invoice_window(parent, state, on_done=None, on_close=None):
         return form._binding[1] if form._binding else None
 
     def generated(pdf):
-        project_context.discard_draft(project_id())
+        if not debug_mode.is_on():          # a test leaves the draft for the real one
+            project_context.discard_draft(project_id())
         try:
             win.destroy()
         finally:

@@ -1,5 +1,8 @@
 """InvoiceManager — top-level window composing shell + sections.
 
+In the hub (embedded) there are only the sections: their names are in the hub's sidebar, year and company
+beside the title of the page (qml_hub/business.py), and its settings on the Settings page. By itself:
+
   ┌──────────────────────────────────────────────────────────────┐
   │  DebugBanner (only when active)                              │
   ├──────────────────────────────────────────────────────────────┤
@@ -26,8 +29,9 @@ from shared_window_icon import apply_category_icon
 
 from pathlib import Path
 
+from invoice_manager.core import debug_mode as test_mode
 from invoice_manager.core.debug_mode import (
-    debug_boekhouding_base, perform_rollback,
+    debug_boekhouding_base, perform_rollback, real_changes,
 )
 from invoice_manager.dialogs import ask_yes_no, show_error, show_info
 from invoice_manager.shell.debug_banner import DebugBanner
@@ -54,7 +58,8 @@ class InvoiceManager:
     """
 
     def __init__(self, parent, *, embedded: bool = False,
-                 on_detach: Optional[Callable[[], None]] = None,
+                 on_change: Optional[Callable[[], None]] = None,
+                 on_settings: Optional[Callable[[], None]] = None,
                  start_workers: bool = True):
         """
         Args:
@@ -63,10 +68,15 @@ class InvoiceManager:
                 (title, geometry, icon, ttk theme) so the app renders
                 inside the caller's parent frame without taking over
                 window state.
-            on_detach: Optional callback the host can pass when embedded
-                to surface a "pop out into a window" button in the top bar.
+            on_change: called when what the host shows around the sections
+                may be different: section, summary, badges, years, company.
+            on_settings: the host's own page for the settings, when embedded.
         """
         self.embedded = embedded
+        self._on_change = on_change or (lambda: None)
+        self._on_settings = on_settings
+        self.badges: Dict[str, int] = {}
+        self.topbar = self.sidebar = self.statusbar = None
         if embedded:
             # parent is a Frame inside the host app — derive the real
             # root for after()-marshalling but draw everything into
@@ -98,38 +108,39 @@ class InvoiceManager:
             on_exit_debug=self._request_exit_debug,
             on_open_folder=self._open_debug_folder,
         )
-        self.topbar = TopBar(self.container, self.state, self._reload_active,
-                             on_detach=on_detach)
-        self.topbar.pack(side="top", fill="x")
+        if not embedded:
+            self.topbar = TopBar(self.container, self.state, self._reload_active)
+            self.topbar.pack(side="top", fill="x")
         # The project you came from (set by the host, see set_project_context).
         self.project_bar = tk.Frame(self.container, bg=PALETTE["card_bg"])
         self._project_bar_dismissed = None
 
-        body = tk.Frame(self.container, bg=PALETTE["bg"])
+        self.body = body = tk.Frame(self.container, bg=PALETTE["bg"])
         body.pack(side="top", fill="both", expand=True)
 
-        self.sidebar = Sidebar(body, on_select=self.navigate)
-        self.sidebar.pack(side="left", fill="y")
-        from contact_roles import enabled as roles_enabled
-        if roles_enabled():
-            from ui_contact_roles import open_roles
-            from invoice_manager.widgets.buttons import secondary_button
-            secondary_button(self.topbar, "Clients",
-                             lambda: open_roles(self.container, state=self.state)).pack(side="right")
+        if not embedded:
+            self.sidebar = Sidebar(body, on_select=self.navigate)
+            self.sidebar.pack(side="left", fill="y")
+            if self.has_clients():
+                from invoice_manager.widgets.buttons import secondary_button
+                secondary_button(self.topbar, "Clients", self.open_clients).pack(side="right")
 
         self.content = tk.Frame(body, bg=PALETTE["bg"])
         self.content.pack(side="left", fill="both", expand=True)
 
-        self.statusbar = StatusBar(self.container)
-        self.statusbar.pack(side="bottom", fill="x")
+        if not embedded:
+            self.statusbar = StatusBar(self.container)
+            self.statusbar.pack(side="bottom", fill="x")
 
         # ----- sections -----
         self.sections: Dict[str, Section] = {}
         self._mount_sections()
         for sec in self.sections.values():
             sec.set_status_dirty_callback(self._refresh_status)
-        self._mount_sidebar()
+        if not embedded:
+            self._mount_sidebar()
         self._refresh_debug_banner()
+        test_mode.on_change(self._test_mode_changed)
 
         # ----- background workers — start AFTER sections subscribe -----
         # Orders section + AppState observers are already registered, so
@@ -137,7 +148,7 @@ class InvoiceManager:
         self.state.on_wc_orders(self._on_orders_for_badge)
         # When the legacy scan finishes it usually expands the set of
         # years the user can pick from — refresh the top-bar dropdown.
-        self.state.on_legacy_scan(self.topbar.refresh_years)
+        self.state.on_legacy_scan(self._refresh_years)
         # start_workers=False builds the UI only (the hub preloads it behind
         # another panel); the host calls start_workers() when it is shown.
         self._workers_started = False
@@ -168,9 +179,24 @@ class InvoiceManager:
         self.sections["incoming"]  = IncomingSection(self.content, self.state)
         self.sections["orders"]    = OrdersSection(self.content, self.state)
         self.sections["companies"] = CompaniesSection(self.content, self.state)
-        self.sections["settings"]  = SettingsSection(
-            self.content, self.state, on_debug_toggle=self._refresh_debug_banner,
-        )
+        if self._on_settings is None:
+            self.sections["settings"] = SettingsSection(
+                self.content, self.state, on_debug_toggle=self._refresh_debug_banner,
+            )
+
+    @staticmethod
+    def has_clients() -> bool:
+        from contact_roles import enabled
+        return enabled()
+
+    def open_clients(self) -> None:
+        from ui_contact_roles import open_roles
+        open_roles(self.container, state=self.state)
+
+    def _refresh_years(self) -> None:
+        if self.topbar is not None:
+            self.topbar.refresh_years()
+        self._on_change()
 
     def _mount_sidebar(self) -> None:
         # Primary nav — Legacy import is merged into Outgoing via a toggle.
@@ -194,6 +220,9 @@ class InvoiceManager:
         for child in bar.winfo_children():
             child.destroy()
         pid = (project or {}).get("id")
+        self.sections["compose"].suggest_project(project)
+        if pid != self._project_bar_dismissed:
+            self._project_bar_dismissed = None
         if not project or pid == self._project_bar_dismissed:
             bar.pack_forget()
             return
@@ -220,9 +249,12 @@ class InvoiceManager:
             secondary_button(bar, "Project record", on_record).pack(side="right", padx=4, pady=4)
         if on_invoice and project.get("client_work"):
             primary_button(bar, "New invoice for this project", on_invoice).pack(side="right", padx=4, pady=4)
-        bar.pack(side="top", fill="x", after=self.topbar)
+        bar.pack(side="top", fill="x", **({"after": self.topbar} if self.topbar else {"before": self.body}))
 
     def navigate(self, key: str) -> None:
+        if key == "settings" and self._on_settings is not None:
+            self._on_settings()
+            return
         if key not in self.sections:
             return
         if self._active == key:
@@ -232,8 +264,9 @@ class InvoiceManager:
         self._active = key
         sec = self.sections[key]
         sec.mount()
-        self.sidebar.set_active(key)
-        self.topbar.set_title(sec.title)
+        if not self.embedded:
+            self.sidebar.set_active(key)
+            self.topbar.set_title(sec.title)
         self._refresh_status()
 
     def _reload_active(self) -> None:
@@ -242,8 +275,9 @@ class InvoiceManager:
             self._refresh_status()
 
     def _refresh_status(self) -> None:
-        if self._active:
+        if self._active and self.statusbar is not None:
             self.statusbar.set(self.sections[self._active].summary())
+        self._on_change()
 
     # ----- broadcasts -------------------------------------------------
 
@@ -253,7 +287,7 @@ class InvoiceManager:
                 sec.on_year_change(year)
             except Exception:
                 pass
-        self.topbar.refresh_years()
+        self._refresh_years()
         self._refresh_status()
 
     def _broadcast_company(self, company: str) -> None:
@@ -272,7 +306,10 @@ class InvoiceManager:
         Orders nav item; hidden when zero.
         """
         n = sum(1 for o in orders if o.get("status") == "processing")
-        self.sidebar.set_badge("orders", n if n else None)
+        self.badges = {"orders": n} if n else {}
+        if self.sidebar is not None:
+            self.sidebar.set_badge("orders", n if n else None)
+        self._on_change()
 
     # ----- debug banner -----------------------------------------------
 
@@ -281,7 +318,13 @@ class InvoiceManager:
         self.debug_banner.refresh()
         self.debug_banner.pack_forget()
         if active:
-            self.debug_banner.pack(side="top", fill="x", before=self.topbar)
+            self.debug_banner.pack(side="top", fill="x", before=self.topbar or self.body)
+
+    def _test_mode_changed(self) -> None:
+        """It went on or off, or counts another file: here or in another window."""
+        if self.container.winfo_exists():
+            self._refresh_debug_banner()
+            self._reload_active()
 
     def _on_debug_toggle(self) -> None:
         """Called by the Settings panel after it enters or exits debug
@@ -315,16 +358,19 @@ class InvoiceManager:
         if not ds.is_active():
             self._refresh_debug_banner()
             return
-        pdf_count = len(ds.created_pdfs)
+        pdf_count = len(test_mode.test_files(ds, self.state.registry))
+        real = real_changes(ds, self.state.registry)
         if not ask_yes_no(
             self.container,
-            "Exit debug mode",
-            f"Roll back debug mode?\n\n"
+            "Switch off test mode",
+            f"Switch off test mode?\n\n"
             f"  • Restore the invoice DB from snapshot\n"
-            f"  • Delete {pdf_count} test PDF(s)\n\nContinue?",
+            f"  • Delete {pdf_count} test PDF(s)\n\n"
+            + (f"This is lost too, and is probably real:\n\n{real}\n\n" if real else "")
+            + "Continue?",
         ):
             return
-        report = perform_rollback(ds, self.state.registry)
+        report = perform_rollback(ds, self.state.registry, self.state.config.resolve_boekhouding_base())
         self._refresh_debug_banner()
         settings = self.sections.get("settings")
         if settings is not None and getattr(settings, "_built", False):
@@ -332,7 +378,7 @@ class InvoiceManager:
                 settings._refresh_debug_status()
             except Exception:
                 pass
-        show_info(self.container, "Exit debug mode", report)
+        show_info(self.container, "Switch off test mode", report)
 
 
 def main():

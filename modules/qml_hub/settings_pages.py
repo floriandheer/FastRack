@@ -5,10 +5,12 @@ says; state() and restore() are for Undo. The files are the ones they always wer
 list is still done by the classes of the old window (ui_settings_*.py).
 """
 import copy
+import datetime
 import json
 import os
 import sys
 import time
+from pathlib import Path
 
 import pipeline_layout as layouts
 import profile_backup
@@ -19,6 +21,7 @@ from environment_status import DONE, SKIPPED, STEPS, TODO, check_environment
 from pipeline_categories import CATEGORIES
 from shared_open_path import open_path
 from shared_secrets import store_label
+from shared_trash import BIN, to_trash
 from ui_settings_drives import DrivesSettingsMixin
 from ui_settings_environment import EnvironmentSettingsMixin
 from ui_settings_pipeline import PipelineSettingsMixin
@@ -217,8 +220,6 @@ class Paths(Page):
             note, tone = self.folder(value or usual)
             yield row(id, name, [cell("path", "folder", value, 400, hint=usual, called=name)], hint=hint, note=note, tone=tone,
                       words="path folder " + ("boekhouding invoices" if usual else "nas" if "mapped" in id else "base"))
-        yield row("business", "The rest", buttons=[button("business", "Business settings", "Opens them in Business")],
-                  hint="Webshop orders, folders per quarter and test mode are still in Business itself", words="woocommerce webshop api key invoices debug bookkeeping")
         yield head("categories", "Folder of each category", "They follow from the folders above")
         for category in s.get_ordered_categories():
             yield row(f"category-{category}", category, note=f"{s.get_work_path(category)}   \u00b7   archive {s.get_archive_path(category)}".replace("\\", "/"), words="path folder archive")
@@ -229,10 +230,7 @@ class Paths(Page):
         getattr(self.settings, f"set_{id}")(value.strip())
 
     def press(self, id, name):
-        if name == "business":
-            self.hub.frames.leave()
-            self.hub.business.go("settings")
-        elif self.hub.dialogs.ask("message", "Restore the defaults?", "Every path on this page and every software version goes back to what FastRack ships with.",
+        if self.hub.dialogs.ask("message", "Restore the defaults?", "Every path on this page and every software version goes back to what FastRack ships with.",
                                   buttons=("Restore defaults", "Cancel"), level="question") == 0:
             s, usual = self.settings, self.settings.DEFAULT_CONFIG
             s.set_work_drive(usual["drives"]["work"])
@@ -460,6 +458,199 @@ class Websites(Page):
         return f"Testing the login of {called}\u2026", ""
 
 
+class Business(Page):
+    """The webshop's file is the one of the order monitor (invoice_manager/wc_monitor.py); the keys are in the credential store."""
+    key, title, icon = "business", "Business", "\U0001f4bc"
+    about = "Webshop, bookkeeping folders and invoices"
+    FIELDS = {"url": "", "consumer_key": "", "consumer_secret": "", "monitor_secret_key": ""}
+    QUARTER = {"complete": ("There", ""), "incomplete": ("Only partly there", "warning"), "missing": ("Not there yet", "")}
+
+    def __init__(self, ui):
+        super().__init__(ui)
+        self.look(False)
+
+    def look(self, quiet):
+        if quiet:
+            return
+        from invoice_manager import wc_monitor
+        self._shop, self._why = {}, ""
+        try:
+            self._shop = wc_monitor.read_monitor_config() if wc_monitor.CONFIG_PATH.exists() else {}
+        except (OSError, ValueError) as why:
+            self._why = f"This can't be read, so nothing is changed: {why}"
+        self.ui.forget("quarters", "office")
+
+    def state(self):
+        return {"shop": self._shop, "office": self.settings.get_soffice_path()}
+
+    def restore(self, before, after, save=True):
+        self._shop = copy.deepcopy(before["shop"])
+        if save:
+            if before["shop"] != after["shop"]:
+                self._write()
+            if before["office"] != after["office"]:
+                self.settings.set_soffice_path(before["office"])
+                self.ui.forget("office")
+
+    def _write(self):
+        from invoice_manager import wc_monitor
+        wc_monitor.write_monitor_config(self._shop)
+        self.hub.business.shop_changed(self._shop)
+
+    @staticmethod
+    def _session():
+        from invoice_manager.core import config, debug_mode
+        return debug_mode.DebugSession(config.DATA_DIR / "debug_session.json")
+
+    def _books(self):
+        """What the invoices are kept with: that of Business if it is open."""
+        from invoice_manager.state import AppState
+        return self.hub.business.state or AppState()
+
+    def _base(self):
+        from invoice_manager.core import config
+        try:
+            return config.load_config().resolve_boekhouding_base()
+        except config.ConfigError:
+            return Path(self.settings.get_boekhouding_base())
+
+    def _quarters(self):
+        """The four of this year, and the next one."""
+        from invoice_manager.bookkeeping import QUARTERS, get_current_quarter
+        today = datetime.date.today()
+        return [(today.year, q) for q in QUARTERS] + ([(today.year + 1, QUARTERS[0])] if get_current_quarter(today) == QUARTERS[-1] else [])
+
+    def rows(self, all):
+        shop, words_ = self._shop.get("woocommerce", {}), "woocommerce webshop shop api orders"
+        yield head("shop", "Webshop", "Its orders and their invoices, from WooCommerce", words=words_)
+        if self._why:
+            yield row("shop-why", "", note=self._why, tone="error")
+        else:
+            yield row("url", "Address", [cell("url", "text", shop.get("url", ""), 300, hint="https://", called="address of the webshop")], words=words_)
+            yield row("key", "Key", [cell("consumer_key", "text", shop.get("consumer_key", ""), 300, called="key of the webshop")], words=f"consumer {words_}")
+            yield row("secret", "Secret", [cell("consumer_secret", "secret", shop.get("consumer_secret", ""), 300, called="secret of the webshop")], words=f"consumer {words_}",
+                      hint=f"WooCommerce > Settings > Advanced > REST API makes both. They are kept in {store_label()}")
+            yield row("download", "Key for PDFs", [cell("monitor_secret_key", "secret", shop.get("monitor_secret_key", ""), 300, called="key for the PDFs")], words=f"monitor secret {words_}",
+                      hint="Lets FastRack get the PDF of a webshop invoice")
+            yield row("every", "Look every", [cell("poll_interval", "text", str(self._shop.get("monitoring", {}).get("poll_interval", 300)), 60, unit="seconds for new orders", called="how often it looks for orders")], words=f"poll interval {words_}")
+            yield row("statuses", "Orders that are", [cell("order_statuses", "text", ", ".join(self._shop.get("filters", {}).get("order_statuses") or []), 300, hint="processing, completed", called="which orders")],
+                      hint="As WooCommerce calls it, with commas", words=f"status {words_}")
+        yield head("quarters", "Folders of each quarter", "For the invoices you get and send", words="bookkeeping boekhouding binnenkomend uitgaand")
+        there = self.ui.known(("quarters",), self._read_quarters)
+        failed = isinstance(there, Exception)
+        for i, (year, quarter) in enumerate(self._quarters()):
+            note, tone = ("", "") if there is None else (str(there), "warning") if failed else self.QUARTER[there[i]]
+            yield row(f"quarter-{year}-{quarter}", f"{quarter} {year}", note=note, tone=tone, words="bookkeeping boekhouding quarter",
+                      buttons=[button("make", "Make folders", off=not there or failed or there[i] == "complete"), button("open", "Open folder", off=not there or failed or there[i] == "missing")])
+        session = self._session()
+        left = [] if session.is_active() else self.ui.known(("tests",), self._left_over)
+        left = left if isinstance(left, list) else []       # not known yet, or the drive is off
+        yield head("test", "Test mode", "Try an invoice without using up its number", words="debug try")
+        yield row("test-mode", "", words="debug try snapshot", tone="warning" if session.is_active() else "",
+                  buttons=[button("off" if session.is_active() else "on", "Switch off\u2026" if session.is_active() else "Switch on")],
+                  note=f"On since {session.started_at.replace('T', ' ')}, {len(session.created_pdfs)} test PDFs" if session.is_active() else "",
+                  hint="What you make goes to the folder _DEBUG. New orders wait, and nothing changes in the live webshop. Switching it off puts all invoices and contacts back")
+        if left:
+            yield row("test-files", "", words="debug try", tone="warning", note=f"{len(left)} files of an earlier test are still in _DEBUG",
+                      buttons=[button("show", "Open folder"), button("remove", f"To the {BIN}")], hint="They are no real invoices: those are in the folders of the quarters")
+        yield head("invoices", "Invoices")
+        office = self.ui.known(("office",), self._office)
+        yield row("office", "LibreOffice", [cell("path", "file", self.settings.get_soffice_path(), 400, hint=office if isinstance(office, str) else "", called="LibreOffice", types=[("soffice", "soffice*"), ("All files", "*.*")])],
+                  hint="Makes the PDFs. Empty: FastRack looks for it", note="Not found: no PDFs can be made" if office == "" else "", tone="warning", words="soffice pdf")
+        yield row("numbers", "", buttons=[button("numbers", "Check the numbers", "Is no number missing or used twice?")], words="health check numbering gapless")
+        yield row("files", "", buttons=[button("companies", "Open companies file", "Name, VAT number, address and account of each company"), button("templates", "Open templates", "How an invoice looks")],
+                  hint="FastRack reads the companies file when it starts", words="config.json company iban vat address template")
+
+    def _read_quarters(self):
+        from invoice_manager.bookkeeping import quarter_status
+        base = self._base()
+        return [quarter_status(base, *one) for one in self._quarters()]
+
+    def _left_over(self):
+        from invoice_manager.core import debug_mode
+        return debug_mode.files_in(debug_mode.debug_boekhouding_base(self._base()))
+
+    @staticmethod
+    def _office():
+        from invoice_manager.core import config
+        try:
+            return str(config.load_config().resolve_soffice_path() or "")
+        except config.ConfigError:
+            return None
+
+    def put(self, id, name, value):
+        if name == "path":
+            self.settings.set_soffice_path(value.strip())
+            self.ui.forget("office")
+            return
+        if name in self.FIELDS:
+            self._shop.setdefault("woocommerce", {}).setdefault("api_version", "wc/v3")
+            self._shop["woocommerce"][name] = value.strip()
+        elif name == "poll_interval":
+            self._shop.setdefault("monitoring", {})[name] = number(value, 30, 3600)
+        else:
+            self._shop.setdefault("filters", {})[name] = [part.strip() for part in value.split(",") if part.strip()]
+        self._write()
+
+    def press(self, id, name):
+        from invoice_manager.core import config
+        try:
+            if id.startswith("quarter-"):
+                return self._quarter(*id.split("-")[1:], name)
+            if id == "test-mode":
+                return self._test_mode(name == "on")
+            if id == "test-files":
+                return self._test_files(name)
+            if name == "numbers":
+                found = self._books().registry.health_check()
+                return ("; ".join(found), "warning") if found else ("Every number is there, once", "good")
+            file = config.CONFIG_PATH if name == "companies" else config.load_config().resolve_templates_dir()
+            return "" if open_path(str(file)) else (f"Not found: {file}", "warning")
+        except config.ConfigError as why:
+            return str(why).splitlines()[0], "error"
+
+    def _quarter(self, year, quarter, name):
+        from invoice_manager.bookkeeping import create_quarter_folders, quarter_dir
+        base = self._base()
+        if name == "open":
+            return "" if open_path(str(quarter_dir(base, year, quarter))) else ("The folder isn't there", "warning")
+        made, said = create_quarter_folders(base, year, quarter)
+        self.ui.forget("quarters")
+        return (f"Made {said}", "good") if made else (f"Not made: {said}", "error")
+
+    def _test_files(self, name):
+        from invoice_manager.core import debug_mode
+        folder = debug_mode.debug_boekhouding_base(self._base())
+        if name == "show":
+            return "" if open_path(str(folder)) else ("The folder isn't there", "warning")
+        failed = [] if debug_mode.is_on() else to_trash([str(p) for p in debug_mode.files_in(folder)])
+        debug_mode.prune(folder)
+        self.ui.forget("tests")
+        return (f"Not moved: {failed[0][0]} ({failed[0][1]})", "error") if failed else (f"The test files are in the {BIN}", "good")
+
+    def _test_mode(self, on):
+        from invoice_manager.core import config, debug_mode
+        books = self._books()
+        session = books.debug_session
+        if on:
+            copy_ = config.DATA_DIR / f"invoices.sqlite.debug_{datetime.datetime.now():%Y%m%d_%H%M%S}.bak"
+            try:
+                debug_mode.enter(session, books.registry, copy_)
+            except debug_mode.DebugSessionError as why:
+                return str(why), "warning"
+            said = "Test mode is on: what you make now is undone when you switch it off", "warning"
+        else:
+            real = debug_mode.real_changes(session, books.registry)
+            if self.hub.dialogs.ask("message", "Switch off test mode?", f"All invoices and contacts go back to how they were on {session.started_at.replace('T', ' ')}, "
+                                    f"and {len(debug_mode.test_files(session, books.registry))} test PDFs are deleted." + (f"\n\nThis is lost too, and is probably real:\n\n{real}" if real else ""), buttons=("Switch off", "Cancel"), level="warning") != 0:
+                return ""
+            report = debug_mode.perform_rollback(session, books.registry, self._base())
+            wrong = [line.lstrip("\u26a0 ") for line in report.split("\n") if line.startswith("\u26a0")]
+            said = (" ".join(wrong), "error") if wrong else ("Test mode is off, the invoices are as they were", "good")
+        self.ui.forget("tests")
+        return said
+
+
 class Photo(Page):
     """What a category has for itself (category_settings.py)."""
     key, title, icon = "photo", "Photo", "\U0001f4f8"
@@ -496,7 +687,7 @@ class Sidebar(Page, PipelineSettingsMixin):
         for section in now["sections"]:
             title = layouts.section_title(now, section["key"])
             other = next(k for k in layouts.SECTION_KEYS if k != section["key"])
-            yield head(f"head-{section['key']}", title, words="pipeline")
+            yield head(f"head-{section['key']}", title, "Business and the Data Manager are always at the bottom of the sidebar, without this title" if section["key"] == "operations" else "", words="pipeline")
             yield row(f"title-{section['key']}", "Title", [cell("title", "text", title, 200, called=f"title of {title}")], words="section name")
             for i, key in enumerate(section["items"]):
                 name, color = layouts.item_value(now, key, "name"), layouts.item_value(now, key, "color")

@@ -208,7 +208,7 @@ def test_business_shows_the_project_you_came_from(tk_window):
     topbar = tk.Frame(tk_window)
     topbar.pack(side="top", fill="x")
     fake = SimpleNamespace(topbar=topbar, project_bar=tk.Frame(tk_window, bg="#161b22"),
-                           _project_bar_dismissed=None)
+                           _project_bar_dismissed=None, sections={"compose": SimpleNamespace(suggest_project=lambda _p: None)})
     calls = []
     project = {"id": "p1", "name": "Wedding", "client": "Studio Ltd", "category": "Photo",
                "client_work": True}

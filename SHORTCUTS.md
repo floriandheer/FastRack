@@ -96,7 +96,7 @@ Layer 4: Quick Actions (context-sensitive)
 |------|--------|
 | **F1** | Open this help documentation |
 | **Ctrl+K** | Find and start anything. See [Ctrl+K](#ctrlk) |
-| **R** | The green button of the selected project, dataset or sandbox file. For a project that is the next step when it opens a tool or an invoice, archiving when every step is done (after asking), or what that kind usually needs: *Continue* opens the work file you saved last, *Dev Server* or *Open site* for a website, else its folder. R never ticks a step: click the sign in front of it. The bar at the bottom says what R will do |
+| **R** | The green button of the selected project, dataset, sandbox file or invoice. For a project that is the next step when it opens a tool or an invoice, archiving when every step is done (after asking), or what that kind usually needs: *Continue* opens the work file you saved last, *Dev Server* or *Open site* for a website, else its folder. R never ticks a step: click the sign in front of it. The bar at the bottom says what R will do |
 | **Shift+Enter** | In a list of projects, datasets or sandbox files: **More**, everything you can do with what is selected, as a right-click does. There: **Up/Down**, **Enter**, **Esc**; **Shift+Enter** does the other thing of a tool: it opens its window |
 | **J** | What the jobs in the bar at the bottom are doing. There: **J** the next job, **Left/Right + Enter** its buttons (Stop, Run again…), **Up/Down** scroll, **Esc** close |
 | **F5** | Refresh what's on screen: projects are synced with the folders on disk (nothing is deleted), Sandbox re-reads its folder, Business reloads the open section, Data re-reads the data map, the Overview reads every project folder again |
@@ -110,7 +110,7 @@ Layer 4: Quick Actions (context-sensitive)
 | **Backspace** | After "Show in its category", back to the Overview (or Business) as it was |
 | **F** | Star / unstar the selected project (several when several are selected; all starred ones unstar). On the Overview board: the selected card |
 | **T** | Toggle project tracker between list and grid view |
-| **Q** | Collapse / expand the left sidebar (categories, operations, tools) |
+| **Q** | Collapse / expand the left sidebar (categories, tools, Business and Data Manager) |
 | **E** | Collapse / expand the Selected Project panel on the right |
 | **Ctrl+1** … **Ctrl+9** | In New project: the kind of project. What you typed stays |
 | **Esc** | Close project creation panel |
@@ -162,12 +162,12 @@ Data Manager, which have no such filters.
 
 | Keys | Action |
 |------|--------|
-| **W** | Move focus up (Tools → Categories & Operations) / From tracker: go to Categories & Operations |
-| **S** | Move focus down (Categories & Operations → Tools) / From tracker: go to Tools |
+| **W** | Move focus up (Tools → Categories) / From tracker: go to Categories |
+| **S** | Move focus down (Categories → the lists: tools, and Business or the Data Manager) / From tracker: go to the lists |
 | **A** | Move focus one panel left: side panel → tracker → last selected left panel |
 | **D** | Move focus one panel right: left panel → tracker → side panel (Selected Project / Selected Dataset) |
 
-**Note:** Categories and Operations are one panel: the arrows move through all of their squares, so you never need W/S to get from a category to Business or Data Manager. When in the Project Tracker: W goes to Categories & Operations (top), S goes to Tools (bottom), and A returns to the last selected left panel.
+**Note:** The category's tools and the list at the bottom are one list for the keys: Down goes on from the last category into them, and Up from the first row goes back to the categories. In the list at the bottom Left/Right choose Business or Data Manager; that changes only the list, Enter opens a row, and Esc folds the list away (Shift+B or Shift+D brings it back). When in the Project Tracker: W goes to the categories (top), S goes to the lists (bottom), and A returns to the last selected left panel.
 
 **Side panel:** D from the tracker (or the Data Manager's map) moves into the side panel on the right, unfolding it if it was folded. It needs a selected project (or dataset); without one, D stays on the list. There W/S and Up/Down move through its buttons and links, Left/Right move between the ones sharing a row (Open folder | More), Enter clicks, Shift+Enter right-clicks (copy a path, open a tool's window), and A or Esc go back to the list. The panel of the Sandbox works the same.
 
@@ -175,8 +175,8 @@ Data Manager, which have no such filters.
 
 | Panel | Up/Down | Left/Right | Enter |
 |-------|---------|------------|-------|
-| **Categories & Operations** | Move by row: Down from Photo/Web reaches Business/Data Manager | Move by 1, across rows | — (arrows select) |
-| **Tools** | Move through list | - | Run tool (as clicking its name); **Shift+Enter** opens its window |
+| **Categories** | Move by row: Down from Photo/Web reaches the lists below | Move by 1, across rows | — (arrows select) |
+| **Tools, Business, Data Manager** | Move through the lists | At the bottom: Business or Data Manager | Open the section, or run the tool (as clicking its name); **Shift+Enter** opens its window |
 | **Tracker (grid)** | Move by row | Move by 1 | Open project folder |
 | **Tracker (list)** | Move 1 row | — | Open project folder |
 | **Overview** | Move through the list; Down from its end goes to your websites | Previous / next category (All last), or website | Open its folder (**Shift+Enter**: More, with *Show in its category*). **F**: star, **Ctrl+I**: its full record, **Backspace**: back here, **D**: into its Selected Project panel |
@@ -214,12 +214,13 @@ Left Panel (W/S cycle):        Right Panel:
 ┌─────────────────────┐       ┌─────────────────────┐
 │ [1] CATEGORIES      │  ←A─  │                     │  ←A─  ┌──────────────┐
 │     Sandbox + 2x3   │  ─D→  │  [3] PROJECT        │  ─D→  │ [4] SELECTED │
-│     OPERATIONS      │       │      TRACKER        │       │     PROJECT  │
-│     (2x1, same      │       │                     │       │  (W/S, arrows│
-│      arrow grid)    │       │                     │       │   + Enter)   │
+│                     │       │      TRACKER        │       │     PROJECT  │
+│                     │       │                     │       │  (W/S, arrows│
+│                     │       │                     │       │   + Enter)   │
 ├─────────────────────┤       │                     │       │              │
 │ [2] TOOLS           │       │                     │       │              │
-│     (vertical list) │       │                     │       │              │
+│     BUSINESS or     │       │                     │       │              │
+│     DATA MANAGER    │       │                     │       │              │
 └─────────────────────┘       └─────────────────────┘       └──────────────┘
 ```
 
@@ -231,7 +232,7 @@ The project list also syncs itself with the folders on disk shortly after startu
 
 ## Visual Focus Indicators
 
-- **Blue accent bar**: Appears on the left edge of the focused panel (categories & operations, tools, the tracker, or the side panel)
+- **Blue accent bar**: Appears on the left edge of the focused panel (categories, the tools, the list at the bottom, the tracker, or the side panel)
 - **Underline**: The focused item in the side panel gets its hover look plus a blue underline
 - **Darkened background**: Focused tool buttons have a slightly darker background
 - **Status bar hints**: Shows available shortcuts when hovering over buttons

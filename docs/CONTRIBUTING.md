@@ -76,6 +76,7 @@ What it does without drawing anything:
 | --- | --- |
 | Setup | [ui_settings_environment.py](../modules/ui_settings_environment.py) |
 | Drives | [ui_settings_drives.py](../modules/ui_settings_drives.py) |
+| Business | [wc_monitor.py](../modules/invoice_manager/wc_monitor.py), [bookkeeping.py](../modules/invoice_manager/bookkeeping.py), [debug_mode.py](../modules/invoice_manager/core/debug_mode.py) |
 | Startup apps | [ui_settings_startup.py](../modules/ui_settings_startup.py) |
 | Sidebar, folders of a new project | [ui_settings_pipeline.py](../modules/ui_settings_pipeline.py) |
 | Workstation apps | [ui_settings_workstation.py](../modules/ui_settings_workstation.py) |

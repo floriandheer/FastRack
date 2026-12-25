@@ -33,14 +33,13 @@ USED, PAGE, HERE, TOOL, PROJECT, NEW, FOLDER, SETTINGS, COMMAND, ARCHIVED = rang
 # The sections of Settings and of Business, with what they are about: that finds them too.
 TABS = {"General": "dark light mode profile backup always on bottom", "Paths": "folders active archive work base NAS bookkeeping",
         "Drives": "drive letters mapping network", "Software versions": "defaults programs new projects",
-        "Websites": "publish ftp login password server host winscp", "Photo": "affinity template", "Sidebar": "pipeline categories sections folder templates",
+        "Business": "webshop woocommerce orders bookkeeping quarter folders invoices numbering test mode", "Websites": "publish ftp login password server host winscp", "Photo": "affinity template", "Sidebar": "pipeline categories sections folder templates",
         "Startup apps": "autostart start with Windows monitors", "Workstation apps": "programs install catalog",
         "Setup": "environment install dependencies shortcut new computer"}
-SECTIONS = {"dashboard": ("Dashboard", "\U0001f4ca", "Invoices and money at a glance"), "compose": ("Compose", "\u2795", "Write a new invoice"),
+SECTIONS = {"dashboard": ("Dashboard", "\u25a3", "Invoices and money at a glance"), "compose": ("Compose", "\u2795", "Write a new invoice"),
             "outgoing": ("Outgoing", "\U0001f4e4", "Invoices you sent"),
             "incoming": ("Incoming", "\U0001f4e5", "Invoices and receipts you got: costs, expenses"),
-            "orders": ("Orders", "\U0001f6d2", "Orders of the webshop"), "companies": ("Companies", "\U0001f3e2", "Your own companies"),
-            "settings": ("Business settings", "\u2699", "Settings of the invoices, numbering, mail and webshop")}
+            "orders": ("Orders", "\U0001f6d2", "Orders of the webshop"), "companies": ("Companies", "\U0001f3e2", "Your own companies")}
 
 LETTERS = str.maketrans({"đ": "d", "Đ": "D", "ø": "o", "Ø": "O", "ł": "l", "Ł": "L", "ß": "ss", "æ": "ae", "Æ": "AE", "œ": "oe", "Œ": "OE"})
 BORDER = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=\d)(?=[^\W\d_])|(?<=[^\W\d_])(?=\d)")
@@ -298,8 +297,7 @@ class Finder(QObject):
                              text=category["description"], does="go there", panel="content"))
         if "BUSINESS" in hub._keys:
             for key, (name, icon, text) in SECTIONS.items():
-                order, kind = (SETTINGS, "Settings") if key == "settings" else (PAGE, "Page")
-                out.append(Entry(order, kind, name, lambda key=key: hub.business.go(key), about="Business", icon=icon, color=self._color("BUSINESS"),
+                out.append(Entry(PAGE, "Page", name, lambda key=key: hub.business.go(key), about="Business", icon=icon, color=self._color("BUSINESS"),
                                  more="Business", text=text, does="go there", panel="content"))
         return out
 
