@@ -165,7 +165,7 @@ Not checked yet
 - [ ] timings and resizing on an unlocked screen: `prototypes/qml_hub/bench_hub.py`
 - [ ] Sync to PowerAmp as a job, with a real phone: also its Stop, and unplugging it halfway
 - [ ] publishing a site with another one below it, with the real WinSCP: `test_qml_jobs_tools.py` does it on Windows, on a server of
-      its own. Run that once before publishing floriandheer.com
+      its own
 - [ ] phase 2 by eye on Windows and on a Mac: *Continue* with the real programs, More on two screens, light and dark mode. It was built
       and tested on Linux, on made-up projects
 - [ ] phase 1 on a Mac: a job and its Stop, ⌘K, a second `python3 fastrack_hub.py` while FastRack is open
