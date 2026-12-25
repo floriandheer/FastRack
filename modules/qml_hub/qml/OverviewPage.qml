@@ -167,12 +167,11 @@ ColumnLayout {
             }
         }
     }
-    Flow {                  // one line: what doesn't fit is in Ctrl+K
+    Flow {                  // "Run again", one line: what doesn't fit is in Ctrl+K
         objectName: "runAgain"
         visible: page.hub.recents.rows.length > 0
         Layout.fillWidth: true; Layout.preferredHeight: 30; Layout.maximumHeight: 30
         spacing: 6; clip: true
-        Text { visible: page.width >= 420; height: 30; verticalAlignment: Text.AlignVCenter; rightPadding: 4; text: "Run again"; color: Theme.muted; font.pixelSize: 13 }
         Repeater {
             model: page.hub.recents.rows
             FlatButton {

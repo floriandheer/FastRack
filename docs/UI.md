@@ -14,7 +14,7 @@ windows in the new colours.
    publishes a website.
 2. **One box to start anything.** Ctrl+K, a few letters, Enter: projects, tools, folders and settings, the last jobs first. "dev
    shop" is one tool for one project. Shift+Enter does the other thing: a tool's window, a project's folder. The same jobs are on
-   the Overview as "Run again".
+   at the bottom of the Overview.
 3. **One panel for what is selected,** on the right: the green button, two or three usual actions in fixed places, progress, facts.
    A website that is never finished says what is online in place of progress.
    Projects, datasets and sandbox files have the same one; invoices follow in **[4]**. Everything else is under *More*, which is
