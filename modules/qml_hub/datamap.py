@@ -318,7 +318,7 @@ class DataMap(DataMapCommands, QObject):
         more = len(found.entries) - 14
         return {"path": path, "add": True, "text": "Empty: add files below" if not found.entries else
                 f"+ {more} more in the folder" if more > 0 else "",
-                "entries": [{"text": f"{'\U0001F4C1' if e.is_dir else '\U0001F4C4'}  {e.name}",
+                "entries": [{"text": ("\U0001F4C1" if e.is_dir else "\U0001F4C4") + f"  {e.name}",
                              "path": f"{path}\\{e.name}" if "\\" in path else f"{path}/{e.name}",
                              "size": "" if e.is_dir else pf.human_size(e.size)} for e in found.entries[:14]]}
 
