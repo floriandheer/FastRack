@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   works, so you never end up with half a database or half a site.
 
 ### Fixed
+- **A tool's page filled the memory on a sharp screen** (150% or 200% on Windows, Retina on a Mac), because its icon
+  kept growing. Since 0.12.0.
 - **Sync to Cloud deleted files in the cloud, also when it was told not to.** Everything that was no longer in the music
   folder went. It only copies now, unless you switch deleting on.
 - **Sync to PowerAmp** took the cover away from a folder that still had other songs in it, and didn't say when

@@ -382,3 +382,32 @@ def test_one_click_shows_on_its_open_page(env, dj):
     finish(frame, {"result": "2 copied", "attention": False})
     assert frame.result == "2 copied"
     assert env.warnings == []
+
+
+SHARP = '''
+import sys
+import fastrack_hub
+from PySide6.QtTest import QTest
+from PySide6.QtGui import QImage
+from qml_hub import glyphs
+draw, asked = glyphs.Glyphs.requestImage, []
+def request(self, name, size, requested):
+    asked.append(requested.width())
+    return draw(self, name, size, requested) if requested.width() < 1000 else QImage(1, 1, QImage.Format_ARGB32)
+glyphs.Glyphs.requestImage = request
+app, engine, window, hub = fastrack_hub.create(live=False)
+window.show()
+hub.frames.open(("DATA", None, "global_cleanup"))
+QTest.qWait(400)
+print("largest", max(asked), flush=True)
+import os
+os._exit(0)
+'''
+
+
+def test_the_icon_on_a_sharp_screen(tmp_path):
+    """At 200% the layout and the icon kept asking each other for more, until the memory was full."""
+    env = {**os.environ, "QT_SCALE_FACTOR": "2", "FASTRACK_APPDATA": str(tmp_path), "PYTHONPATH": os.pathsep.join([str(ROOT), str(ROOT / "modules")])}
+    done = subprocess.run([sys.executable, "-X", "utf8", "-c", SHARP], env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert "largest" in done.stdout, done.stderr
+    assert int(done.stdout.split("largest")[1]) < 200
