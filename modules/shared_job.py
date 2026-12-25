@@ -1,7 +1,7 @@
 """How a tool that runs without a window tells the bar at the bottom of FastRack how it goes (qml_hub/jobs.py).
 
 FastRack starts such a tool with FASTRACK_JOB=1 and reads what it prints: the lines made here are for the bar, the rest is the job's
-output. Started in another way, from a terminal or by the old hub, `active` is False and these functions do nothing.
+output. Started in another way, from a terminal for example, `active` is False and these functions do nothing.
 
     shared_job.progress(3, 10)                          "3 of 10", and a line that grows
     shared_job.result("3 playlists synced, 1 skipped")  how it ended: one line with the numbers

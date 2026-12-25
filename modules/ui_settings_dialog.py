@@ -31,7 +31,7 @@ class SettingsDialog(
 ):
     """Settings dialog for configuring pipeline paths and preferences."""
 
-    def __init__(self, parent, settings: RackSettings, on_pipeline_saved=None, on_open_old=None):
+    def __init__(self, parent, settings: RackSettings, on_pipeline_saved=None):
         """
         Initialize the settings dialog.
 
@@ -40,13 +40,10 @@ class SettingsDialog(
             settings: RackSettings instance
             on_pipeline_saved: called after Save wrote a changed pipeline
                 layout (the hub rebuilds its sidebar)
-            on_open_old: opens the Tk hub instead (the Qt hub has this until
-                the Tk one is removed)
         """
         self.parent = parent
         self.settings = settings
         self._on_pipeline_saved = on_pipeline_saved
-        self._on_open_old = on_open_old
         self.result = False  # True if saved
 
         # Create dialog window
@@ -529,7 +526,6 @@ class SettingsDialog(
             self.settings.set_software_defaults(**versions)
 
         # Save general settings
-        self.settings.set_start_fullscreen(self.start_fullscreen_var.get())
         self.settings.set_always_on_bottom(self.always_on_bottom_var.get())
         if hasattr(self, "profile_backup_enabled_var"):
             self.settings.set_profile_backup(

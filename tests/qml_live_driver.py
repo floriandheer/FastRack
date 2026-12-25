@@ -4,7 +4,7 @@ test_qml_live.py runs this in a process of its own.
     python qml_live_driver.py <port of the pretend shop> <report.json>
 
 Walled in like the tools (qml_tool_driver.py), on a temporary profile and work folder, and the only other computer it can
-reach is the pretend shop on this one. Then it goes through Business with the mouse, and leaves for the old hub.
+reach is the pretend shop on this one. Then it goes through Business with the mouse, and closes.
 """
 import json
 import logging
@@ -26,7 +26,6 @@ def main():
     sys.dont_write_bytecode = True
     import qt_setup
     qt_setup.add_path()
-    qt_setup.start = lambda args: report.update(then=[Path(a).name for a in args])
     from PySide6.QtCore import QPointF, Qt, QTimer
     from PySide6.QtTest import QTest
     report = {"errors": [], "said": [], "opened": [], "asked": [], "log": [], "blocked": driver.blocked}
@@ -216,13 +215,12 @@ def main():
         report["incoming"] = sorted(p.name for p in books.glob("*/Q*/Binnenkomend/*"))
         report["log"] = [r["line"] for r in hub._log.rows]
 
-        # ----- the way back, in Settings
+        # ----- Settings, and closing with it open
         hub.openSettings("")
         QTest.qWait(300)
         shot("settings")
-        button = find("Open the old FastRack")
         report.update(done=True, closing=time.time())
-        click(button)
+        tkqt.main_window().close()
 
     started = Hub.start
 

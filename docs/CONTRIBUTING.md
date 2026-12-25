@@ -16,11 +16,10 @@ While this is a personal pipeline management system, improvements and suggestion
    - Create a virtual environment (recommended)
    - Test the application works correctly
 
-## Project Explorer
+## Projects
 
-The Hub and standalone Explorer both use `ProjectTrackerApp`. Keep Tk events,
-dialogs and selection updates in [the Explorer](../fastrack_project_explorer.py).
-These modules can also run without loading Tk.
+The project browser is [qml_hub/tracker.py](../modules/qml_hub/tracker.py) with its pages in `modules/qml_hub/qml/`.
+What it does with a project is in modules without widgets:
 
 | What you want to change | Where to start |
 | --- | --- |
@@ -29,18 +28,7 @@ These modules can also run without loading Tk.
 | Resolve a work drive or route a project to Active or Archive | [project_paths.py](../modules/project_paths.py) |
 | Rename, archive, restore or promote a sandbox project | [project_operations.py](../modules/project_operations.py) |
 | Filter and sort the list and grid | [project_listing.py](../modules/project_listing.py) |
-| What you can do with a project in both hubs: open it, run a tool, next step, archive, invoice | [project_commands.py](../modules/project_commands.py) |
-
-The Explorer's widgets are split into mixins of `ProjectTrackerApp`. They share
-its state and call back into it for dialogs, selection and file operations.
-
-| What you want to change | Where to start |
-| --- | --- |
-| Search, Personal/Work, Active/Archive/Sandbox and the Physical type pills | [ui_project_filters.py](../modules/ui_project_filters.py) |
-| List rows, column sorting and reordering, the list/grid switch | [ui_project_list.py](../modules/ui_project_list.py) |
-| Grid cards, the grid size slider and arrow-key navigation | [ui_project_grid.py](../modules/ui_project_grid.py) |
-| Selected Project panel: facts, paths, documents, progress, actions | [ui_project_details.py](../modules/ui_project_details.py) |
-| "+" button, subtype picker and the embedded creation forms | [ui_project_creation.py](../modules/ui_project_creation.py) |
+| What you can do with a project: open it, run a tool, next step, archive, invoice | [project_commands.py](../modules/project_commands.py) |
 
 For folder structures **inside** a new project, edit the corresponding
 [`templates/*_structure.txt`](../templates/) file.
@@ -54,7 +42,7 @@ returns `None`. The UI supplies confirmation callbacks and handles exceptions.
 Without an overwrite callback, an occupied destination is never replaced.
 
 Run `python -B -m pytest -q tests/test_project_operations.py tests/test_project_sync.py`
-for focused checks. Run `python -B tests/rehearse_project_ui.py` without arguments
+for focused checks. Run `python -B tests/rehearse_projects.py` without arguments
 to exercise creation, moves and reopening against a temporary profile.
 
 ## Hub, Settings and Traktor Sync
@@ -63,21 +51,7 @@ These windows are split into mixins the same way. The main file keeps the
 constructor, the overall layout and the entry point.
 
 **The hub** ([fastrack_hub.py](../fastrack_hub.py)) is in `modules/qml_hub/`: [UI.md](UI.md) says how it looks and works,
-[QML_PORT.md](QML_PORT.md) how it is built. **The Tk hub** ([fastrack_hub_tk.py](../fastrack_hub_tk.py), `ProfessionalPipelineGUI`)
-is the one from before. It gets no new features, and it goes once the new one has proved itself:
-
-| What you want to change | Where to start |
-| --- | --- |
-| Category and operation buttons, scopes, what a selection does | [ui_hub_sidebar.py](../modules/ui_hub_sidebar.py) |
-| Folding and scrolling the side panels, sidebar width | [ui_hub_side_panels.py](../modules/ui_hub_side_panels.py) |
-| The Tools list, tool buttons and mode switches | [ui_hub_tools.py](../modules/ui_hub_tools.py) |
-| What the right-hand area shows (tracker, overview, invoices, sandbox, data apps) | [ui_hub_right_panel.py](../modules/ui_hub_right_panel.py) |
-| Automatic project sync, building panels ahead of use | [ui_hub_preload.py](../modules/ui_hub_preload.py) |
-| The notes button | [ui_hub_notes.py](../modules/ui_hub_notes.py) |
-| The status log and startup checks | [ui_hub_status.py](../modules/ui_hub_status.py) |
-
-The new hub does these by itself:
-
+[QML_PORT.md](QML_PORT.md) how it is built. 
 | What you want to change | Where to start |
 | --- | --- |
 | The green button, the usual actions and More of a project | [qml_hub/panel.py](../modules/qml_hub/panel.py); what *Continue* opens: [project_continue.py](../modules/project_continue.py) |
@@ -85,7 +59,7 @@ The new hub does these by itself:
 | What Ctrl+K finds, and what is remembered for "Run again" | [qml_hub/finder.py](../modules/qml_hub/finder.py), [qml_hub/recents.py](../modules/qml_hub/recents.py) |
 | Starting FastRack while it is open | [only_one.py](../modules/only_one.py) |
 
-What both hubs do the same way is in files both of them use:
+What it does without drawing anything:
 
 | What you want to change | Where to start |
 | --- | --- |

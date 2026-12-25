@@ -374,7 +374,7 @@ def test_the_step_buttons_keep_their_normal_look(tk_window, monkeypatch, tmp_pat
 
     dlg = usd.SettingsDialog.__new__(usd.SettingsDialog)
     dlg.dialog = tk_window
-    dlg.settings = SimpleNamespace(get_start_fullscreen=lambda: False, get_always_on_bottom=lambda: False,
+    dlg.settings = SimpleNamespace(get_always_on_bottom=lambda: False,
                                    get_profile_backup_enabled=lambda: True,
                                    get_profile_backup_folder=lambda: "",
                                    get_profile_backup_keep=lambda: 30,

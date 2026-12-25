@@ -4,49 +4,46 @@ Working file for the new hub: the `qml-hub` branch, in `main` since version 0.8.
 How everything has to look and work is in [UI.md](UI.md).
 
 ## Decisions
-- Entry point `fastrack_hub.py`; code in `modules/qml_hub/` (Python controllers + `qml/`). The Tk hub is `fastrack_hub_tk.py`:
-  Settings > General opens it, and so does the setup window (`qt_setup.py`) when this one can't start. The taskbar icon, Startup
-  Apps and `Fastrack.app` start `fastrack_hub.py`, so they came along by themselves.
+- Entry point `fastrack_hub.py`; code in `modules/qml_hub/` (Python controllers + `qml/`). The taskbar icon, Startup Apps and
+  `Fastrack.app` start it. The tkinter hub from before (`fastrack_hub_tk.py`, `fastrack_project_explorer.py`) was removed in 0.12.0,
+  once this one ran on Windows and on the Mac. What its windows looked like is in git, before that version.
 - Runs from `.venv-qml` (made with `--system-site-packages`), so `sys.executable` can also run the Tk tools. Nothing is
   installed into the system Python.
-- Reuse FastRack's own logic (`project_*`, `ui_script_runner`). What both hubs do the same way is in files of its own, without
-  widgets: `project_commands.py`, `hub_commands.py`, `data_map_commands.py` and `sandbox_listing.py`. This hub uses nothing of the
-  Tk hub itself (`test_hubs_apart.py` checks that), so the Tk hub can go. Never create a Tk root in the hub process, and never call
+- Reuse FastRack's own logic (`project_*`, `ui_script_runner`). What it does with them is in files without
+  widgets: `project_commands.py`, `hub_commands.py`, `data_map_commands.py` and `sandbox_listing.py`. Never create a Tk root in the hub process, and never call
   the real `messagebox`.
 - `runtime.py` replaces the functions of `tkinter.messagebox/simpledialog/filedialog` with QML popups and gives a `Loop` with
   Tk's `after/after_cancel`. So controllers inherit the shared commands (`class Tracker(ProjectCommands, QObject)`) and use
   `GenericFolderStructureCreator` with headless vars, instead of reimplementing them. Prefer this for every area.
 - Questions to the user go through `Dialogs.ask()` (QML popup + nested event loop), so confirm callbacks stay synchronous.
 - Business, Settings, the project record, the project invoice and the print preview are FastRack's own window code, unchanged, run on
-  `tkqt.py`: a stand-in for tkinter where every widget is a Qt Quick item. A change to those windows shows up in both hubs.
-  A widget option `tkqt` lacks raises or is ignored there, so look at both hubs after changing one of these windows.
+  `tkqt.py`: a stand-in for tkinter where every widget is a Qt Quick item.
+  A widget option `tkqt` lacks raises or is ignored there, so look at the result after changing one of these windows.
 - The tools (`PipelineScript_*.py`) are Tk scripts, unchanged, and look like this hub when it starts them: `tool.py` runs the
   script in its own process with `tkqt.py` in place of tkinter, `toolhost.py` is what the hub's window is for `tkqt` there, and
   `tones.py` turns the colours a tool picked itself (flat blue bars, white fields, black text) into the hub's. The bar with a
   tool's name, group boxes and status bars get the hub's shape in `tkqt.py`; everything only for tools is behind `_tool is not None`.
   `shared_tool_command.tool_command()` makes the command line for all places that start a tool. It only adds `tool.py` when
-  `FASTRACK_UI=qml` is set, which `fastrack_hub.py` does and what it starts inherits. From the Tk hub they stay Tk windows.
+  `FASTRACK_UI=qml` is set, which `fastrack_hub.py` does and what it starts inherits. Without it they are Tk windows.
 - Every pop-out is a real window with Windows' title bar (`TkWindow.qml`, `Deck.qml`); a question asked by one shows over it
   (`QuestionWindow.qml`), the hub's own questions stay inside the hub.
-- The hub starts maximized with a title bar. F11 is fullscreen and is remembered (`qml_fullscreen`); "Start in fullscreen" in
-  Settings only applies to the Tk hub. An F11 posted by the Startup Apps watcher is ignored.
+- The hub starts maximized with a title bar. F11 is fullscreen and is remembered (`qml_fullscreen`). An F11 posted by the Startup Apps watcher is ignored.
 - In fullscreen a click doesn't bring the hub in front of other windows; Alt+Tab, the taskbar and F11 do (`behind.py`, only on
   Windows, a checkbox in Settings > General). As long as another program's window is over it, Windows shows the taskbar there.
-  The Tk hub doesn't do this any more.
 - Business can have a window of its own: "Pop out" in its top bar, or Ctrl+D, moves the one Invoice Manager to `BusinessWindow.qml`
   and back, with whatever is being typed in it. Its place is remembered (`business_window`). What is opened from a window with
   `isPage` belongs to that window and opens on its screen (`_host` in `tkqt.py`).
 - Light mode: the button in the header, remembered as `qml_light`. Every colour of the pages is in `Theme.qml`, once per mode; don't
   write one anywhere else. Colours from Python (categories, the windows on `tkqt.py`) are always the dark ones, and QML converts
   them where it draws them: `Theme.surface` (backgrounds), `ink` (text), `tint` (icons), `over` (text on a background from Python).
-  The tools read the mode from `config.json` and follow a switch while they are open. The Tk hub stays dark.
-- Same files as the Tk hub (`config.json`, `tracker_settings.json`, project store). `--copy` runs on a throwaway copy.
+  The tools read the mode from `config.json` and follow a switch while they are open.
+- It keeps its things in `config.json`, `tracker_settings.json` and the project store. `--copy` runs on a throwaway copy.
 - The project browser has one layout for every category (not Overview and Sandbox): `cards.py` says what a project shows,
   `ProjectCard.qml` draws it in the grid and `ProjectRow.qml` in the timeline, both under a heading per year or client. A
   category only differs in its icons, names and colour, which are in `pipeline_categories.py` (each Physical kind has its own).
 - Overview and Sandbox are side by side at the top of the sidebar, above the sections, because they are about every category
-  (`ON_TOP` in `hub.py`). Settings > Pipeline can rename, recolour or remove them; their place and button style there only
-  show in the Tk hub. The logo is only a logo. All tiles are equally low, so the tools are in view without scrolling; a banner
+  (`ON_TOP` in `hub.py`). Settings > Pipeline can rename, recolour or remove them; their place and button style there
+  no longer do anything. The logo is only a logo. All tiles are equally low, so the tools are in view without scrolling; a banner
   still takes a whole row.
 - A category's folder, notes and settings are buttons beside the title of its page (`Places.qml`), on every page that has them.
 - There is one Selected Project panel (`DetailsPanel.qml`), also for the Overview. The tracker has the one selected project:
@@ -54,7 +51,7 @@ How everything has to look and work is in [UI.md](UI.md).
   the Overview doesn't change where you were in a category. Only the next thing to do is green. The project's paths (Active, On
   disk) are in its full record: the panel only has Open folder.
 - Names: "Full record" (the record window), "Details document" (the project's own file), "Pop out" (`Deck.qml`), "Add to Web
-  notes". The bar in Business still says "Project record": it is shared with the Tk hub.
+  notes". The bar in Business still says "Project record".
 - After "Show in its category" (or Business' button) there is a way back beside the title, and on Backspace (`Hub.goBack`),
   until you go to another category yourself.
 - The bar at the bottom names the keys that do something on the page in front (`keysHere` in `Main.qml`). Logs folder is there
@@ -62,23 +59,23 @@ How everything has to look and work is in [UI.md](UI.md).
 - The Overview has the same filter strip as the projects, with what is on the board behind the button next to it.
 - Ongoing websites (`website_family.py`: personal ones, unless changed) have a fixed place below the board (`sites.py`,
   `SiteTile.qml`) and aren't on it. Publish leaves the folders of the sites under one alone: `folders_to_keep()`.
-- Overview always opens on All projects; the filter is not saved here (the Tk hub saves its own). A project there has the icon
+- Overview always opens on All projects; the filter is not saved here. A project there has the icon
   and colour of its card in its own category.
 - The filters over the projects (`Segments.qml`) all work the same, by mouse and by key: one choice each, All last, blue only
-  when it narrows the list. So no Shift+click and no two statuses at once, unlike the Tk hub; two saved there open as All.
+  when it narrows the list. So no Shift+click and no two statuses at once; two saved by an earlier version open as All.
   Their keys (1 to 7 and `) only work where the filters show.
-- The Tools list leaves out the tools that need a project (`"context": "project"`), like the Tk hub: they are in the Selected
+- The Tools list leaves out the tools that need a project (`"context": "project"`): they are in the Selected
   Project panel. So Photo and Physical have none.
 - The timeline makes its lines smaller than the size slider says when there is no room, then shows the kind as an icon only, then
   only the names.
 - Photo on its own shows covers: the same card with its picture on top. `covers.py` picks one by itself, exports first, and keeps
   a small copy in the profile's `covers` folder (not in the profile backup). It never opens a photo that is only in the cloud.
-- The size of the cards is `card_width`; the Tk hub's squares keep `grid_scale`.
+- The size of the cards is `card_width`.
 - A tool without a window is a job in the bar at the bottom: `jobs.py` (what is running and how it went), `process.py` (the process:
   what it prints, and an end for it and all it started), `JobBar.qml` and `JobPanel.qml`. A tool is one when it is clicked with
   `direct_run`, or has `job` in `pipeline_categories.py`. It tells the bar more with `modules/shared_job.py`: how far it is, one line
   with the result, what to do about a problem, that it has to open its window first, and how to stop. It needn't: what any program
-  prints is kept, and its exit code says how it went. From the Tk hub or a terminal `shared_job` does nothing.
+  prints is kept, and its exit code says how it went. From a terminal `shared_job` does nothing.
 - What a job starts ends with it, so a job never opens a browser or another tool itself: it asks the hub (`shared_job.address`,
   `open_tool`). Closing FastRack asks first when a job isn't done; a server just stops.
 - Ctrl+K (`finder.py`, `FindBox.qml`) looks through a list that is made when the box opens; only names are compared, no folder is
@@ -100,9 +97,9 @@ How everything has to look and work is in [UI.md](UI.md).
 - The page of a tool is `ToolFrame.qml`, in the hub or in `ToolWindow.qml`. `frames.py` does what is the same for all, a class per tool
   in `photo_tools.py` says what is in the list, what the button says and what the script gets. The page only looks. Its button starts the
   tool's script as a job, with what was chosen in a file (`shared_job.write_order`, `order`), and the script checks again before it
-  changes anything. So a script has two ways in until the Tk hub goes: its Tk window, and `run_order()`.
+  changes anything. So a script has two ways in: `run_order()`, and its Tk window for when it is started without the hub. That
+  window goes with `tkqt.py`.
 - Files are deleted with `shared_trash.to_trash()`: the Recycle Bin, or the Trash on a Mac. Never `os.remove` what is the user's.
-- Unclear behaviour: match the Tk hub and note it under "Notes".
 
 ## Safety while building
 Tests and checks run only on a temporary profile (`FASTRACK_APPDATA`) and temporary folders. No real invoices, WooCommerce,
@@ -240,7 +237,7 @@ Steps
   `test_qml_work.py`: there `programs(answer)` stands in for the programs it starts. `FASTRACK_SHOTS=<empty folder>` keeps a
   picture of every tool in both modes.
 - `FASTRACK_QT=1` before any other test file runs it on these windows instead of Tk's (see `conftest.py`). `test_qml_twice.py`
-  does that for all files that use `tk_window`, except the Tk hub's own.
+  does that for all files that use `tk_window`, except those about how Tk draws.
 - A tool with a new Tk widget or option: `tkqt.py` raises on a method it lacks, and the test shows it.
 - Don't give a QML component the name of a class of Qt (`component Action`): PySide finds a type by its bare name, takes the wrong one
   when Python touches the item, and crashes now and then.

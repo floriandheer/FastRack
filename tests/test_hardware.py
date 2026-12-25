@@ -6,7 +6,6 @@ folder, preferences folder and utility filled in."""
 
 import os
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modules"))
@@ -14,24 +13,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modules"))
 import shared_data_map as dm  # noqa: E402
 import shared_hardware as hw  # noqa: E402
 import shared_pipeline_files as pf  # noqa: E402
-from ui_pipeline_categories import resolve_tool_ref  # noqa: E402
-
-
-def _wait(panel, done, timeout=5.0):
-    end = time.time() + timeout
-    while not done() and time.time() < end:
-        panel.update()
-        time.sleep(0.02)
-    assert done()
-
-
-def _labels(widget):
-    out = []
-    for child in widget.winfo_children():
-        if child.winfo_class() == "Label":
-            out.append(child)
-        out.extend(_labels(child))
-    return out
 
 
 def _wacom(folder="Wacom", **extra):
@@ -103,69 +84,3 @@ def test_wacom_preset_fills_only_what_exists_and_never_overwrites():
     assert hw.app_label({"name": "Wacom", "configure": "C:\\x\\Professional_CPL.exe"},
                         "configure") == "Configure tablet"
     assert hw.app_label({"name": "Printer", "configure": "C:\\x\\Setup.exe"}, "configure") == "Configure"
-
-
-def test_panel_lists_device_files_without_adding_devices(tk_window, tmp_path):
-    from ui_data_map_panel import DataMapPanel
-
-    hardware = tmp_path / "Hardware"
-    (hardware / "Wacom").mkdir(parents=True)
-    (hardware / "Wacom" / "Backup.wacomprefs").write_bytes(b"x")
-    (hardware / "Printer").mkdir()
-    driver = tmp_path / "Tablet" / "Wacom"
-    driver.mkdir(parents=True)
-    map_file = tmp_path / "data_map.json"
-    data = dm.default_map()
-    data["datasets"].append(_wacom(program_dir=str(driver), utility=str(driver / "PrefUtil.exe"),
-                                   configure=str(driver / "Professional_CPL.exe")))
-    dm.save(data, map_file)
-    before = len(dm.load(map_file)["datasets"])
-
-    panel = DataMapPanel(tk_window, lambda parent, *a: None, resolve_tool_ref, map_file=map_file,
-                         hardware_root=lambda: str(hardware))
-    panel.pack(fill="both", expand=True)
-    _wait(panel, lambda: panel._hardware_state == "ok")
-    # Printer is in P:\Hardware but nobody added it
-    assert len(panel.data["datasets"]) == before
-    assert sorted(panel._hardware) == ["printer", "wacom"]
-
-    panel._select("wacom")
-    panel.update_idletasks()
-    texts = [w.cget("text") for w in _labels(panel._shown_page)]
-    assert "PIPELINE FILES" in texts
-    assert any("Backup.wacomprefs" in t for t in texts)
-    assert "Program folder" in texts and "Back up / restore prefs ↗" in texts
-    assert "Configure tablet ↗" in texts
-    chips = panel._rows["wacom"]["link_chips"]
-    assert [c.cget("text") for c in chips] == ["Pipeline", "Program", "Configure"]
-    # Each in its own slot: AppData's stays empty, so Configure is in the 4th
-    assert [c.grid_info()["column"] for c in chips] == [0, 1, 3]
-    assert chips[2].cget("fg") == panel._accent != chips[0].cget("fg")
-    assert panel._row_link_targets(dm.find(panel.data["datasets"], "wacom"))[0][1] == \
-        str(hardware / "Wacom")
-    panel.destroy()
-
-
-def test_dataset_dialog_switches_folder_root_with_the_group(tk_window):
-    from ui_data_map_editors import DatasetDialog
-
-    groups = [("software", "Software setups"), ("hardware", "Hardware")]
-    kinds = {"software": "software", "hardware": "hardware"}
-    dialog = DatasetDialog(tk_window, None, [], [], [], groups, "software",
-                           pipeline_folders=["Blender"], pipeline_root="P:\\Software",
-                           hardware_folders=["Printer", "Wacom"], hardware_root="P:\\Hardware",
-                           group_kinds=kinds)
-    name, _box, hint = dialog._folder_row
-    assert name.cget("text") == "Pipeline folder" and hint.cget("text") == "in P:\\Software"
-    assert not dialog._device_rows[0][0].winfo_manager()
-    dialog.group.set("hardware")
-    dialog._kind_changed()
-    assert name.cget("text") == "Device folder" and hint.cget("text") == "in P:\\Hardware"
-    assert [v for v, _l in dialog._folder_pick._choices] == ["Printer", "Wacom"]
-    assert dialog._device_rows[0][0].winfo_manager() == "grid"
-    dialog.name.set("Wacom")
-    dialog.folder.set("Wacom")
-    dialog.device_vars["settings_dir"].set("%APPDATA%\\WTablet")
-    dialog._save()
-    assert dialog.result["folder"] == "Wacom" and dialog.result["group"] == "hardware"
-    assert dialog.result["settings_dir"] == "%APPDATA%\\WTablet"

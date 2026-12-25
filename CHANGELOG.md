@@ -22,6 +22,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **Sync to PowerAmp on a Mac** reported every track missing, because it dropped the first / of their paths.
+- FastRack did not start with Python 3.9, 3.10 or 3.11, although it says those are enough.
+
+### Removed
+- **The old FastRack**, now that the new one runs on Windows and on the Mac: its window, its project browser and
+  the button for it in Settings > General. Settings, projects and invoices stay as they are.
+- **Start in fullscreen** in Settings, which only did something in the old one. FastRack opens the way you left it.
 
 ## [0.11.0] - 2026-12-25
 

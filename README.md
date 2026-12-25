@@ -138,13 +138,12 @@ FastRack runs once. Starting it while it is open brings that window to the front
 
 **On a Mac**, `python3 make_shortcut.py` makes `Fastrack.app`, to double-click or drag to the Dock. It needs macOS 13 or newer. Run it again after installing another Python.
 
-#### The first start, and the hub from before
+#### The first start
 
 FastRack's windows are drawn by Qt Quick. The first start installs that (PySide6, about 100 MB) into the folder `.venv-qml`, once.
 `python fastrack_hub.py --copy` works on a throwaway copy of your settings.
 
-The tkinter hub from before is `fastrack_hub_tk.py`, with the same settings and projects. Settings > General > **Open the old
-FastRack** closes the new one and opens it. It will be removed. How FastRack looks and works now: [docs/UI.md](docs/UI.md).
+How FastRack looks and works now: [docs/UI.md](docs/UI.md).
 
 ### Creating the Windows Shortcut
 

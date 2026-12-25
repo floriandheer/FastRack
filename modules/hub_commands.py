@@ -1,7 +1,6 @@
 """What the hub does around the projects: start tools, open folders and notes, check the setup when it starts.
 
-HubCommands is a mixin without widgets, used by the Qt hub (qml_hub/hub.py) and by the old tkinter hub (fastrack_hub_tk.py)
-until that is removed. The class it is mixed into has `settings`, `config_manager`, `root` (for after()), `session` and
+HubCommands is a mixin without widgets, used by the hub (qml_hub/hub.py). The class it is mixed into has `settings`, `config_manager`, `root` (for after()), `session` and
 update_status().
 """
 import datetime
@@ -27,7 +26,7 @@ SCRIPT_FILE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   
 
 class BusinessContext:
     """The current project in Business, and what applies to it. Mixed into what has `invoice_manager`, `project_tracker`, `session`,
-    `root` and _back_to_project(): the Business page of the Qt hub, the window of the old one."""
+    `root` and _back_to_project(): the Business page of the hub."""
 
     def _update_business_context(self):
         """Business shows the current project (the one last selected in the
@@ -56,7 +55,7 @@ class BusinessContext:
 
 
 class HubCommands:
-    """Mixed into the window of either hub: see the top of this file."""
+    """Mixed into the hub: see the top of this file."""
 
     # ----- tools
 
@@ -101,31 +100,12 @@ class HubCommands:
             args.append("--auto-run")
         self._start_tool((category_key, script_key, subcat_key), script_data, args, script_config, direct_run)
 
-    def _start_tool(self, _ref, script_data, args, script_config, direct_run):
-        """The Qt hub runs one-click tasks in the bar at the bottom instead (qml_hub/hub.py)."""
-        script_path = script_data["path"]
+    def _start_tool(self, _ref, script_data, args, script_config, _direct_run):
+        """A tool in its own window. The hub runs one-click tasks in the bar at the bottom instead (qml_hub/hub.py)."""
         self.update_status(f"Starting: {script_data['name']}", "info")
-
-        # One-click (direct-run) tasks get their own console window on Windows, so each task's live
-        # progress stays separate; everything else keeps piping its output into the hub log.
-        if direct_run and sys.platform == "win32":
-            runner = lambda: ScriptRunner.run_in_console(
-                script_path,
-                args=args,
-                env_vars=script_config.get("env_vars", {}),
-                callback=self.update_status,
-                title=f"FastRack - {script_data['name']}"
-            )
-        else:
-            runner = lambda: ScriptRunner.run_script(
-                script_path,
-                args=args,
-                env_vars=script_config.get("env_vars", {}),
-                callback=self.update_status
-            )
-
-        # Run script in a separate thread
-        threading.Thread(target=runner, daemon=True).start()
+        run = lambda: ScriptRunner.run_script(script_data["path"], args=args, env_vars=script_config.get("env_vars", {}),
+                                              callback=self.update_status)
+        threading.Thread(target=run, daemon=True).start()
 
     def _get_script_priority(self, script_key, script_name):
         """Get priority for script ordering (1=highest priority)."""

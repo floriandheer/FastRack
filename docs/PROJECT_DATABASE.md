@@ -51,8 +51,8 @@ Close FastRack and all other writers. The Tk rehearsal uses temporary project fo
 ```powershell
 $profilePath = Split-Path $source
 $report = python -B tools/migrations/migrate_projects.py check $source | ConvertFrom-Json
-python -B tests/rehearse_project_ui.py
-python -B tests/rehearse_project_ui.py $profilePath
+python -B tests/rehearse_projects.py
+python -B tests/rehearse_projects.py $profilePath
 ```
 
 After both runs pass, activate the original, unmodified paths. This checks the source digest again, preserves both formats under `project_backups` and publishes a separate working database. The tool refuses to replace an existing activation.

@@ -1,15 +1,14 @@
-"""Per-version notes: sidecar naming, hiding, and the Sandbox browser's note editor."""
+"""Per-version notes: sidecar naming, hiding, and finding a document by its note."""
 
 import sys
-import tkinter as tk
 from pathlib import Path
-
-import pytest
+from types import SimpleNamespace
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "modules"))
 
 import sandbox_notes as notes  # noqa: E402
+from sandbox_listing import SandboxListing  # noqa: E402
 
 
 def _touch(path: Path, text: str = "x") -> str:
@@ -56,97 +55,20 @@ def test_a_txt_document_and_its_note_do_not_get_confused(tmp_path):
     assert notes.hide_notes([doc, note]) == [doc]
 
 
-# ---- the browser panel ---------------------------------------------------------------------------------------------------------
+# ---- finding them in the Sandbox -------------------------------------------------------------------------------------------------
+
+def _found(root, text):
+    box = SandboxListing()
+    box.root_path, box.tag_store = str(root), SimpleNamespace(get_tags=lambda _path: [])
+    return [Path(path).name for path, _depth in box._find_matches(text)]
 
 
-@pytest.fixture
-def panel(tmp_path, monkeypatch, tk_window):
-    import ui_sandbox_browser as ui
-    root = tk_window
-    from sandbox_tag_store import SandboxTagStore
-    store_path = tmp_path / "tags.json"
-    monkeypatch.setattr(ui, "SandboxTagStore", lambda: SandboxTagStore(str(store_path)))
-    monkeypatch.setattr(ui, "SandboxViewSettings", lambda: _FixedSettings())
-    docs = tmp_path / "sandbox"
-    docs.mkdir()
-    _touch(docs / "essay.odt")
-    _touch(docs / "essay_v002.odt")
-    p = ui.SandboxBrowserPanel(root, str(docs))
-    p.pack()
-    root.update()
-    yield p, docs
+def test_filter_finds_a_document_by_its_note_text(tmp_path):
+    notes.write_note(_touch(tmp_path / "essay_v002.odt"), "sent to the publisher")
+    _touch(tmp_path / "other.odt")
+    assert _found(tmp_path, "publisher") == ["essay_v002.odt"]
 
 
-class _FixedSettings:
-    def get(self, key):
-        return {"view_mode": "list", "list_scale": 100, "grid_scale": 100}.get(key, 100)
-
-    def set(self, key, value):
-        pass
-
-
-def _type_note(p, text):
-    p.note_text.delete("1.0", tk.END)
-    p.note_text.insert("1.0", text)
-    p.note_text.edit_modified(True)
-
-
-def test_editing_a_note_saves_it_next_to_that_version(panel):
-    p, docs = panel
-    latest = str(docs / "essay_v002.odt")
-    p._set_selection(latest)
-    assert p.note_title_var.get() == "Note for v002"
-
-    _type_note(p, "Rewrote the ending.")
-    p._flush_note()
-
-    assert (docs / "essay_v002.note.txt").read_text(encoding="utf-8") == "Rewrote the ending.\n"
-    assert not (docs / "essay.note.txt").exists()
-    assert "\u270E" in p.tree.item(p._tree_iid_for(latest), "text")
-
-
-def test_switching_version_saves_the_first_and_loads_the_other(panel):
-    p, docs = panel
-    p._set_selection(str(docs / "essay_v002.odt"))
-    _type_note(p, "about v2")
-
-    first = [iid for iid, path in p._version_paths.items() if path.endswith("essay.odt")][0]
-    p.versions_tree.selection_set(first)
-    p.update()
-
-    assert (docs / "essay_v002.note.txt").read_text(encoding="utf-8") == "about v2\n"
-    assert p.note_title_var.get() == "Note for v001"
-    assert p.note_text.get("1.0", "end-1c") == ""
-
-
-def test_note_files_are_not_listed_as_documents(panel):
-    p, docs = panel
-    (docs / "essay_v002.note.txt").write_text("hello", encoding="utf-8")
-    p.refresh()
-    names = [p.tree.item(i, "text") for i in p.tree.get_children("")]
-    assert len(names) == 1 and "essay_v002.odt" in names[0] and "note" not in names[0].lower().replace("\u270e", "")
-
-
-def test_filter_finds_a_document_by_its_note_text(panel):
-    p, docs = panel
-    (docs / "essay.note.txt").write_text("needs a stronger conclusion", encoding="utf-8")
-    assert [Path(path).name for path, _ in p._find_matches("stronger")] == ["essay_v002.odt"]
-
-
-def test_filter_finds_a_name_with_an_accent_as_a_keyboard_types_it(panel):
-    p, docs = panel
-    (docs / "Cafe\u0301.odt").write_text("x")       # as Finder and Syncthing write it on a Mac
-    assert [Path(path).name for path, _ in p._find_matches("caf\u00e9")] == ["Cafe\u0301.odt"]
-
-
-def test_version_up_starts_with_an_empty_note(panel):
-    p, docs = panel
-    p._set_selection(str(docs / "essay_v002.odt"))
-    _type_note(p, "keep me")
-    p._flush_note()
-
-    p._version_up()
-
-    assert (docs / "essay_v003.odt").exists() and not (docs / "essay_v003.note.txt").exists()
-    assert p.note_title_var.get() == "Note for v003" and p.note_text.get("1.0", "end-1c") == ""
-    assert (docs / "essay_v002.note.txt").exists()
+def test_filter_finds_a_name_with_an_accent_as_a_keyboard_types_it(tmp_path):
+    _touch(tmp_path / "Cafe\u0301.odt")       # as Finder and Syncthing write it on a Mac
+    assert _found(tmp_path, "caf\u00e9") == ["Cafe\u0301.odt"]

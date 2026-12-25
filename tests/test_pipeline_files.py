@@ -3,7 +3,6 @@ becomes a Software setup in the Data Manager, linked to a catalog app when
 its name resembles one, else shown as its own package."""
 
 import sys
-import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "modules"))
@@ -118,106 +117,6 @@ def test_create_folder_cleans_the_name(tmp_path):
     path = pf.create_folder(str(tmp_path), 'Sub:stance "Painter"')
     assert Path(path).name == "Substance Painter"
     assert Path(path).is_dir()
-
-
-def _wait(widget, done, timeout=5.0):
-    end = time.time() + timeout
-    while not done() and time.time() < end:
-        widget.update()
-        time.sleep(0.01)
-    assert done()
-
-
-def test_panel_scans_the_root_and_lists_pipeline_files(tk_window, tmp_path):
-    from ui_data_map_panel import DataMapPanel
-
-    root = tmp_path / "Software"
-    (root / "Krita").mkdir(parents=True)
-    (root / "Krita" / "brushes.bundle").write_bytes(b"x")
-    (root / "Resolume").mkdir()
-    map_file = tmp_path / "data_map.json"
-    panel = DataMapPanel(tk_window, lambda parent, *a: None, resolve_tool_ref, map_file=map_file,
-                         app_names=lambda: CATALOG, pipeline_root=lambda: str(root))
-    panel.pack(fill="both", expand=True)
-    _wait(panel, lambda: panel._pipeline_state == "ok")
-    krita = pf.linked_dataset(panel.data, "Krita")
-    assert krita is not None and krita["icon"] == pf.PACKAGE_ICON
-    assert dm.find(panel.data["datasets"], "resolume")["folder"] == "Resolume"
-    # Saved, so it is there next start
-    assert pf.linked_dataset(dm.load(map_file), "Krita") is not None
-
-    panel._select(krita["key"])
-    panel.update_idletasks()
-    texts = [w.cget("text") for w in _labels(panel._shown_page)]
-    assert "PIPELINE FILES" in texts
-    assert any("brushes.bundle" in t for t in texts)
-    panel.destroy()
-
-
-def test_panel_without_a_reachable_root_changes_nothing(tk_window, tmp_path):
-    from ui_data_map_panel import DataMapPanel
-
-    map_file = tmp_path / "data_map.json"
-    panel = DataMapPanel(tk_window, lambda parent, *a: None, resolve_tool_ref, map_file=map_file,
-                         app_names=lambda: CATALOG, pipeline_root=lambda: str(tmp_path / "offline"))
-    _wait(panel, lambda: panel._pipeline_state == "offline")
-    assert not map_file.exists()
-    panel.destroy()
-
-
-def _labels(widget):
-    out = []
-    for child in widget.winfo_children():
-        if child.winfo_class() == "Label":
-            out.append(child)
-        out.extend(_labels(child))
-    return out
-
-
-def test_rows_get_pipeline_and_install_shortcuts(tk_window, tmp_path):
-    from ui_data_map_panel import DataMapPanel
-
-    root = tmp_path / "Software"
-    (root / "Ableton").mkdir(parents=True)
-    (root / "Krita").mkdir()
-    install = tmp_path / "Programs" / "Ableton Live 12"
-    install.mkdir(parents=True)
-    settings = tmp_path / "AppData" / "Ableton"
-    settings.mkdir(parents=True)
-    panel = DataMapPanel(tk_window, lambda parent, *a: None, resolve_tool_ref,
-                         map_file=tmp_path / "data_map.json", app_names=lambda: CATALOG,
-                         pipeline_root=lambda: str(root),
-                         app_folders=lambda app: ({"program": str(install), "appdata": str(settings)}
-                                                  if app == "Ableton Live" else {}))
-    panel.pack(fill="both", expand=True)
-    _wait(panel, lambda: panel._pipeline_state == "ok")
-    panel.update_idletasks()
-
-    def chips(name):
-        key = pf.linked_dataset(panel.data, name)["key"]
-        return [c.cget("text") for c in panel._rows[key]["link_chips"]]
-
-    assert chips("Ableton") == ["Pipeline", "Program", "AppData"]
-    assert chips("Krita") == ["Pipeline"]           # no app: no program/settings folder
-    # Every chip kind lines up across rows: Krita's Pipeline is where Ableton's is
-    for name in ("Ableton", "Krita"):
-        key = pf.linked_dataset(panel.data, name)["key"]
-        panel._rows[key]["links"].update_idletasks()
-    ableton_chip, krita_chip = (panel._rows[pf.linked_dataset(panel.data, n)["key"]]["link_chips"][0]
-                                for n in ("Ableton", "Krita"))
-    assert ableton_chip.winfo_rootx() == krita_chip.winfo_rootx()
-    ableton = pf.linked_dataset(panel.data, "Ableton")
-    assert [t[1] for t in panel._row_link_targets(ableton)] == [
-        str(root / "Ableton"), str(install), str(settings)]
-
-    panel._select(ableton["key"])
-    panel.update_idletasks()
-    texts = [w.cget("text") for w in _labels(panel._shown_page)]
-    assert "Program folder" in texts and "AppData folder" in texts
-    # Selecting repaints the shortcuts with the row
-    chip = panel._rows[ableton["key"]]["link_chips"][0]
-    assert chip.cget("bg") == panel._rows[ableton["key"]]["name"].cget("bg")
-    panel.destroy()
 
 
 def test_install_folder_skips_bin_folders_and_store_aliases():

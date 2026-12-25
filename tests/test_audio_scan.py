@@ -7,7 +7,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT))
 sys.path.insert(0, str(REPO_ROOT / "modules"))
 
-import fastrack_project_explorer as fpe  # noqa: E402
 import project_commands  # noqa: E402
 
 parse = project_commands.ProjectImporter._parse_folder_name
@@ -45,12 +44,6 @@ def test_untagged_dated_folder_is_still_production():
 def test_stage_folders_and_undated_folders_are_not_projects():
     for name in ("01_Prod", "02_DJ", "Samples", "DJSet_Techno01 Project"):
         assert parse(name, "Audio") is None
-
-
-def test_audio_types_belong_to_the_audio_category():
-    app = fpe.ProjectTrackerApp.__new__(fpe.ProjectTrackerApp)
-    assert app._get_category_for_type("Audio-DJ") == "Audio"
-    assert app._get_category_for_type("Audio-Production") == "Audio"
 
 
 def test_scan_folders_for_audio():

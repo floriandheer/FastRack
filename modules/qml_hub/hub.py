@@ -10,7 +10,6 @@ from PySide6.QtGui import QGuiApplication
 
 import folder_structure_extensions.photo as photo_extension
 import pipeline_layout
-import qt_setup
 from category_settings import has_settings as has_category_settings
 from hub_commands import HubCommands
 from pipeline_categories import CATEGORIES, apply_label_overrides
@@ -64,7 +63,6 @@ class Hub(HubCommands, QObject):
         """live=False (a throwaway copy): no folder sync, profile backup or reopen watch."""
         super().__init__()
         self.root, self.live = Loop(self), live
-        self.then = None                # what to start when this hub has closed
         self._closing = False
         self._dialogs = Dialogs(self)
         self._dialogs.install()
@@ -193,8 +191,6 @@ class Hub(HubCommands, QObject):
         answer = self._dialogs.ask("message", "Close FastRack?", f"{' and '.join(names)} {verb} still running, and would stop.",
                                    buttons=("Stop and close", "Cancel"), level="question")
         self._closing = False
-        if answer != 0:
-            self.then = None            # the old hub, if it was to open in this one's place
         return answer == 0
 
     @Slot()
@@ -378,7 +374,7 @@ class Hub(HubCommands, QObject):
         self._tracker.refresh_progress()
 
     def _build_tools(self):
-        """The rows of the Tools list, in the Tk hub's order: by category, headed groups last, then priority.
+        """The rows of the Tools list: by category, headed groups last, then priority.
 
         Not the tools that work on one project: those need its folder, and are in the Selected Project panel."""
         out = []
@@ -469,17 +465,11 @@ class Hub(HubCommands, QObject):
                 icon=PIPELINE_CATEGORIES.get(category, {}).get("icon", ""))
         else:
             with tkqt.standing_in():
-                dialog = tkqt.load("ui_settings_dialog").SettingsDialog(
-                    tkqt.desk(), self.settings, on_open_old=self.open_old if qt_setup.OLD_HUB.is_file() else None)
+                dialog = tkqt.load("ui_settings_dialog").SettingsDialog(tkqt.desk(), self.settings)
             if tab:
                 dialog.show_tab(tab)
         self._settings_window, self._show_tab = dialog.dialog, None if category else dialog.show_tab
         dialog.dialog.bind("<Destroy>", lambda _e: self.root.after(0, self._settings_closed, dialog, category))
-
-    def open_old(self):
-        """The Tk hub in place of this one, until it is removed. It starts when this one has closed (main() does that)."""
-        self.then = [qt_setup.OLD_HUB]
-        tkqt.main_window().close()
 
     def _settings_closed(self, dialog=None, category=""):
         """Something may have been saved: read the files again, in place (others hold the same object)."""

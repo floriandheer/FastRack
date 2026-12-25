@@ -11,7 +11,7 @@ considered a WordPress install iff it contains a parseable wp-config.php
 Callers:
   - PipelineScript_Web_DevBackup     (Laragon www scan)
   - PipelineScript_Web_PublishStatic (site discovery)
-  - fastrack_project_explorer         (Actions section button filtering)
+  - project_commands                 (which tools fit a project)
 """
 
 import json

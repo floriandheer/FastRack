@@ -3,7 +3,7 @@
     python modules/qml_hub/tool.py <script> [args...]
 
 The script runs as __main__ in this process. Qt only starts once it imports tkinter, so a tool without a window costs
-nothing extra. The QML hub starts its tools through here (shared_tool_command.py); from the Tk hub they are Tk windows.
+nothing extra. The QML hub starts its tools through here (shared_tool_command.py); without FASTRACK_UI=qml they are Tk windows.
 """
 import importlib.abc
 import importlib.util

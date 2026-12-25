@@ -11,11 +11,9 @@ import pytest
 
 pytest.importorskip("PySide6")
 HERE = Path(__file__).resolve().parent
-# About the Tk hub's own windows, or about how Tk draws: they go when that hub goes.
-OLD_HUB = {"test_color_button", "test_data_map", "test_header_alignment", "test_hub_status_log", "test_mode_lock", "test_physical_kinds",
-           "test_project_context", "test_project_explorer_grid", "test_project_overview", "test_project_workflow", "test_sandbox_notes",
-           "test_wheel_scroll"}
-FILES = sorted(p.stem for p in HERE.glob("test_*.py") if not p.stem.startswith("test_qml_") and p.stem not in OLD_HUB
+# About how Tk itself draws.
+ONLY_TK = {"test_color_button", "test_project_context", "test_wheel_scroll"}
+FILES = sorted(p.stem for p in HERE.glob("test_*.py") if not p.stem.startswith("test_qml_") and p.stem not in ONLY_TK
                and re.search(r"\btk_window\b", p.read_text(encoding="utf-8")))
 
 

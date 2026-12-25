@@ -32,13 +32,13 @@ to know about a category and its subtypes:
                              last choices (--auto-run); its window is the
                              icon next to the name.
       job                  — a project-context tool that runs without a
-                             window, in the bar at the bottom of the Qt hub.
+                             window, in the bar at the bottom of the hub.
                              True, or "window" when it also has one: a
                              right-click opens it (--window). Such a tool
-                             reports with shared_job.py. The Tk hub ignores
-                             this: there it opens its window or a console.
+                             reports with shared_job.py. Without
+                             a hub it opens its window or a console.
       applies_when         — optional predicate name (see PROJECT_ACTION_PREDICATES
-                             in fastrack_project_explorer). Evaluated against the
+                             in project_commands). Evaluated against the
                              resolved project folder; the action is hidden when
                              it returns False. Use for distinctions the project
                              schema doesn't capture (e.g. wordpress vs static).
@@ -738,7 +738,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
             },
         },
     },
-    # The Overview board (ui_project_overview): what you are working on,
+    # The Overview board (qml_hub/overview.py): what you are working on,
     # across every category. No tools and no folder of its own.
     "Overview": {
         "color": "#6366f1",

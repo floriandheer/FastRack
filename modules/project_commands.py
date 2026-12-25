@@ -1,10 +1,9 @@
 """What you can do with a project: open it, run its tools and next step, rename, archive, restore, promote, star, invoice.
 
-ProjectCommands is a mixin without widgets, used by the Qt hub (qml_hub/tracker.py) and by the old tkinter project browser
-(fastrack_project_explorer.py) until that is removed. The class it is mixed into has the project store (`db`), `settings`,
+ProjectCommands is a mixin without widgets, used by the hub (qml_hub/tracker.py). The class it is mixed into has the project store (`db`), `settings`,
 `session`, `root` (for after()), `selected_project`, and the methods that show things: refresh_project_list(),
 select_project_by_id(), _display_project_details(), _show_workflow(), _update_status() and so on.
-Questions go through tkinter's messagebox and simpledialog; the Qt hub puts its own in their place (qml_hub/runtime.py).
+Questions go through tkinter's messagebox and simpledialog; the hub puts its own in their place (qml_hub/runtime.py).
 """
 import os
 import subprocess
@@ -257,7 +256,7 @@ def _read_project_details(project, paths):
 
 
 class ProjectCommands:
-    """Mixed into the project list of either hub: see the top of this file."""
+    """Mixed into the project list of the hub: see the top of this file."""
 
     # ----- the project you were on
 
@@ -492,12 +491,6 @@ class ProjectCommands:
         except Exception:
             logger.debug("Could not translate project paths", exc_info=True)
         return active, raw
-
-    def _run_project_action(self, script_data: Dict):
-        """Run a project-context script for the selected project."""
-        if not self.selected_project:
-            return
-        self._run_project_action_for(self.selected_project, script_data)
 
     def _run_project_action_for(self, project: Dict, script_data: Dict):
         """Run a project-context script, passing the given project's folder

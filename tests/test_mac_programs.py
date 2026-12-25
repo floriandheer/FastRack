@@ -88,7 +88,6 @@ def test_fastrack_is_the_app_in_the_dock_and_not_python(tmp_path, monkeypatch):
 def test_a_folder_opens_whatever_its_name_is(tmp_path, monkeypatch):
     """A name is a name, also with characters that mean something to a shell."""
     import project_commands
-    from ui_project_details import ProjectDetailsMixin
     given = tmp_path / "given"
     for name in ("open", "xdg-open"):
         (tmp_path / name).write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >> "{given}"\n')
@@ -99,8 +98,7 @@ def test_a_folder_opens_whatever_its_name_is(tmp_path, monkeypatch):
     tracker = SimpleNamespace(settings={}, _get_path_for_type=lambda _kind: str(folder), _update_status=lambda *_a: None)
     project_commands.ProjectCommands._open_in_file_manager(tracker, folder)
     project_commands.ProjectCommands._open_document(tracker, folder)
-    ProjectDetailsMixin._open_path_in_explorer(tracker, "active")
-    assert given.read_text(encoding="utf-8").splitlines() == [str(folder)] * 3
+    assert given.read_text(encoding="utf-8").splitlines() == [str(folder)] * 2
 
 
 def test_rclone_asks_its_questions_in_a_terminal_window(mac):

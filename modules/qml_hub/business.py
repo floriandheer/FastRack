@@ -1,4 +1,4 @@
-"""Business: the Invoice Manager of the Tk hub, drawn by Qt Quick through tkqt.py.
+"""Business: the Invoice Manager, drawn by Qt Quick through tkqt.py.
 
 Its sections run as they are (numbering, filing, WooCommerce, debug mode), so there is one set of invoice rules. There is one
 Invoice Manager: popOut() moves it to a window of its own (BusinessWindow.qml) and back, with whatever was being typed in it.

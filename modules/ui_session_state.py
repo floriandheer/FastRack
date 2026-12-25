@@ -1,11 +1,9 @@
 """
 Shared session state for category selection and scope filter.
 
-Before this module, the hub (now `fastrack_hub_tk.py`) held `selected_categories` +
-`current_scopes` and the embedded project tracker
-(`fastrack_project_explorer.py`) held its own `selected_categories` +
-`filter_scopes`. Either side could drift from the other. `SessionState`
-centralises the truth; both sides subscribe via `add_listener` and receive a
+The hub (`qml_hub/hub.py`) and its project browser (`qml_hub/tracker.py`)
+work with the same categories and scopes, and neither may drift from the
+other. `SessionState` centralises the truth; both sides subscribe via `add_listener` and receive a
 notification whenever categories or scopes change.
 
 Stored formats:
@@ -112,14 +110,3 @@ class SessionState:
             self._scopes = new
             self._notify(CHANGE_SCOPES)
 
-    def toggle_scope(self, scope: str, additive: bool = False) -> None:
-        if scope not in ("personal", "client"):
-            return
-        if additive:
-            if scope in self._scopes:
-                self._scopes.discard(scope)
-            else:
-                self._scopes.add(scope)
-        else:
-            self._scopes = {scope}
-        self._notify(CHANGE_SCOPES)

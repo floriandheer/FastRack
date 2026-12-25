@@ -19,7 +19,7 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from project_importer import ProjectImporter
 import project_operations
-assert 'tkinter' not in sys.modules and 'fastrack_project_explorer' not in sys.modules
+assert 'tkinter' not in sys.modules
 assert ProjectImporter._parse_folder_name('2025-03-01_Acme_Track', 'Audio')['project'] == 'Track'
 """, str(MODULES)], check=True)
 

@@ -281,9 +281,8 @@ def test_closing_asks_while_a_job_runs(env, one_click):
     hub = env.hub
     assert hub.mayClose()
     one_click.run()
-    hub.then = ["the old hub"]
     env.answers.next = [1]
-    assert not hub.mayClose() and hub.then is None
+    assert not hub.mayClose()
     title, text = env.answers.asked[0]
     assert title == "Close FastRack?" and one_click.name in text
     env.answers.next = [0]

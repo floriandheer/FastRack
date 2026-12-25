@@ -92,7 +92,7 @@ class Tracker(ProjectCommands, QObject):
         self._remember_job = self._keep_visible_id = self._details_shown_for = None
         self._sync_running = False
         saved = self.settings.get("filter_statuses") or ["active"]
-        # One status or all of them. The Tk hub can also save two: then all, so that nothing you saw there is hidden.
+        # One status or all of them. An earlier version could save two: then all, so that nothing you saw there is hidden.
         self.filter_toggles = {k: Var(value=len(saved) > 1 or k in saved) for k in ("active", "sandbox", "archived")}
         self.filter_scopes = set(session.scopes)
         self.filter_physical_subtype = Var(value="all")
