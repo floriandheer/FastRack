@@ -332,3 +332,16 @@ def test_which_image_is_the_cover(album, tmp_path):
     (album.folder / "cover.jpg").write_bytes(b"not an image")
     assert cover() == ("red", 300), "the next one when it can't be read"
     assert album.app._ensure_cover_art(str(album.song), str(dest), set()) is False, "there already"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs what the phone's shell would")
+def test_names_with_quotes_on_the_phone(tmp_path, monkeypatch):
+    app = pa.PowerAmpSyncApp.__new__(pa.PowerAmpSyncApp)
+    app.adb_path, app.adb_device_id = "adb", "PHONE"
+    app._adb_cmd = lambda what, *args: ["sh", "-c", *args] if what == "shell" else ["cp", *args]
+    song = tmp_path / "It's $HOME" / "Baby, We're \"on\" `it`.opus"
+    (tmp_path / "local.opus").write_bytes(b"x")
+    assert app._adb_push(str(tmp_path / "local.opus"), str(song)) == (True, "")
+    assert app._adb_exists(str(song)) and app._adb_list_files(str(song.parent)) == [song.name]
+    assert app._adb_delete(str(song)) is True and not song.exists()
+    assert app._adb_rmdir_empty(str(song.parent)) is True and not song.parent.exists()

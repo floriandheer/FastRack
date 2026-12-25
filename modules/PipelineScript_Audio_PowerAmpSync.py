@@ -25,6 +25,7 @@ import argparse
 import os
 import sys
 import re
+import shlex
 import shutil
 import threading
 import datetime
@@ -469,7 +470,7 @@ class AdbPhone:
             # Ensure remote directory exists
             remote_dir = os.path.dirname(remote_path).replace('\\', '/')
             subprocess.run(
-                self._adb_cmd("shell", f"mkdir -p '{remote_dir}'"),
+                self._adb_cmd("shell", f"mkdir -p {shlex.quote(remote_dir)}"),
                 **process_args, timeout=30
             )
 
@@ -508,7 +509,7 @@ class AdbPhone:
             # Use find to list all files recursively
             remote_dir = remote_dir.rstrip('/')
             result = subprocess.run(
-                self._adb_cmd("shell", f"find '{remote_dir}' -type f {matching} 2>/dev/null"),
+                self._adb_cmd("shell", f"find {shlex.quote(remote_dir)} -type f {matching} 2>/dev/null"),
                 **process_args, timeout=120
             )
             if result.returncode != 0:
@@ -567,7 +568,7 @@ class AdbPhone:
                 "creationflags": subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
             }
             result = subprocess.run(
-                self._adb_cmd("shell", f"rm '{remote_path}'"),
+                self._adb_cmd("shell", f"rm {shlex.quote(remote_path)}"),
                 **process_args, timeout=30
             )
             return result.returncode == 0
@@ -587,7 +588,7 @@ class AdbPhone:
                 "creationflags": subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
             }
             result = subprocess.run(
-                self._adb_cmd("shell", f"rmdir '{remote_dir}' 2>/dev/null"),
+                self._adb_cmd("shell", f"rmdir {shlex.quote(remote_dir)} 2>/dev/null"),
                 **process_args, timeout=30
             )
             return result.returncode == 0
@@ -606,7 +607,7 @@ class AdbPhone:
                 "creationflags": subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
             }
             result = subprocess.run(
-                self._adb_cmd("shell", f"test -e '{remote_path}' && echo exists"),
+                self._adb_cmd("shell", f"test -e {shlex.quote(remote_path)} && echo exists"),
                 **process_args, timeout=30
             )
             output = result.stdout.decode('utf-8', errors='replace').strip()
