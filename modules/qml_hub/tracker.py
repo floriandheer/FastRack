@@ -78,7 +78,7 @@ class Tracker(ProjectCommands, QObject):
         self.db, self.settings = ProjectDatabase(), TrackerSettings()
         self.creation = self.jobs = self.recents = self.frames = None     # set by the hub
         self.on_star_changed = self.open_invoice_manager = self.on_show_project = None
-        self.show_in_category = None                # set by the hub
+        self.show_in_category = self.dialogs = None     # set by the hub
         self.sites = Sites(self)
         self.sites.changed.connect(self.detailsChanged)
         self.pick_on_overview = None                # set by the hub
@@ -172,6 +172,11 @@ class Tracker(ProjectCommands, QObject):
             self._show(self.db.get_project_by_id(pid) if pid else None)
         elif not (pid and self.select_project_by_id(pid)):
             self._show(None)
+
+    def _project_removed(self, pid):
+        self._decks.pop(pid, None)
+        self.worked.emit(pid)           # off the Overview
+        self.deckChanged.emit(pid)      # and its pop-out closes
 
     def _display_project_details(self, project):
         self._show(project)

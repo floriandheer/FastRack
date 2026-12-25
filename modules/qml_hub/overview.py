@@ -156,9 +156,10 @@ class Overview(QObject):
     def _worked(self, pid):
         """Something was done in the panel: its row may say another step now, or it may be off the board."""
         project = self.tracker.db.get_project_by_id(pid)
-        if self.shown and project:
-            self._fresh.add(pid)
-            self._states[pid] = self.tracker._assess_workflow(project)
+        if self.shown:
+            if project:         # else it was removed
+                self._fresh.add(pid)
+                self._states[pid] = self.tracker._assess_workflow(project)
             self.refresh()
 
     def open(self):

@@ -122,3 +122,18 @@ def test_same_routing_for_both_roots(work, archived):
     assert folder(True, True).name == "_Sandbox"
     assert folder(True, False).name == "_Personal"
     assert folder(False, False).name == "Order"
+
+
+def test_deleted_is_not_the_same_as_out_of_reach(work):
+    deleted = lambda: ops.is_deleted(work.project, lambda: work.settings)
+    assert not deleted()
+    work.source.rename(work.source.parent / "elsewhere")
+    assert deleted()
+    drive = work.source.parents[1]
+    drive.rename(drive.parent / "off")          # as when the drive isn't connected
+    assert not deleted()
+
+
+def test_a_folder_on_either_path_is_not_deleted(work, tmp_path):
+    work.settings.convert_to_work_drive_path = lambda path: str(tmp_path / "Active/Photo/on the work drive")
+    assert not ops.is_deleted(work.project, lambda: work.settings)

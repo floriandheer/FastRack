@@ -1122,3 +1122,21 @@ def test_files_of_an_earlier_test_can_go(business, monkeypatch):
     page.press("business/test-files", "remove")
     assert gone == [str(old)] and not debug_folder(env).exists()
     page.close()
+
+
+def test_a_removed_project_leaves_its_own_windows(env):
+    """Its folder was deleted: its pop-out closes, and its record says that it is gone."""
+    import shutil
+    from PySide6.QtGui import QGuiApplication
+    project = make(env, name="Removed here")
+    pid = project["id"]
+    env.window.metaObject().invokeMethod(env.window, "openDeck", Q_ARG("QVariant", pid))
+    record = env.tracker.open_project_record(pid)
+    QTest.qWait(100)
+    shutil.rmtree(project["path"])
+    env.answers.next = [1]
+    record._open_project_folder()
+    QTest.qWait(100)
+    assert env.tracker.db.get_project_by_id(pid) is None and record.title() == "Project record"
+    assert not [w for w in QGuiApplication.topLevelWindows() if w.title() == "Removed here" and w.isVisible()]
+    record.destroy()

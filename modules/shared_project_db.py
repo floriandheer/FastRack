@@ -470,6 +470,19 @@ class ProjectDatabase:
         projects[:] = [p for p in projects if p.get("id") not in ids]
         return before - len(projects)
 
+    def remove_project(self, project_id: str) -> bool:
+        """Take one project off the list. Its folder is not touched. False when it isn't on it any more."""
+        project = self.get_project_by_id(project_id)
+        if project is None:
+            return False
+        self.remove_synced_projects({project_id})
+        for client in self.data["clients"]:
+            if client["id"] == project.get("client_id"):
+                client["project_count"] = max(0, client.get("project_count", 0) - 1)
+        self._save()
+        logger.info(f"Removed project: {project_id} ({project.get('path')})")
+        return True
+
     def get_all_projects(self, status: str = "active") -> List[Dict]:
         """
         Get all projects with specified status.
