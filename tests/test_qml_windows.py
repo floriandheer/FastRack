@@ -188,7 +188,7 @@ def test_settings_save(env, tmp_path, monkeypatch):
     import startup_apps_manager
     from qml_hub import tkqt
     monkeypatch.setattr(startup_apps_manager, "start_reopen_watch", lambda *a, **k: None)
-    env.hub.openSettings("")
+    env.hub.openSettingsWindow("")
     window = env.hub._settings_window
     book = next(w for w in window.winfo_children() if isinstance(w, tkqt.Notebook))
     for i in range(len(book.tabs())):           # a Mac has none for the Startup Apps
@@ -220,7 +220,7 @@ def test_no_text_is_cut_off(env):
     QTest.qWait(60)
     assert [t for label in labels for t in cut(label)] == []
     window.destroy()
-    env.hub.openSettings("")
+    env.hub.openSettingsWindow("")
     window = env.hub._settings_window
     next(w for w in window.winfo_children() if isinstance(w, tkqt.Notebook)).select(1)
     QTest.qWait(60)
@@ -231,7 +231,7 @@ def test_no_text_is_cut_off(env):
 
 
 def test_photo_settings_escape(env):
-    env.hub.openSettings("PHOTO")
+    env.hub.openSettingsWindow("PHOTO")
     window = env.hub._settings_window
     QTest.qWait(80)
     key(env, Qt.Key_Escape)
@@ -551,7 +551,7 @@ def test_windows_come_over_a_fullscreen_hub(popped_out):
     pid = make(env, name="Over")["id"]
     env.window.metaObject().invokeMethod(env.window, "openDeck", Q_ARG("QVariant", pid))
     record = env.tracker.open_project_record(pid)
-    env.hub.openSettings("PHOTO")
+    env.hub.openSettingsWindow("PHOTO")
     QTest.qWait(100)
     windows = {w.title(): bool(w.flags() & Qt.CustomizeWindowHint) for w in QGuiApplication.topLevelWindows() if w.isVisible()}
     env.hub._settings_window._close_asked()
@@ -580,7 +580,7 @@ def test_the_window_in_use_gets_the_keys_back(env, monkeypatch):
         for picker in QApplication.topLevelWidgets():
             if isinstance(picker, QFileDialog):
                 picker.reject()
-    env.hub.openSettings("")
+    env.hub.openSettingsWindow("")
     QTest.qWait(80)
     settings, record = env.hub._settings_window, env.tracker.open_project_record(make(env, name="Keys")["id"])
     QTest.qWait(80)
@@ -634,7 +634,7 @@ def test_the_hub_gets_the_keys_of_the_small_window_and_business(popped_out, monk
 
 
 def test_an_open_window_follows_light_mode(env):
-    env.hub.openSettings("PHOTO")
+    env.hub.openSettingsWindow("PHOTO")
     QTest.qWait(80)
     window = env.hub._settings_window
     dark = window._popup.color().name()
@@ -678,7 +678,7 @@ def test_light_colours_stay_right_after_a_window_closes(env):
 
 def test_a_question_shows_over_the_window_that_asks(env, monkeypatch):
     from PySide6.QtGui import QGuiApplication
-    env.hub.openSettings("PHOTO")
+    env.hub.openSettingsWindow("PHOTO")
     QTest.qWait(80)
     settings = env.hub._settings_window
     monkeypatch.setattr(env.hub.dialogs, "auto", None)

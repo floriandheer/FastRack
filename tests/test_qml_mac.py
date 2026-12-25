@@ -84,7 +84,7 @@ for key in list(hub.business.invoice_manager.sidebar._items):
     hub.business.invoice_manager.navigate(key)
     look(key)
 from qml_hub import tkqt
-hub.openSettings("")
+hub.openSettingsWindow("")
 QTest.qWait(300)
 book = next(w for w in hub._settings_window.winfo_children() if isinstance(w, tkqt.Notebook))
 

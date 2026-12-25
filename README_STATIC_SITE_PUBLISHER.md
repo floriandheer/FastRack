@@ -21,7 +21,7 @@ This script automates steps 2-4.
 
 ## Configuration
 
-On first launch, open **Settings** to configure:
+Open **Settings > Websites** in FastRack (Ctrl+,), or Settings in the window of Publish, to configure:
 
 - **FTP credentials** (host, username, password, remote path) for each site
 - **WinSCP path** - auto-detected from common install locations, or set manually
@@ -117,7 +117,7 @@ See [Backup Manager](docs/BACKUP_MANAGER.md) for identity links, verification, r
 - Or set the path manually in Settings
 
 **FTP upload fails**
-- Verify credentials in Settings using the "Test Connection" button
+- Verify credentials in Settings with **Test login**
 - Check that the remote path is correct
 - Review the output log for WinSCP error messages
 

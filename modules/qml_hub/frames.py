@@ -379,6 +379,7 @@ class Frame(QObject):
             return "Stopping\u2026" if self.job.state_ == "stopping" else "Stop"
         return self.verb(len(self.chosen)) or self.idle()
 
+    file = Property(str, lambda s: "ToolFrame.qml", constant=True)
     title = Property(str, lambda s: s.script["name"], constant=True)
     icon = Property(str, lambda s: s.script["icon"], constant=True)
     color = Property(str, lambda s: s.color_, constant=True)
@@ -425,12 +426,12 @@ class Frames(QObject):
         super().__init__(parent)
         from . import audio_tools, channel_tools, computer_tools, music_tools, paper_tools, photo_tools, visual_tools, web_tools      # noqa: F401  they fill FRAMES
         self.jobs, self.status, self._folder_of, self.open_tool = jobs, status, folder_of, open_tool
-        self._inside, self._popped = None, []
+        self._inside, self._under, self._popped = None, None, []
         jobs.ended.connect(self._ended)
 
     @property
     def open_ones(self):
-        return [*([self._inside] if self._inside else []), *self._popped]
+        return [f for f in (self._inside, self._under, *self._popped) if f is not None and f.key != "settings"]
 
     def opener(self, ref, project):
         return lambda: self.open(ref, project)
@@ -440,6 +441,8 @@ class Frames(QObject):
         from ui_pipeline_categories import resolve_tool_ref
         script = resolve_tool_ref(ref)[3]
         key = f"{project['id']}/{ref[2]}" if project else "/".join(filter(None, ref))
+        if self.settings:
+            self.close(self.settings)
         there = next((f for f in self.open_ones if f.key == key), None)
         if there is None:
             self.leave()
@@ -449,17 +452,37 @@ class Frames(QObject):
         self.changed.emit()
         return there
 
+    def cover(self, page):
+        """Settings: over the tool that is open, which is there again when it closes."""
+        self._inside, self._under = page, self._inside
+        self.changed.emit()
+
+    @property
+    def settings(self):
+        """The Settings page, if that is open."""
+        return self._inside if self._inside is not None and self._inside.key == "settings" else None
+
     @Slot()
     def leave(self):
         """You go somewhere else in the hub. Its job goes on in the bar."""
-        if self._inside is not None:
-            self.close(self._inside)
+        for page in (self._under, self._inside):
+            if page is not None:
+                self.close(page)
 
     def close(self, frame):
+        if frame is self.settings:
+            frame.shut()
+            self._inside, self._under = self._under, None
+            self.changed.emit()
+            frame.closed.emit()
+            frame.deleteLater()
+            return
         if frame not in self.open_ones:
             return
         if frame is self._inside:
             self._inside = None
+        elif frame is self._under:
+            self._under = None
         else:
             self._popped.remove(frame)
         frame._turn += 1                # what it still reads is not for anyone
@@ -503,6 +526,8 @@ class Frames(QObject):
 
     def look_again(self):
         """You come back to FastRack: files may have changed."""
+        if self.settings:
+            self.settings.refresh(quiet=True)
         for frame in self.open_ones:
             if frame.LOOK_AGAIN and not frame.running_ and not frame._at_it:
                 frame.refresh(quiet=True)

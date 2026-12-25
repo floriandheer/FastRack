@@ -2,7 +2,7 @@
 
 The rules for everything FastRack shows: the hub, Business, Settings and the small tools. Read this page before you make or change
 a window. It describes the hub drawn by Qt Quick (`modules/qml_hub/`). A number like **[2]** is the phase that builds something.
-The end of the page says what doesn't follow the rules yet: mostly the tools, Settings and Business, which are still the old
+The end of the page says what doesn't follow the rules yet: mostly Business and the tools' own windows, which are still the old
 windows in the new colours.
 
 ## The rules
@@ -28,7 +28,8 @@ windows in the new colours.
    Fields have a fixed width: a field in a layout that is as wide as its text moves everything while you type.
 5. **Jobs run in the bar at the bottom.** It shows progress and the result, and can stop them. No console, no "Done" box. What went
    well leaves by itself, what went wrong stays until you click it away, and a click shows what the job printed.
-6. **One Settings page, with search, that saves by itself. [4]**
+6. **One Settings page, with search, that saves by itself** (`SettingsPage.qml`). A change is saved the moment it is made, so there is no
+   Save and no green button; *Undo* takes it back. Something that isn't there, like a drive that is off, is said beside it and never asked.
 7. **The same gesture, word and colour means the same everywhere.** See below.
 8. **Ask only when there is no way back.** A question says what will be lost, and its button says what it does ("Delete 3 files",
    not "OK"). Files go to the Recycle Bin. A result is no question: it's a line in the bar.
@@ -43,7 +44,7 @@ A click selects, a double-click or Enter opens, a right-click shows the rest, Es
 | Arrows, W A S D | move through a list, from panel to panel | Ctrl+N | new project |
 | Enter | open or run what is selected | Ctrl+I | full record |
 | Shift+Enter | the other thing, as a right-click does: *More* in a list | Ctrl+D | pop out, and back |
-| Ctrl+Enter | the green button of a form, also while typing | Ctrl+, | Settings |
+| Ctrl+Enter | the green button of a form, also while typing | Ctrl+, | Settings; Ctrl+Z there: undo |
 | Esc, Backspace | close; back to where you came from | F, G, N | star, folder, notes |
 | Space, Ctrl+A | choose one in a tool's list, all or none | | |
 | / | search in this page | J | the jobs in the bar |
@@ -108,7 +109,7 @@ A click selects, a double-click or Enter opens, a right-click shows the rest, Es
 
 | Phase | What changes |
 |---|---|
-| 4. Settings and Business | one page that saves itself; the panel for invoices; Business without a title bar, settings and status bar of its own |
-| 5. Clean up | the tools' own windows, now under *More…*: what is still needed from them goes into the page. Then `tkqt.py`, which imitates tkinter for them, goes. Display Profiles, the settings of Publish, Format Genres and Format Titles still have only a window |
+| 4. Business | the panel for invoices; Business without a title bar, settings and status bar of its own |
+| 5. Clean up | the tools' own windows, now under *More…*: what is still needed from them goes into the page. The Settings window goes too. Then `tkqt.py`, which imitates tkinter for them, goes. Display Profiles, Publish, Format Genres and Format Titles still have only a window |
 
 A change counts by the steps it saves. The keys stay, and buttons don't move for their own sake.

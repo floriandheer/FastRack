@@ -105,18 +105,15 @@ def test_tools_folders_settings_and_pages(env):
         assert kinds.get(name) == kind, name
 
 
-def test_settings_tabs_and_business_sections_are_the_real_ones(env):
-    from qml_hub import finder, tkqt
-    env.hub.openSettings("", "Drives")
-    window = env.hub._settings_window
-    book = next(w for w in window.winfo_children() if isinstance(w, tkqt.Notebook))
-    titles = [book.tab(t, "text") for t in book.tabs()]
-    assert set(titles) == set(finder.TABS) - (set() if sys.platform == "win32" else {"Startup Apps"})
-    assert book.tab(book.select(), "text") == "Drives"
-    env.hub.openSettings("", "Paths")                                   # it is open: only the tab changes
-    assert env.hub._settings_window is window and book.tab(book.select(), "text") == "Paths"
-    window._close_asked()
-    until(lambda: not window.winfo_exists())
+def test_settings_and_business_sections_are_the_real_ones(env):
+    from qml_hub import finder
+    env.hub.openSettings("", "Paths")
+    page = env.hub.frames.settings
+    assert {s["title"] for s in page.sections} == set(finder.TABS) - (set() if sys.platform == "win32" else {"Startup apps"})
+    assert page.section == "paths"
+    env.hub.openSettings("", "Software versions")                       # it is open: only the section changes
+    assert env.hub.frames.settings is page and page.section == "software"
+    page.close()
     invoices = Path(os.environ["FASTRACK_APPDATA"]) / "global_invoice"
     invoices.mkdir(exist_ok=True)
     shutil.copy(ROOT / "modules/invoice_manager/core/config.json.example", invoices / "config.json")

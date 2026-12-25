@@ -365,11 +365,9 @@ def test_function_keys(env, monkeypatch):
     assert done == ["help", "logs"]
     key(env, Qt.Key_Comma, Qt.ControlModifier)
     QTest.qWait(80)
-    window = env.hub._settings_window
-    assert window.winfo_exists()
-    activate(window._popup)
-    tap(window._popup, Qt.Key_Escape)
-    until(lambda: not window.winfo_exists(), 2000)
+    assert env.hub.frames.settings
+    key(env, Qt.Key_Escape)
+    assert not env.hub.frames.settings
 
 
 def theme(env, expression):

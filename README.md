@@ -155,7 +155,7 @@ Run the helper script from the repo root:
 python make_shortcut.py
 ```
 
-This produces `Fastrack.lnk` next to the script, with paths resolved relative to wherever the repo is cloned (no hardcoded drive letters). You can also trigger it from FastRack > Settings > **Create Shortcut**. Then:
+This produces `Fastrack.lnk` next to the script, with paths resolved relative to wherever the repo is cloned (no hardcoded drive letters). You can also trigger it from FastRack > Settings > **Setup**. Then:
 
 1. Right-click `Fastrack.lnk` → **Pin to taskbar** or **Pin to Start**
 2. (Optional) Copy the `.lnk` to your Desktop for a desktop icon
@@ -244,9 +244,9 @@ FastRack includes 14+ specialized scripts organized by category:
 
 ### Customizing Base Paths
 
-Open **Settings** in FastRack and go to the **Paths** tab. Set the active drive, active base and
-archive base there; each category's folder follows from them. Names, icons, colors and order of the
-sidebar items are under **Settings > Pipeline**.
+Open **Settings** in FastRack and go to **Paths**. Set the active drive, active folder and
+archive folder there; each category's folder follows from them. Names, icons, colors and order of the
+sidebar items are under **Settings > Sidebar**.
 
 ### Adding Custom Scripts
 

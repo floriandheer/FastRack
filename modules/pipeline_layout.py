@@ -5,7 +5,7 @@ pipeline_categories.CATEGORIES defines what each category *is* (its tools,
 project types, folder templates). This module holds how the user wants them
 *shown*: the two sidebar sections (titles and the items in each, in order),
 which items were removed, and per-item overrides for name, icon, colour and
-button style. Rack Settings > Pipeline edits it.
+button style. Settings > Sidebar edits it.
 
 Nothing here is required: with no layout file FastRack starts with
 DEFAULT_SECTIONS below, the categories and operations it ships with. The file
