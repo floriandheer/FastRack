@@ -172,7 +172,7 @@ def test_the_pop_out_has_the_green_button(env, opens):
     QTest.qWait(40)
 
 
-def test_a_website_has_dev_server_and_publish(env, monkeypatch):
+def test_a_website_has_dev_server_and_publish(env):
     """Not Build: Publish does that itself. It stays under More."""
     site = make(env, "WEB", name="Bakery")
     dev = Path(site["path"]) / "02_Development"
@@ -181,12 +181,8 @@ def test_a_website_has_dev_server_and_publish(env, monkeypatch):
     env.tracker.refresh_progress()
     until(lambda: env.tracker.details["green"]["text"] == "Dev Server")
     details = env.tracker.details
-    assert [b["text"] for b in details["usual"]] == ["Open folder", "Publish"]
+    assert [b["text"] for b in details["usual"]] == ["Open folder", "Publish", "Dev Server"]     # also when it is green
     assert {"tool:vitepress_dev", "tool:publish_static", "tool:vitepress_build"} <= {b["command"] for b in details["more"]}
-    # When the green button is something else, Dev Server has a button of its own.
-    from qml_hub import panel
-    monkeypatch.setattr(env.tracker, "_green", lambda *_a: panel.button("nextStep", "A step"))
-    assert [b["text"] for b in env.tracker.details["usual"]] == ["Open folder", "Publish", "Dev Server"]
 
 
 def test_datasets(env, monkeypatch):

@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Continue** - the green button of a Visual, Realtime, Audio or Physical project opens the work file you
   saved last, with its name on the button. For a website it is Dev Server, or Open site while that runs,
-  with Publish below it. Build is under More, because Publish builds the site itself when it changed.
+  and Publish and Dev Server are side by side below it. Build is under More, because Publish builds the site
+  itself when it changed.
 - **More** - everything you can do with a project, dataset or sandbox file in one menu: the button in the
   panel, a right-click in the list, or Shift+Enter.
 - **R works for datasets and sandbox files too**, and the pop-out has the same green button.

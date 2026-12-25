@@ -445,11 +445,11 @@ class Tracker(ProjectCommands, QObject):
             "done": state.done_count if state else 0, "required": state.required_count if state else 0,
             "green": green or button("", "Reading the folder\u2026"), "usual": self._usual(p, data, green), "more": self._more(p, state, data)}
 
-    def action_rows(self, project, actions):
-        """The tools that work on this project."""
+    def action_rows(self, project, actions, *, state=True):
+        """The tools that work on this project. state: say which are running, where there is room for it."""
         rows = []
         for _cat, key, _sub, s in actions:
-            running = self.jobs is not None and self.jobs.find(self._job_key(project, key)) is not None
+            running = state and self.jobs is not None and self.jobs.find(self._job_key(project, key)) is not None
             rows.append(button(f"tool:{key}", s.get("name", key) + ("  \u00b7  running" if running else ""), s.get("icon", ""),
                                s.get("description", ""), other="its window" if s.get("job") == "window" else ""))
         return rows
@@ -459,13 +459,12 @@ class Tracker(ProjectCommands, QObject):
         return panel.green(project, state, data, server)
 
     def _usual(self, project, data, green):
-        tools = {row["command"]: row for row in self.action_rows(project, data.actions if data else [])}
+        tools = {row["command"]: row for row in self.action_rows(project, data.actions if data else [], state=False)}
         wanted = panel.USUAL.get(archive_category(project.get("project_type", "")), ())
         # The first place says something else when the green button opens the folder already.
         first = button("record", "Full record", "", "Everything about it in one window (Ctrl+I)") if green and green["command"] == "open" else button(
             "open", "Open folder", "", "Its folder (Enter in the list)")
-        usual = [f"tool:{key}" for key in wanted if f"tool:{key}" in tools][:2]
-        return [first] + [tools[command] for command in usual if not green or command != green["command"]]
+        return [first] + [tools[f"tool:{key}"] for key in wanted if f"tool:{key}" in tools][:2]
 
     def _more(self, project, state, data):
         """Everything you can do with the project."""

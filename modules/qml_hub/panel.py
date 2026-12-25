@@ -16,8 +16,8 @@ from project_paths import existing_folder
 
 CREATIVE = ("Visual", "RealTime", "Audio", "Physical")      # what has work files to continue with
 SERVER = "vitepress_dev"
-# The tools you use most. The first two that fit the project show, one of them as the green button if it is that.
-# Build isn't here: Publish builds the site itself when something changed.
+# The tools you use most. The first two that fit the project show, always in the same place: Dev Server
+# also when it is the green button. Build isn't here: Publish builds the site itself when something changed.
 USUAL = {"Web": ("publish_static", SERVER, "devbackup_wordpress"),
          "Photo": ("open_root_darktable", "edit_in_affinity"),
          "Audio": ("import_recording_here", "publish_hyphenv"),
