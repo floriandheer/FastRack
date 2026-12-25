@@ -19,9 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   When none of the RAW files has a JPG it chooses nothing by itself.
 - **Open in Darktable, Open export in IrfanView and Edit in Affinity** say what is wrong in the bar at the
   bottom instead of in a message box.
-- **Sync to PowerAmp says how many songs it will remove** from the phone before it starts, and asks when that is a
-  lot: more than 25 files and over a tenth of what is there. One click on its name can't ask, so it leaves those
-  where they are and says so.
 
 ### Fixed
 - **Sync to PowerAmp on a Mac** reported every track missing, because it dropped the first / of their paths.
