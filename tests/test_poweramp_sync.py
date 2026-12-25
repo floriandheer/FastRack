@@ -368,3 +368,40 @@ def test_names_with_quotes_on_the_phone(tmp_path, monkeypatch):
     assert app._adb_exists(str(song)) and app._adb_list_files(str(song.parent)) == [song.name]
     assert app._adb_delete(str(song)) is True and not song.exists()
     assert app._adb_rmdir_empty(str(song.parent)) is True and not song.parent.exists()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs what the phone's shell would")
+def test_one_look_at_the_phone_says_which_covers_are_too_large(tmp_path):
+    app = object.__new__(pa.PowerAmpSyncApp)
+    app.adb_path, app.adb_device_id, looks = "adb", "PHONE", []
+    app._adb_cmd = lambda _what, command: looks.append(command) or ["sh", "-c", command]
+    for name, length in {"It's 5 o'clock/cover.jpg": 5, "Big/cover.jpg": pa.COVER_MAX_BYTES + 1, "Big/1 a.opus": pa.COVER_MAX_BYTES + 1}.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_bytes(b"x" * length)
+    files, large = app._adb_scan(f"{tmp_path}/")
+    assert sorted(files) == ["Big/1 a.opus", "Big/cover.jpg", "It's 5 o'clock/cover.jpg"] and large == ["Big/cover.jpg"] and len(looks) == 1
+    old = app._adb_cmd                                                    # a find without -printf
+    app._adb_cmd = lambda what, command: ["false"] if "-printf" in command else old(what, command)
+    assert (sorted(app._adb_scan(str(tmp_path))[0]), app._adb_scan(str(tmp_path))[1]) == (sorted(files), large)
+
+
+def test_songs_are_converted_ahead():
+    begun, hold = [], pa.threading.Event()
+
+    def convert(source, dest):
+        begun.append(source)
+        assert source == "0" or hold.wait(10)
+        Path(dest).write_text(source)
+        return source != "2"
+    ahead = pa.Ahead(convert, [str(i) for i in range(9)], workers=2)
+    try:
+        assert Path(ahead.take("0")).read_text() == "0"
+        assert len(ahead._made) == 2, "not all of them at once: they are large"
+        hold.set()
+        made = [ahead.take(str(i)) for i in range(1, 7)]
+        assert [m and Path(m).read_text() for m in made] == ["1", None, "3", "4", "5", "6"]
+        assert Path(ahead.take("not in the list")).exists() and len(begun) == len(set(begun))
+    finally:
+        folder = Path(ahead._folder)
+        ahead.close()
+    assert not folder.exists()

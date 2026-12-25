@@ -29,6 +29,7 @@ import shlex
 import shutil
 import threading
 import datetime
+import itertools
 import subprocess
 import tempfile
 import tkinter as tk
@@ -44,6 +45,7 @@ from shared_playlist_doctor_dialog import (
 from typing import Optional, Dict, List, Any, Tuple
 from dataclasses import dataclass, asdict, field
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 import xml.etree.ElementTree as ET
 import urllib.parse
 
@@ -289,6 +291,37 @@ class PhoneGone(Exception):
         super().__init__("The phone is no longer connected. Connect it and sync again: what it already has is skipped.")
 
 
+class Ahead:
+    """Converts the next songs while the ones before them go to the phone: FFmpeg uses one core for a song, and a song takes seconds."""
+
+    def __init__(self, convert, songs, workers: int = 0):
+        """convert(source, dest) makes one, songs are the ones to make, in the order in which take() asks for them."""
+        self._convert, self._songs, self._made = convert, iter(songs), {}
+        self._workers = workers or max(1, min(4, (os.cpu_count() or 2) // 2))
+        self._pool = ThreadPoolExecutor(self._workers, thread_name_prefix="convert")
+        self._folder = tempfile.mkdtemp(prefix="fastrack-opus-")
+        self._numbers = itertools.count(1)
+
+    def _begin(self, song: str) -> None:
+        path = os.path.join(self._folder, f"{next(self._numbers)}.opus")
+        self._made[song] = path, self._pool.submit(self._convert, song, path)
+
+    def take(self, song: str) -> Optional[str]:
+        """The converted song, once it's there. None when that failed. Whoever takes it deletes it."""
+        if song not in self._made:
+            self._begin(song)
+        while len(self._made) <= self._workers and (following := next(self._songs, None)) is not None:
+            if following not in self._made:
+                self._begin(following)
+        path, made = self._made.pop(song)
+        return path if made.result() else None
+
+    def close(self) -> None:
+        """Without the ones nobody took. The ones it's busy with are finished first."""
+        self._pool.shutdown(cancel_futures=True)
+        shutil.rmtree(self._folder, ignore_errors=True)
+
+
 class AdbPhone:
     """An Android phone on a cable. adb_path, adb_device_id and adb_device_name say how and which."""
     adb_path: Optional[str] = None
@@ -491,43 +524,44 @@ class AdbPhone:
             raise PhoneGone
         return False, error
 
-    def _adb_list_files(self, remote_dir: str, matching: str = "") -> List[str]:
-        """List all files recursively in a directory on the device. matching: more tests for its find.
+    def _adb_scan(self, remote_dir: str) -> Tuple[List[str], List[str]]:
+        """The files in a folder on the phone, and which of those are covers that PowerAmp skips. In one go: each look takes seconds."""
+        lines = self._adb_find(remote_dir, "-printf '%s %p\\n'")
+        if lines is None:           # an old Android, whose find can't tell the sizes
+            # In bytes (c): in blocks, the find of a new Android says yes to every file
+            return self._adb_list_files(remote_dir), self._adb_list_files(remote_dir, f"-name cover.jpg -size +{COVER_MAX_BYTES}c")
+        files, large = [], []
+        root = remote_dir.rstrip('/') + '/'
+        for line in lines:
+            size, _, path = line.partition(' ')
+            if size.isdigit() and path.startswith(root):
+                files.append(path[len(root):])
+                if int(size) > COVER_MAX_BYTES and os.path.basename(path).lower() == 'cover.jpg':
+                    large.append(files[-1])
+        return files, large
 
-        Returns a list of file paths relative to remote_dir.
-        """
+    def _adb_list_files(self, remote_dir: str, matching: str = "") -> List[str]:
+        """The files in a folder on the phone, with what is in it, as paths from there. matching: more tests for its find."""
+        root = remote_dir.rstrip('/') + '/'
+        return [line[len(root):] for line in self._adb_find(remote_dir, matching) or () if line.startswith(root)]
+
+    def _adb_find(self, remote_dir: str, how: str) -> Optional[List[str]]:
+        """What the phone's find says about the files in this folder, a line each. None when it can't."""
         ok, err = self._require_adb_device()
         if not ok:
             logger.error(f"ADB list files skipped: {err}")
-            return []
+            return None
         try:
-            process_args = {
-                "stdout": subprocess.PIPE,
-                "stderr": subprocess.PIPE,
-                "creationflags": subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-            }
-            # Use find to list all files recursively
-            remote_dir = remote_dir.rstrip('/')
             result = subprocess.run(
-                self._adb_cmd("shell", f"find {shlex.quote(remote_dir)} -type f {matching} 2>/dev/null"),
-                **process_args, timeout=120
-            )
-            if result.returncode != 0:
-                return []
-
-            output = result.stdout.decode('utf-8', errors='replace')
-            files = []
-            for line in output.strip().split('\n'):
-                line = line.strip()
-                if line and line.startswith(remote_dir):
-                    # Get path relative to remote_dir
-                    relative = line[len(remote_dir):].lstrip('/')
-                    if relative:
-                        files.append(relative)
-            return files
-        except (subprocess.SubprocessError, FileNotFoundError, OSError) as e:
+                self._adb_cmd("shell", f"find {shlex.quote(remote_dir.rstrip('/'))} -type f {how} 2>/dev/null"),
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120,
+                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
+        except (subprocess.SubprocessError, OSError) as e:
             logger.error(f"ADB list files failed: {e}")
-            return []
+            return None
+        if result.returncode != 0:
+            return None
+        return [line.strip() for line in result.stdout.decode('utf-8', errors='replace').split('\n') if line.strip()]
 
     def _local_list_files(self, local_dir: str) -> List[str]:
         """List all files recursively in a local directory.
@@ -815,6 +849,8 @@ class PowerAmpSyncApp(AdbPhone, MusicPlan):
         self.itunes_root = None
         self.tracks_dict = {}  # Track ID -> track info
         self.syncing = False
+        self.ahead: Optional[Ahead] = None  # what converts for it
+        self.bitrate = ""                   # of the sync that runs: several threads need it
         self.worker: Optional[threading.Thread] = None
         self.counts: Dict[str, int] = {}    # what the last sync did, for the hub's bar (run_headless)
         self.bitrate_radios = []
@@ -2475,7 +2511,7 @@ TROUBLESHOOTING
             os.makedirs(os.path.dirname(dest_path), exist_ok=True)
 
             # Build FFmpeg command based on bitrate setting
-            bitrate = self.bitrate_var.get()
+            bitrate = self.bitrate or self.bitrate_var.get()
 
             # Build the FFmpeg command for Opus encoding
             # Opus uses VBR by default and the bitrate is a target
@@ -2727,12 +2763,13 @@ TROUBLESHOOTING
         msg_parts.append(f"\nPlaylists to: {playlist_dest}")
 
         # What is there now, before anything is asked: how much would go, and is that a lot?
-        scanned, remove_many = None, False
+        scanned, too_large, remove_many = None, [], False
         where = "on the phone" if is_adb_mode else "in the folder"
         if sync_music and not self.headless:
             self.status_var.set(f"Reading what is {where}...")
             self.root.update_idletasks()
-            scanned = set(self._adb_list_files(music_dest) if is_adb_mode else self._local_list_files(music_dest))
+            found, too_large = self._adb_scan(music_dest) if is_adb_mode else (self._local_list_files(music_dest), [])
+            scanned = set(found)
             self.status_var.set("Ready")
             extra = self._not_wanted(scanned, self._wanted_files(selected_playlists, convert_to_opus, playlist_dest, music_dest))
             if self._is_a_lot(len(extra), len(scanned)):
@@ -2759,6 +2796,8 @@ TROUBLESHOOTING
 
         self.sync_text.delete(1.0, tk.END)
         self.results_notebook.select(1)  # Switch to Sync Progress tab
+
+        self.bitrate = self.bitrate_var.get()
 
         def sync_thread():
             path_mapping = {}  # source path -> android path
@@ -2807,16 +2846,20 @@ TROUBLESHOOTING
                 self._append_sync_text("Scanning destination for existing files...\n")
                 self.root.after(0, lambda: self.status_var.set("Scanning destination..."))
                 shared_job.progress(0, 0, "Reading what is on the phone" if is_adb_mode else "Reading what is in the folder")
-                if scanned is not None:
-                    existing_set = scanned
-                elif is_adb_mode:
-                    existing_set = set(self._adb_list_files(music_dest))
-                else:
-                    existing_set = set(self._local_list_files(music_dest))
+                existing_set, large = scanned, too_large
+                if scanned is None:
+                    found, large = self._adb_scan(music_dest) if is_adb_mode else (self._local_list_files(music_dest), [])
+                    existing_set = set(found)
                 self._append_sync_text(f"Found {len(existing_set)} existing file(s) in destination\n\n")
-                # In bytes (c): in blocks, the find of a new Android says yes to every file
-                too_large = self._any_case(self._adb_list_files(music_dest, f"-name cover.jpg -size +{COVER_MAX_BYTES}c")) if is_adb_mode else set()
+                large = self._any_case(large)
                 there = self._any_case(existing_set)
+
+                def to_convert(source_path):
+                    path, ext = os.path.splitext(self._get_relative_path(source_path))
+                    return (ext.lower() in CONVERTIBLE_EXTENSIONS and not (skip_existing and f"{path}.opus".lower() in there)
+                            and os.path.exists(source_path))
+                if is_adb_mode and convert_to_opus:
+                    ahead = self.ahead = Ahead(self._convert_to_opus, filter(to_convert, unique_tracks))
 
                 for i, (source_path, track_info) in enumerate(unique_tracks.items()):
                     if not self.syncing:
@@ -2868,18 +2911,16 @@ TROUBLESHOOTING
                             # itself is skipped - see _ensure_cover_art_adb.
                             if dest_dir not in processed_cover_dirs:
                                 if self._ensure_cover_art_adb(source_path, dest_dir, relative_dest_key,
-                                                               there, processed_cover_dirs, too_large):
+                                                               there, processed_cover_dirs, large):
                                     covers_count += 1
                             continue
 
                         # Convert to temp file then push
                         if needs_conversion:
                             self._append_sync_text(f"Converting & pushing: {filename}...")
-                            with tempfile.NamedTemporaryFile(suffix='.opus', delete=False) as tmp:
-                                tmp_path = tmp.name
-
+                            tmp_path = ahead.take(source_path)
                             try:
-                                if self._convert_to_opus(source_path, tmp_path):
+                                if tmp_path:
                                     success, error = self._adb_push(tmp_path, dest_path)
                                     if success:
                                         self._append_sync_text(" OK\n")
@@ -2892,7 +2933,7 @@ TROUBLESHOOTING
                                     self._append_sync_text(" CONVERT FAILED\n")
                                     error_count += 1
                             finally:
-                                if os.path.exists(tmp_path):
+                                if tmp_path and os.path.exists(tmp_path):
                                     os.remove(tmp_path)
                         else:
                             # Push file directly
@@ -2908,7 +2949,7 @@ TROUBLESHOOTING
                         # Handle cover art for ADB
                         if dest_dir not in processed_cover_dirs:
                             if self._ensure_cover_art_adb(source_path, dest_dir, relative_dest_key,
-                                                           there, processed_cover_dirs, too_large):
+                                                           there, processed_cover_dirs, large):
                                 covers_count += 1
                     else:
                         # Local mode: O(1) check against the pre-scanned set
@@ -2942,6 +2983,9 @@ TROUBLESHOOTING
                         if dest_dir not in processed_cover_dirs:
                             if self._ensure_cover_art(source_path, dest_dir, processed_cover_dirs):
                                 covers_count += 1
+
+                if self.ahead is not None:
+                    self.ahead.close()
 
                 # Music sync summary
                 self._append_sync_text(f"\nMusic sync complete:\n")
@@ -3313,7 +3357,12 @@ TROUBLESHOOTING
         """Run work() on a thread. An error in it ends the sync and is shown."""
         def run():
             try:
-                work()
+                try:
+                    work()
+                finally:
+                    if self.ahead is not None:
+                        self.ahead.close()
+                        self.ahead = None
             except Exception as e:
                 if not isinstance(e, PhoneGone):
                     logger.exception("Sync failed")
