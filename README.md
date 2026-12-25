@@ -188,7 +188,8 @@ FastRack features a comprehensive keyboard navigation system designed for effici
 | Keys | Action |
 |------|--------|
 | **Ctrl+K** | Find and start anything: a project, tool, folder or setting. Then Enter: the last job again |
-| **R** | Do the next step of the selected project |
+| **R** | Press the green button: the next step, or the work file you saved last |
+| **Shift+Enter** | More: everything you can do with what is selected, as a right-click |
 | **J** | What is running in the bar at the bottom |
 | **1/2/3** | Scope: Personal / Work / All |
 | **4/5/6/7** | Status: Active / Sandbox / Archive / All |
