@@ -5,6 +5,16 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.1] - 2026-12-25
+
+### Fixed
+- **Album covers missing in PowerAmp.** *Sync to PowerAmp* copied covers at their full size, and PowerAmp skips the ones over about
+  4 MB. Covers are now made at most 1000 pixels wide or high. The next sync replaces the ones on the phone that are too large.
+- The clean-up at the end of a sync could delete the cover of an album that is still in your playlists, such as after renaming its songs.
+- With more images in an album's folder, one named *cover*, *folder* or *front* is used, then the picture in the song. It was whichever
+  image came first. An image that can't be read no longer leaves the album without a cover.
+- The log of a sync names the folders it found no cover for.
+
 ## [0.21.0] - 2026-12-25
 
 ### Added

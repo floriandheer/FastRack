@@ -67,6 +67,11 @@ HEADER_COLOR = "#2c3e50"
 
 # Valid audio extensions
 VALID_EXTENSIONS = {'.mp3', '.flac', '.wav', '.aiff', '.m4a', '.ogg', '.opus', '.wma', '.aac'}
+IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tiff', '.tif', '.webp')
+COVER_NAMES = ('cover', 'folder', 'front')
+# PowerAmp skips a folder image of 4 MB or more. A cover of this many pixels stays well below the bytes.
+COVER_PIXELS = 1000
+COVER_MAX_BYTES = 1024 * 1024
 
 # Built-in preset that mirrors the Auto Select rule (digits 1-9 prefix).
 # Resolved dynamically against the loaded playlist list, never stored.
@@ -485,8 +490,8 @@ class AdbPhone:
             raise PhoneGone
         return False, error
 
-    def _adb_list_files(self, remote_dir: str) -> List[str]:
-        """List all files recursively in a directory on the device.
+    def _adb_list_files(self, remote_dir: str, matching: str = "") -> List[str]:
+        """List all files recursively in a directory on the device. matching: more tests for its find.
 
         Returns a list of file paths relative to remote_dir.
         """
@@ -503,7 +508,7 @@ class AdbPhone:
             # Use find to list all files recursively
             remote_dir = remote_dir.rstrip('/')
             result = subprocess.run(
-                self._adb_cmd("shell", f"find '{remote_dir}' -type f 2>/dev/null"),
+                self._adb_cmd("shell", f"find '{remote_dir}' -type f {matching} 2>/dev/null"),
                 **process_args, timeout=120
             )
             if result.returncode != 0:
@@ -2334,16 +2339,15 @@ TROUBLESHOOTING
 
         return os.path.join(music_dest, relative_path)
 
-    def _find_cover_art(self, source_path: str) -> Optional[str]:
-        """Find cover art image in the same folder as the source file."""
+    def _folder_images(self, source_path: str) -> List[str]:
+        """The images next to a song, those named like a cover first."""
         source_dir = os.path.dirname(source_path)
         try:
-            for f in os.listdir(source_dir):
-                if f.lower().endswith(('.jpg', '.jpeg', '.png', '.bmp', '.gif', '.tiff', '.tif', '.webp')):
-                    return os.path.join(source_dir, f)
+            images = sorted(f for f in os.listdir(source_dir) if f.lower().endswith(IMAGE_EXTENSIONS))
         except OSError:
-            pass
-        return None
+            return []
+        images.sort(key=lambda f: os.path.splitext(f)[0].lower() not in COVER_NAMES)
+        return [os.path.join(source_dir, f) for f in images]
 
     def _source_has_embedded_art(self, source_path: str) -> bool:
         """Check if the source file has embedded cover art."""
@@ -2364,164 +2368,97 @@ TROUBLESHOOTING
         except Exception:
             return False
 
-    def _extract_cover_art(self, source_audio_path: str, dest_cover_path: str) -> bool:
-        """Extract embedded cover art from an audio file using FFmpeg."""
+    def _write_cover(self, source: str, dest_cover_path: str) -> bool:
+        """Write the picture of an image or audio file as a JPEG that PowerAmp shows: it skips large ones."""
         try:
-            os.makedirs(os.path.dirname(dest_cover_path), exist_ok=True)
-
+            # An image is piped: by its path, ffmpeg takes a % for a numbered series, and believes a wrong extension.
+            image = Path(source).read_bytes() if source.lower().endswith(IMAGE_EXTENSIONS) else None
+            if image and image.startswith(b"\xff\xd8\xff") and len(image) <= COVER_MAX_BYTES:
+                Path(dest_cover_path).write_bytes(image)        # a JPEG that is fine as it is, also without ffmpeg
+                return True
             cmd = [
-                "ffmpeg", "-y", "-i", source_audio_path,
-                "-an",              # No audio
-                "-vcodec", "copy",  # Copy the image stream as-is
+                "ffmpeg", "-y", "-i", source if image is None else "pipe:0",
+                "-map", "0:v:0", "-frames:v", "1",
+                "-vf", f"scale='min({COVER_PIXELS},iw)':'min({COVER_PIXELS},ih)':force_original_aspect_ratio=decrease",
+                "-c:v", "mjpeg", "-pix_fmt", "yuvj420p", "-q:v", "3",
+                "-f", "image2", "-update", "1",     # -update: a % in the path is just a %
                 dest_cover_path
             ]
-
             process_args = {
                 "stdout": subprocess.PIPE,
                 "stderr": subprocess.PIPE,
                 "creationflags": subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
             }
+            result = subprocess.run(cmd, input=image, **process_args, timeout=60)
+            if result.returncode == 0 and os.path.getsize(dest_cover_path) > 100:
+                return True
+            logger.warning(f"No cover from {source}: {result.stderr.decode('utf-8', errors='replace')[-300:]}")
+        except (subprocess.SubprocessError, OSError) as e:
+            logger.error(f"Error making a cover from {source}: {e}")
+        return False
 
-            result = subprocess.run(cmd, **process_args, timeout=60)
+    def _make_cover(self, source_path: str, dest_cover_path: str) -> bool:
+        """Write the cover of the album a song is in. Tries an image named like a cover, the picture in
+        this song, the one in another song of the folder, then any other image. One that can't be read is passed over."""
+        images = self._folder_images(source_path)
+        named = [f for f in images if os.path.splitext(os.path.basename(f))[0].lower() in COVER_NAMES]
+        if any(self._write_cover(image, dest_cover_path) for image in named):
+            return True
+        source_dir = os.path.dirname(source_path)
+        songs = [source_path]
+        try:
+            songs += [os.path.join(source_dir, f) for f in sorted(os.listdir(source_dir))
+                      if f.lower().endswith(tuple(VALID_EXTENSIONS)) and f != os.path.basename(source_path)]
+        except OSError:
+            pass
+        if any(self._source_has_embedded_art(song) and self._write_cover(song, dest_cover_path) for song in songs):
+            return True
+        return any(self._write_cover(image, dest_cover_path) for image in images if image not in named)
 
-            if result.returncode == 0 and os.path.exists(dest_cover_path):
-                # Verify the file is not empty/corrupt
-                if os.path.getsize(dest_cover_path) > 100:
-                    return True
-                else:
-                    os.remove(dest_cover_path)
-                    return False
-            return False
+    def _ensure_cover_art(self, source_path: str, dest_dir: str, processed_dirs: set) -> bool:
+        """Put a cover.jpg in a local destination folder, unless it has a cover that PowerAmp shows.
 
-        except Exception as e:
-            logger.error(f"Error extracting cover art from {source_audio_path}: {e}")
-            return False
-
-    def _ensure_cover_art(self, source_path: str, dest_dir: str, processed_dirs: set) -> Optional[str]:
-        """Ensure cover art exists in the destination directory.
-
-        Args:
-            source_path: Path to a source audio file
-            dest_dir: Destination directory where cover should be placed
-            processed_dirs: Set of already-processed destination directories
-
-        Returns:
-            Path to cover art if created/found, None otherwise
-        """
-        # Skip if we've already processed this directory
+        Once per folder per sync (processed_dirs). True when one was added."""
         if dest_dir in processed_dirs:
-            return None
-
+            return False
         processed_dirs.add(dest_dir)
 
-        # Check if cover already exists in destination
-        dest_cover = os.path.join(dest_dir, "cover.jpg")
-        if os.path.exists(dest_cover):
-            return dest_cover
-
-        # Also check for other common cover names in destination
-        for name in ['cover.jpg', 'cover.png', 'folder.jpg', 'folder.png']:
+        for name in self.COVERS:
             existing = os.path.join(dest_dir, name)
-            if os.path.exists(existing):
-                return existing
+            if os.path.exists(existing) and os.path.getsize(existing) <= COVER_MAX_BYTES:
+                return False
 
         os.makedirs(dest_dir, exist_ok=True)
-        source_dir = os.path.dirname(source_path)
-
-        # Try to find and copy external cover art from source
-        external_cover = self._find_cover_art(source_path)
-        if external_cover:
-            try:
-                # Determine extension from source
-                ext = os.path.splitext(external_cover)[1].lower()
-                if ext not in ['.jpg', '.jpeg', '.png']:
-                    ext = '.jpg'
-                dest_cover = os.path.join(dest_dir, f"cover{ext}")
-                shutil.copy2(external_cover, dest_cover)
-                return dest_cover
-            except Exception as e:
-                logger.error(f"Failed to copy cover art: {e}")
-
-        # No external cover - try to extract from this audio file
-        if self._source_has_embedded_art(source_path):
-            dest_cover = os.path.join(dest_dir, "cover.jpg")
-            if self._extract_cover_art(source_path, dest_cover):
-                return dest_cover
-
-        # Try to find any audio file in source dir with embedded art
-        try:
-            for f in os.listdir(source_dir):
-                if f.lower().endswith(tuple(VALID_EXTENSIONS)):
-                    audio_file = os.path.join(source_dir, f)
-                    if self._source_has_embedded_art(audio_file):
-                        dest_cover = os.path.join(dest_dir, "cover.jpg")
-                        if self._extract_cover_art(audio_file, dest_cover):
-                            return dest_cover
-        except OSError:
-            pass
-
-        return None
+        with tempfile.TemporaryDirectory() as tmp:
+            cover = os.path.join(tmp, "cover.jpg")
+            if self._make_cover(source_path, cover):
+                return self._copy_file(cover, os.path.join(dest_dir, "cover.jpg"))
+        self._append_sync_text(f"No cover found: {os.path.dirname(source_path)}\n")
+        return False
 
     def _ensure_cover_art_adb(self, source_path: str, dest_dir: str, relative_dest_key: str,
-                               existing_set: set, processed_dirs: set) -> bool:
-        """ADB equivalent of _ensure_cover_art: push a cover.jpg to dest_dir on
-        the device if one doesn't already exist there.
+                               existing_set: set, processed_dirs: set, too_large: set) -> bool:
+        """The same on the phone. existing_set is what is there, too_large the covers PowerAmp skips.
 
-        Tries, in order: an external image file next to the source track,
-        this track's own embedded art, then any other audio file in the same
-        source folder that has embedded art - so a cover is found whether
-        it's a folder image or embedded in some file in the album, matching
-        local-mode behavior.
-
-        Runs once per destination directory per sync (tracked via
-        processed_dirs), but is meant to be called even when the audio track
-        itself was skipped as already-existing: otherwise an album whose
-        cover failed to push once (a transient ffmpeg/adb hiccup) stays
-        cover-less forever, since skip_existing means its tracks are never
-        reprocessed again.
+        Also called when the song itself was skipped as already there: a cover that failed once, or
+        that an earlier version pushed too large, would otherwise never be put right.
         """
         if dest_dir in processed_dirs:
             return False
         processed_dirs.add(dest_dir)
 
-        # Check the pre-scanned set rather than another adb shell call
-        cover_rel_dir = os.path.dirname(relative_dest_key)
-        cover_rel = (cover_rel_dir + '/cover.jpg').lstrip('/') if cover_rel_dir else 'cover.jpg'
-        if cover_rel in existing_set:
+        cover_rel = (os.path.dirname(relative_dest_key) + '/cover.jpg').lstrip('/')
+        if cover_rel in existing_set and cover_rel not in too_large:
             return False
 
-        remote_cover = dest_dir + '/cover.jpg'
-
-        external_cover = self._find_cover_art(source_path)
-        if external_cover:
-            success, _ = self._adb_push(external_cover, remote_cover)
-            return success
-
-        # No external cover - try this track, then any sibling audio file in
-        # the same source folder, for embedded art.
-        candidates = [source_path]
-        source_dir = os.path.dirname(source_path)
-        try:
-            for f in os.listdir(source_dir):
-                candidate = os.path.join(source_dir, f)
-                if candidate != source_path and f.lower().endswith(tuple(VALID_EXTENSIONS)):
-                    candidates.append(candidate)
-        except OSError:
-            pass
-
-        for candidate in candidates:
-            if self._source_has_embedded_art(candidate):
-                with tempfile.NamedTemporaryFile(suffix='.jpg', delete=False) as tmp:
-                    tmp_cover = tmp.name
-                try:
-                    if self._extract_cover_art(candidate, tmp_cover):
-                        success, _ = self._adb_push(tmp_cover, remote_cover)
-                        if success:
-                            return True
-                finally:
-                    if os.path.exists(tmp_cover):
-                        os.remove(tmp_cover)
-
+        with tempfile.TemporaryDirectory() as tmp:
+            cover = os.path.join(tmp, "cover.jpg")
+            if self._make_cover(source_path, cover):
+                success, error = self._adb_push(cover, dest_dir + '/cover.jpg')
+                if not success:
+                    self._append_sync_text(f"Cover not pushed: {cover_rel}: {error}\n")
+                return success
+        self._append_sync_text(f"No cover found: {os.path.dirname(source_path)}\n")
         return False
 
     def _convert_to_opus(self, source_path: str, dest_path: str) -> bool:
@@ -2870,6 +2807,8 @@ TROUBLESHOOTING
                 else:
                     existing_set = set(self._local_list_files(music_dest))
                 self._append_sync_text(f"Found {len(existing_set)} existing file(s) in destination\n\n")
+                # find counts in blocks of 512 bytes
+                too_large = set(self._adb_list_files(music_dest, f"-name cover.jpg -size +{COVER_MAX_BYTES // 512}")) if is_adb_mode else set()
 
                 for i, (source_path, track_info) in enumerate(unique_tracks.items()):
                     if not self.syncing:
@@ -2921,7 +2860,7 @@ TROUBLESHOOTING
                             # itself is skipped - see _ensure_cover_art_adb.
                             if dest_dir not in processed_cover_dirs:
                                 if self._ensure_cover_art_adb(source_path, dest_dir, relative_dest_key,
-                                                               existing_set, processed_cover_dirs):
+                                                               existing_set, processed_cover_dirs, too_large):
                                     covers_count += 1
                             continue
 
@@ -2961,7 +2900,7 @@ TROUBLESHOOTING
                         # Handle cover art for ADB
                         if dest_dir not in processed_cover_dirs:
                             if self._ensure_cover_art_adb(source_path, dest_dir, relative_dest_key,
-                                                           existing_set, processed_cover_dirs):
+                                                           existing_set, processed_cover_dirs, too_large):
                                 covers_count += 1
                     else:
                         # Local mode: O(1) check against the pre-scanned set
@@ -2970,8 +2909,7 @@ TROUBLESHOOTING
                             # Still check for cover art even if audio is skipped
                             dest_dir = os.path.dirname(dest_path)
                             if dest_dir not in processed_cover_dirs:
-                                cover_result = self._ensure_cover_art(source_path, dest_dir, processed_cover_dirs)
-                                if cover_result:
+                                if self._ensure_cover_art(source_path, dest_dir, processed_cover_dirs):
                                     covers_count += 1
                             continue
 
@@ -2994,8 +2932,7 @@ TROUBLESHOOTING
                         # Handle cover art for this destination folder
                         dest_dir = os.path.dirname(dest_path)
                         if dest_dir not in processed_cover_dirs:
-                            cover_result = self._ensure_cover_art(source_path, dest_dir, processed_cover_dirs)
-                            if cover_result:
+                            if self._ensure_cover_art(source_path, dest_dir, processed_cover_dirs):
                                 covers_count += 1
 
                 # Music sync summary
@@ -3036,7 +2973,7 @@ TROUBLESHOOTING
                 else:
                     self._append_sync_text("Nothing to remove\n")
 
-                in_use = {os.path.dirname(f) for f in existing_set - set(orphaned) if os.path.basename(f).lower() not in self.COVERS}      # folders that keep their cover
+                in_use = {os.path.dirname(f) for f in (existing_set - set(orphaned)) | wanted if os.path.basename(f).lower() not in self.COVERS}      # folders that keep their cover
                 if is_adb_mode:
                     if orphaned:
                         for orphan in orphaned:

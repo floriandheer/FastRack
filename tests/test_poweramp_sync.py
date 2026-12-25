@@ -1,4 +1,5 @@
 """The one-click run of Sync to PowerAmp (--auto-run), on a made-up phone: no adb and no ffmpeg is started."""
+import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -46,7 +47,9 @@ def phone(tmp_path, monkeypatch, tk_window, _tk_session_root):
     monkeypatch.setattr(App, "_list_adb_devices", lambda self: list(phone.devices))
     monkeypatch.setattr(App, "_get_adb_device_name", lambda self, device: "Pixel")
     monkeypatch.setattr(App, "_adb_push", push)
-    monkeypatch.setattr(App, "_adb_list_files", lambda self, folder: [f[len(folder.rstrip("/")) + 1:] for f in phone.files])
+    monkeypatch.setattr(App, "_adb_list_files", lambda self, folder, matching="": [
+        f[len(folder.rstrip("/")) + 1:] for f, data in phone.files.items()
+        if not matching or f.endswith("/cover.jpg") and len(data) > pa.COVER_MAX_BYTES])
     monkeypatch.setattr(App, "_adb_delete", lambda self, path: phone.files.pop(path, None) is not None)
     monkeypatch.setattr(App, "_adb_rmdir_empty", lambda self, path: True)
     monkeypatch.setattr(App, "_check_ffmpeg", lambda self: True)
@@ -258,3 +261,74 @@ def test_a_macs_paths_keep_their_first_slash(prefix):
     app._build_tracks_dict(pa.ET.fromstring(f"<dict><key>Tracks</key><dict>{tracks}</dict></dict>"))
     assert [t["location"] for t in app.tracks_dict.values()] == ["/Users/me/Music/House/A b.mp3"] * 2 + ["M:/House/c.mp3"]
     assert app._get_relative_path("/Users/me/Music/House/A b.mp3") == "House/A b.mp3"
+
+
+def test_a_cover_stays_when_all_songs_in_its_folder_are_new(phone, monkeypatch):
+    """They were renamed: the old ones go, and the clean-up took the cover with them."""
+    phone.files.update({f"{MUSIC}/old name.opus": b"", f"{MUSIC}/Gone/a.opus": b"", f"{MUSIC}/Gone/cover.jpg": b"x"})
+    monkeypatch.setattr(pa.PowerAmpSyncApp, "_wanted_files", lambda self, *a: {"Album/new name.opus"})
+    phone.files.update({f"{MUSIC}/Album/old name.opus": b"", f"{MUSIC}/Album/cover.jpg": b"x"})
+    assert phone.run() is True
+    assert f"{MUSIC}/Album/old name.opus" not in phone.files and f"{MUSIC}/Album/cover.jpg" in phone.files
+    assert not any("/Gone/" in f for f in phone.files)
+
+
+@pytest.fixture
+def album(tmp_path):
+    """An album's folder, and an app that says what it pushed (in .pushed, by path on the phone) and wrote in its log."""
+    folder = tmp_path / "Album 100%d"
+    folder.mkdir()
+    app = object.__new__(pa.PowerAmpSyncApp)
+    app.pushed, app.log = {}, []
+    app._append_sync_text = app.log.append
+    app._adb_push = lambda local, remote: app.pushed.update({remote: Path(local).read_bytes()}) or (True, "")
+    return SimpleNamespace(folder=folder, song=folder / "song.mp3", app=app)
+
+
+def _ffmpeg(*args):
+    pa.subprocess.run(["ffmpeg", "-v", "error", "-y", *map(str, args)], check=True)
+
+
+def _image(path, color, size):
+    _ffmpeg("-f", "lavfi", "-i", f"color={color}:s={size}x{size}", "-frames:v", 1, "-update", 1, path)
+
+
+def _pixel_and_size(data, tmp_path):
+    """The strongest of red, green and blue in it, and how wide it is."""
+    image_lib = pytest.importorskip("PIL.Image")
+    (tmp_path / "pushed.jpg").write_bytes(data)
+    with image_lib.open(tmp_path / "pushed.jpg") as image:
+        assert image.format == "JPEG"
+        pixel = image.convert("RGB").getpixel((5, 5))
+        return "red green blue".split()[pixel.index(max(pixel))], image.width
+
+
+needs_ffmpeg = pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("on_phone, too_large, pushes", [(set(), set(), True), ({"A/cover.jpg"}, set(), False), ({"A/cover.jpg"}, {"A/cover.jpg"}, True)])
+def test_a_large_cover_in_a_song_gets_to_the_phone_small(album, tmp_path, on_phone, too_large, pushes):
+    _image(tmp_path / "in it.png", "red", 3000)
+    _ffmpeg("-f", "lavfi", "-i", "sine=d=0.2", "-i", tmp_path / "in it.png", "-map", 0, "-map", 1, "-c:v", "copy", "-disposition:v", "attached_pic", album.song)
+    assert album.app._ensure_cover_art_adb(str(album.song), "/M/A", "A/song.opus", on_phone, set(), too_large) is pushes
+    assert [_pixel_and_size(d, tmp_path) for d in album.app.pushed.values()] == [("red", pa.COVER_PIXELS)] * pushes
+
+
+@needs_ffmpeg
+def test_which_image_is_the_cover(album, tmp_path):
+    album.song.write_bytes(b"no picture")
+    dest = tmp_path / "Phone 50%d" / "A"
+
+    def cover():
+        (dest / "cover.jpg").unlink(missing_ok=True)
+        added = album.app._ensure_cover_art(str(album.song), str(dest), set())
+        return added and _pixel_and_size((dest / "cover.jpg").read_bytes(), tmp_path)
+    assert cover() is False and "No cover found" in album.app.log[-1]
+    _image(album.folder / "back.jpg", "blue", 300)
+    assert cover() == ("blue", 300)
+    _image(album.folder / "Folder.png", "red", 300)
+    assert cover() == ("red", 300)
+    (album.folder / "cover.jpg").write_bytes(b"not an image")
+    assert cover() == ("red", 300), "the next one when it can't be read"
+    assert album.app._ensure_cover_art(str(album.song), str(dest), set()) is False, "there already"

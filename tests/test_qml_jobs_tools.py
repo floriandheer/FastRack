@@ -295,7 +295,7 @@ def test_poweramp_sync(bar, tmp_path):
 
     def collection(n):
         (music / "Album").mkdir(parents=True, exist_ok=True)
-        (music / "Album" / "cover.jpg").write_bytes(b"x")       # without one it looks in every track, with ffprobe
+        (music / "Album" / "cover.jpg").write_bytes(b"\xff\xd8\xff")       # without one it looks in every track, with ffprobe
         tracks = {i: (music / "Album" / f"{i}.mp3", f"Track {i}", "House") for i in range(1, n + 1)}
         for path, _title, _genre in tracks.values():
             path.write_bytes(b"x")
