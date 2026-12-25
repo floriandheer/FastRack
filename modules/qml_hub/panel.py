@@ -18,7 +18,7 @@ CREATIVE = ("Visual", "RealTime", "Audio", "Physical")      # what has work file
 SERVER = "vitepress_dev"
 # The tools you use most. The first two that fit the project show, always in the same place: Dev Server
 # also when it is the green button. Build isn't here: Publish builds the site itself when something changed.
-USUAL = {"Web": ("publish_static", SERVER, "devbackup_wordpress"),
+USUAL = {"Web": (SERVER, "publish_static", "devbackup_wordpress"),
          "Photo": ("open_root_darktable", "edit_in_affinity"),
          "Audio": ("import_recording_here", "publish_hyphenv"),
          "Physical": ("publish_photos_to_webshop",)}

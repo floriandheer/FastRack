@@ -181,7 +181,7 @@ def test_a_website_has_dev_server_and_publish(env):
     env.tracker.refresh_progress()
     until(lambda: env.tracker.details["green"]["text"] == "Dev Server")
     details = env.tracker.details
-    assert [b["text"] for b in details["usual"]] == ["Open folder", "Publish", "Dev Server"]     # also when it is green
+    assert [b["text"] for b in details["usual"]] == ["Open folder", "Dev Server", "Publish"]     # also when it is green
     assert {"tool:vitepress_dev", "tool:publish_static", "tool:vitepress_build"} <= {b["command"] for b in details["more"]}
 
 
