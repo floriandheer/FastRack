@@ -56,30 +56,35 @@ def row(key, name, about="", detail="", path=""):
     return {"key": key, "name": name, "about": about, "detail": detail, "path": path, "on": True}
 
 
-def option(name, kind, label, hint=""):
-    """One setting. kind: "folder" or "check"."""
-    return {"name": name, "kind": kind, "label": label, "hint": hint}
+def option(name, kind, label, hint="", types=()):
+    """One setting. kind: "folder", "file" (one that is there), "save" (one that needn't be) or "check"."""
+    return {"name": name, "kind": kind, "label": label, "hint": hint, "types": list(types)}
 
 
 @dataclass
 class Found:
     """What look() saw. rows: to choose from. says: one line about it, empty: in place of the list. warn: that line is a warning.
-    off: nothing is chosen yet, because all of it at once is unlikely to be meant. facts: for verb() and order()."""
+    off: nothing is chosen yet, because all of it at once is unlikely to be meant. done: no rows because all is well, so WATCH can rest.
+    facts: for verb() and order()."""
     rows: list = field(default_factory=list)
     says: str = ""
     empty: str = ""
     warn: bool = False
     off: bool = False
+    done: bool = False
     facts: dict = field(default_factory=dict)
 
 
 class Frame(QObject):
     changed = Signal()
+    turned = Signal()                   # to its other side: other settings
     front = Signal()                    # it was opened again: its window to the front
     closed = Signal()
     _looked = Signal(int, object)
 
     OPTIONS = ()                        # option()s
+    SIDES = ()                          # (key, name, hint) of each: what it does, when that is one of two ways. In values["side"]
+    CHOOSE = True                       # False: the list says what will happen, and it's all or nothing
     WATCH = 0                           # ms: look again this often as long as there is nothing (a card that is put in)
     TOO_SOON = 0.7                      # seconds: a second press was meant for what the button said before
 
@@ -106,6 +111,12 @@ class Frame(QObject):
     def begin(self):
         """The values of its settings when it opens."""
         return {}
+
+    def options_(self):
+        return self.OPTIONS
+
+    def keep(self, name):
+        """This setting was changed by hand. For a tool that remembers it at once, and not when it starts."""
 
     def settled(self):
         """The settings in one line."""
@@ -158,7 +169,7 @@ class Frame(QObject):
         self._draw()
 
     def _look_out(self):
-        if not self._at_it and not self.found.rows and not self.running_:
+        if not self._at_it and not self.found.rows and not self.found.done and not self.running_:
             self.refresh(quiet=True)
 
     def _draw(self):
@@ -177,24 +188,41 @@ class Frame(QObject):
         if self.running_ or self.values.get(name) == value:
             return
         self.values[name], self._said = value, ("", "")
+        self.keep(name)
+        if name == "side":
+            self.found = Found()        # what was there for the other side
+            self._draw()
+            self.turned.emit()
         self.refresh()
+
+    @Slot()
+    def turn(self):
+        """To its other side."""
+        if self.SIDES:
+            keys = [side[0] for side in self.SIDES]
+            self.put("side", keys[(keys.index(self.values["side"]) + 1) % len(keys)])
 
     @Slot(str)
     def browse(self, name):
         from tkinter import filedialog
-        picked = filedialog.askdirectory(title=next(o["label"] for o in self.OPTIONS if o["name"] == name), initialdir=self.values.get(name) or "")
+        this, now = next(o for o in self.options_() if o["name"] == name), self.values.get(name) or ""
+        if this["kind"] == "folder":
+            picked = filedialog.askdirectory(title=this["label"], initialdir=now)
+        else:
+            ask = filedialog.askopenfilename if this["kind"] == "file" else filedialog.asksaveasfilename
+            picked = ask(title=this["label"], initialdir=os.path.dirname(now), initialfile=os.path.basename(now), filetypes=this["types"])
         if picked:
             self.put(name, os.path.normpath(picked))
 
     @Slot(str)
     def tick(self, key):
-        if not self.running_:
+        if not self.running_ and self.CHOOSE:
             self._off ^= {key}
             self._draw()
 
     @Slot()
     def tickAll(self):
-        if not self.running_:
+        if not self.running_ and self.CHOOSE:
             self._off = {r["key"] for r in self.found.rows} if not self._off else set()
             self._draw()
 
@@ -265,7 +293,9 @@ class Frame(QObject):
     about = Property(str, lambda s: s.about_, constant=True)
     hint = Property(str, lambda s: s.script.get("description", ""), constant=True)
     removes = Property(bool, lambda s: s.button.startswith("Delete"), notify=changed)       # red
-    options = Property("QVariantList", lambda s: list(s.OPTIONS), constant=True)
+    options = Property("QVariantList", lambda s: list(s.options_()), notify=turned)
+    sides = Property("QVariantList", lambda s: [list(side) for side in s.SIDES], constant=True)
+    chooses = Property(bool, lambda s: s.CHOOSE, constant=True)
     rows = Property(QObject, lambda s: s.rows_, constant=True)
     popped = Property(bool, lambda s: s.popped_, notify=changed)
     now = Property("QVariantMap", lambda s: dict(s.values), notify=changed)
@@ -288,11 +318,12 @@ class Frames(QObject):
     """The tools that are open: at most one inside the hub, and any number popped out."""
     changed = Signal()
     popAsked = Signal(QObject)          # give this one a window
+    kept = Signal()                     # a tool remembered a setting that shows elsewhere too
 
     def __init__(self, jobs, status, folder_of, parent=None):
         """folder_of(project): where it is on the disk."""
         super().__init__(parent)
-        from . import photo_tools       # noqa: F401  fills FRAMES
+        from . import music_tools, photo_tools      # noqa: F401  they fill FRAMES
         self.jobs, self.status, self._folder_of = jobs, status, folder_of
         self._inside, self._popped = None, []
         jobs.ended.connect(self._ended)
@@ -355,6 +386,20 @@ class Frames(QObject):
     def refresh(self):
         if self._inside is not None:
             self._inside.refresh()
+
+    def join(self, job):
+        """This job was started by one click on its name: its page, if that is open, shows it too."""
+        for frame in self.open_ones:
+            if frame.key == job.key and frame.job is None:
+                frame.job = job
+                job.changed.connect(frame.changed)
+                frame.changed.emit()
+
+    def turn(self, ref, side):
+        """The switch in the Tools list was used."""
+        for frame in self.open_ones:
+            if frame.ref == ref and frame.SIDES:
+                frame.put("side", side)
 
     def look_again(self):
         """You come back to FastRack: files may have changed."""

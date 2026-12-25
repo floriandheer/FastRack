@@ -18,8 +18,10 @@ from test_qml_hub_more import click, items, named
 
 @pytest.fixture(autouse=True)
 def fresh(env, monkeypatch):
-    from qml_hub import frames, photo_tools
+    from qml_hub import frames, music_tools, photo_tools
     monkeypatch.setattr(frames.Frame, "TOO_SOON", 0)
+    monkeypatch.setattr(music_tools.drive_sync, "default_bundle_dir", lambda: "")       # not the real drives of this computer
+    monkeypatch.setattr(music_tools.drive_sync, "locate_bundle", lambda saved: saved)
     monkeypatch.setattr(photo_tools, "find_card_dcim", lambda: None)
     yield
     for frame in env.hub.frames.open_ones:
@@ -241,3 +243,132 @@ def test_a_tool_without_a_window_says_in_the_bar_what_is_wrong(tmp_path):
     command = [sys.executable, str(ROOT / "modules/PipelineScript_Photo_OpenRootDarktable.py"), str(tmp_path / "Shoot")]
     code, told, _err = script(type("P", (), {"command": command}))
     assert code == 0 and told["attention"] and told["result"].startswith("There are no pictures directly in the project folder")
+
+
+# ----- Traktor Drive Sync
+
+XML = """<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>Music Folder</key><string>file://localhost/C:/DJ/</string><key>Tracks</key><dict><key>1</key><dict>
+<key>Location</key><string>file://localhost/C:/DJ/One.flac</string></dict></dict></dict></plist>"""
+
+
+@pytest.fixture
+def dj(env, tmp_path):
+    """A computer with music, and an empty drive. .page() opens the tool as its gear in the Tools list does."""
+    from types import SimpleNamespace
+
+    from qml_hub.music_tools import drive_sync
+    files(tmp_path / "pc", One_dot_flac=3000, Two_dot_flac=2000)
+    (tmp_path / "pc.xml").write_text(XML)
+    (tmp_path / "drive").mkdir()
+    drive = tmp_path / "drive" / "DJ Transfer"
+    settings = lambda: drive_sync.ConfigManager().settings
+    drive_sync.ConfigManager().update_settings(
+        mode_locked=False, last_mode="export", export_library=str(tmp_path / "pc"), export_xml=str(tmp_path / "pc.xml"), export_bundle=str(drive),
+        export_playlists=False, export_prune=False, import_bundle=str(drive), import_library=str(tmp_path / "laptop"),
+        import_xml=str(tmp_path / "laptop.xml"), import_review=False)
+
+    def tool():
+        return next(i for i, t in enumerate(env.hub.tools) if t["key"] == "traktor_drive_sync")
+
+    def page():
+        env.hub.select("AUDIO", False)
+        env.hub.refreshTools()
+        env.hub.runTool(tool(), True)
+        frame = env.hub.frames.current
+        ready(frame)
+        return frame
+
+    def ready(frame):
+        until(lambda: not frame.busy)
+        QTest.qWait(50)
+    yield SimpleNamespace(folder=tmp_path, drive=drive, settings=settings, tool=tool, page=page, ready=ready)
+    Path(drive_sync.CONFIG_FILE).unlink(missing_ok=True)
+
+
+def finish(frame, told):
+    Program.started[-1].say(result=told["result"], attention=told["attention"])
+    Program.started[-1].finish()
+    until(lambda: not frame.running and not frame.busy)
+    QTest.qWait(40)
+
+
+def test_music_to_a_drive_and_onto_the_laptop(env, dj):
+    frame = dj.page()
+    assert words(env, "toolTitle") == "Traktor Drive Sync" and words(env, "toolGo") == "Export 2 songs"
+    assert "2 songs to copy, 5.0 KB" in words(env, "toolSays") and str(dj.drive) in words(env, "toolSettled")
+    assert named(env, "toolAll") is None and "Space" not in env.window.property("keysHere")
+    key(env, Qt.Key_Space)
+    key(env, Qt.Key_A, Qt.ControlModifier)
+    assert frame.picked == 2, "it's all or nothing"
+    key(env, Qt.Key_R)
+    code, told, err = script(Program.started[0])
+    assert code == 0 and told["result"] == "2 copied", err
+    finish(frame, told)
+    assert "All 2 songs are on the drive already" in words(env, "toolEmpty") and words(env, "toolGo") == "Export the playlists" and frame.can
+    key(env, Qt.Key_Right)
+    dj.ready(frame)
+    assert dj.settings().last_mode == "import" and env.hub.tools[dj.tool()]["mode"] == "import", "one click on its name does the same"
+    assert words(env, "toolGo") == "Import 2 songs" and words(env, "toolSays").startswith("From ")
+    frame.go()
+    code, told, err = script(Program.started[1])
+    assert code == 0 and told["result"] == "2 copied", err
+    assert (dj.folder / "laptop/One.flac").stat().st_size == 3000 and "/laptop/One.flac" in (dj.folder / "laptop.xml").read_text()
+    finish(frame, told)
+    assert words(env, "toolGo") == "Import the playlists" and env.warnings == []
+
+
+def test_what_is_deleted_from_the_drive_is_in_the_list(env, dj):
+    files(dj.drive / "DJ Library", One_dot_flac=3000, Gone_dot_flac=1)
+    os.utime(dj.drive / "DJ Library/One.flac")
+    frame = dj.page()
+    assert words(env, "toolGo") == "Export 1 song" and [r["name"] for r in frame.rows.rows] == ["Two.flac"]
+    frame.put("export_prune", True)
+    dj.ready(frame)
+    assert dj.settings().export_prune, "a setting is saved at once"
+    assert [(r["name"], r["about"]) for r in frame.rows.rows] == [("Gone.flac", "deleted from the drive"), ("Two.flac", "new")]
+    assert words(env, "toolGo") == "Export 1 song, delete 1"
+    (dj.folder / "pc/Two.flac").unlink()
+    frame.refresh()
+    dj.ready(frame)
+    assert words(env, "toolGo") == "Delete 1 song from the drive" and frame.removes
+    (dj.folder / "pc/One.flac").unlink()                                # an empty library is a mistake, not a wish
+    frame.go()
+    code, told, _err = script(Program.started[0])
+    assert code == 1 and len(list((dj.drive / "DJ Library").iterdir())) == 2
+
+
+def test_the_switch_in_the_tools_list_and_the_page_are_one(env, dj):
+    frame = dj.page()
+    env.hub.setMode(dj.tool(), "import")
+    dj.ready(frame)
+    assert frame.now["side"] == "import" and "No music from another computer" in words(env, "toolEmpty") and not frame.can
+    frame.put("mode_locked", True)
+    dj.ready(frame)
+    assert env.hub.tools[dj.tool()]["locked"]
+    frame.put("side", "export")
+    dj.ready(frame)
+    assert frame.can and dj.settings().last_mode == "import", "locked: one click stays what it was"
+    key(env, Qt.Key_R)
+    assert script(Program.started[0])[1]["result"] == "2 copied"
+
+
+def test_without_the_drive_it_waits(env, dj):
+    (dj.folder / "drive").rename(dj.folder / "unplugged")
+    frame = dj.page()
+    assert "Connect the drive" in words(env, "toolEmpty") and not frame.can and words(env, "toolGo") == "Export"
+    (dj.folder / "unplugged").rename(dj.folder / "drive")
+    frame._look_out()
+    until(lambda: frame.rows.count == 2)
+    assert words(env, "toolGo") == "Export 2 songs"
+
+
+def test_one_click_shows_on_its_open_page(env, dj):
+    frame = dj.page()
+    frame.popOut()
+    env.hub.runTool(dj.tool(), False)
+    assert len(Program.started) == 1 and Program.started[0].command[-1] == "--auto-run"
+    assert frame.running and frame.green == "Stop"
+    finish(frame, {"result": "2 copied", "attention": False})
+    assert frame.result == "2 copied"
+    assert env.warnings == []

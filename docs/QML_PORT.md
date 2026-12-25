@@ -95,10 +95,13 @@ How everything has to look and work is in [UI.md](UI.md).
   the taskbar and the window are one button when `Fastrack.lnk` was made by `make_shortcut.py` from version 0.9.0 on.
 - A new line of the log shows in the bar at the bottom for ten seconds (an error for a minute), then the keys again.
 - The page of a tool is `ToolFrame.qml`, in the hub or in `ToolWindow.qml`. `frames.py` does what is the same for all, a class per tool
-  in `photo_tools.py` says what is in the list, what the button says and what the script gets. The page only looks. Its button starts the
+  in `photo_tools.py` or `music_tools.py` says what is in the list, what the button says and what the script gets. The page only looks. Its button starts the
   tool's script as a job, with what was chosen in a file (`shared_job.write_order`, `order`), and the script checks again before it
   changes anything. So a script has two ways in: `run_order()`, and its Tk window for when it is started without the hub. That
   window goes with `tkqt.py`.
+- A tool that works in two directions has `SIDES`, which is the same switch as out and in in the Tools list. With `CHOOSE = False` its
+  list only says what will happen. `keep()` saves a setting at once. `Hub._saved_ref()`: `run_script` and a page name a tool in another
+  order.
 - Files are deleted with `shared_trash.to_trash()`: the Recycle Bin, or the Trash on a Mac. Never `os.remove` what is the user's.
 
 ## Safety while building

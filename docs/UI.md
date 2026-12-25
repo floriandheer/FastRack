@@ -19,7 +19,7 @@ windows in the new colours.
    A website that is never finished says what is online in place of progress.
    Projects, datasets and sandbox files have the same one; invoices follow in **[4]**. Everything else is under *More*, which is
    also the right-click menu.
-4. **One frame for every tool** (`ToolFrame.qml`, **[3]**: the Photo tools have it, the others follow). At the top the name it has in the Tools list, then its settings folded into one line, then the
+4. **One frame for every tool** (`ToolFrame.qml`, **[3]**: the Photo tools and Traktor Drive Sync have it, the others follow). At the top the name it has in the Tools list, then its settings folded into one line, then the
    list or the result, and the green button at the bottom right: red when it
    deletes, Stop while it runs. It opens inside the hub and can pop out to the other screen.
 5. **Jobs run in the bar at the bottom.** It shows progress and the result, and can stop them. No console, no "Done" box. What went
@@ -105,7 +105,7 @@ A click selects, a double-click or Enter opens, a right-click shows the rest, Es
 
 | Phase | What changes |
 |---|---|
-| 3. The tools | one tool at a time into the frame, the most used first (Traktor, PowerAmp, Print Notes are next): their names, words, sizes and button places, no "Done" boxes, and deleted files go to the Recycle Bin |
+| 3. The tools | one tool at a time into the frame, the most used first (the other Traktor tools, PowerAmp, Print Notes are next): their names, words, sizes and button places, no "Done" boxes, and deleted files go to the Recycle Bin |
 | 4. Settings and Business | one page that saves itself; the panel for invoices; Business without a title bar, settings and status bar of its own |
 | 5. Clean up | `tkqt.py`, which imitates tkinter for the old windows, goes |
 

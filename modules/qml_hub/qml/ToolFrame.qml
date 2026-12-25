@@ -11,7 +11,8 @@ FocusScope {
     signal passed(var event)                // a key that isn't for a tool
 
     // What the bar at the bottom of the hub says, and the line beside the button in a window of its own.
-    readonly property string keysHere: (frame.rows.count ? "Space: choose  \u00b7  Ctrl+A: all or none  \u00b7  Enter: open  \u00b7  " : "")
+    readonly property string keysHere: (frame.rows.count ? (frame.chooses ? "Space: choose  \u00b7  Ctrl+A: all or none  \u00b7  " : "") + "Enter: open  \u00b7  " : "")
+        + (frame.sides.length ? "Left/Right: " + frame.sides.map(s => s[1]).join(" or ") + "  \u00b7  " : "")
         + (frame.can ? "R: " + frame.green + "  \u00b7  " : "") + "Ctrl+D: " + (frame.popped ? "put it back" : "pop out") + "  \u00b7  Esc: " + (frame.popped ? "close" : "back")
     function start() { list.forceActiveFocus() }
     function unfold(on) { unfolded = on; if (!on) start() }
@@ -46,13 +47,16 @@ FocusScope {
             border.color: Theme.line
             Column {
                 id: settings
+                readonly property int labels: page.frame.options.some(o => o.kind !== "check" && o.label.length > 7) ? 110 : 60
                 x: 14; y: 8; width: parent.width - 22
                 spacing: 8
                 Item {
                     width: parent.width; height: 30
-                    Text { objectName: "toolSettled"; anchors { left: parent.left; right: fold.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                    Text { objectName: "toolSettled"; anchors { left: sides.visible ? sides.right : parent.left; leftMargin: sides.visible ? 12 : 0; right: fold.left; rightMargin: 12; verticalCenter: parent.verticalCenter }
                            elide: Text.ElideMiddle; textFormat: Text.PlainText; text: page.frame.summary; color: Theme.fg; font.pixelSize: 13 }
                     MouseArea { anchors { fill: parent; rightMargin: fold.width } cursorShape: Qt.PointingHandCursor; onClicked: page.unfold(!page.unfolded) }
+                    Segments { id: sides; objectName: "toolSides"; visible: page.frame.sides.length > 0; enabled: !page.frame.running; opacity: enabled ? 1 : 0.5
+                               options: page.frame.sides; value: page.frame.now.side || ""; onPicked: key => { page.frame.put("side", key); page.start() } onHinted: t => page.hub.set_hint(t) }
                     FlatButton { id: fold; objectName: "toolSettings"; activeFocusOnTab: true; focused: activeFocus; anchors.right: parent.right; text: "Settings  " + (page.unfolded ? "\u25b2" : "\u25bc")
                                  Keys.onSpacePressed: page.unfold(!page.unfolded); Keys.onReturnPressed: page.unfold(!page.unfolded); onClicked: page.unfold(!page.unfolded) }
                 }
@@ -62,13 +66,14 @@ FocusScope {
                         id: setting
                         required property var modelData
                         readonly property var value: page.frame.now[modelData.name]
+                        readonly property bool where: modelData.kind !== "check"
                         enabled: !page.frame.running
                         opacity: enabled ? 1 : 0.5
                         spacing: 8
-                        Text { visible: setting.modelData.kind === "folder"; width: 60; height: 30; verticalAlignment: Text.AlignVCenter; text: setting.modelData.label; color: Theme.muted; font.pixelSize: 13 }
-                        Field { objectName: "tool-" + setting.modelData.name; visible: setting.modelData.kind === "folder"; width: Math.min(520, settings.width - 170); text: visible ? setting.value : ""; placeholderText: setting.modelData.hint
+                        Text { visible: setting.where; width: settings.labels; height: 30; verticalAlignment: Text.AlignVCenter; text: setting.modelData.label; color: Theme.muted; font.pixelSize: 13 }
+                        Field { objectName: "tool-" + setting.modelData.name; visible: setting.where; width: Math.min(520, settings.width - 110 - settings.labels); text: visible ? setting.value || "" : ""; placeholderText: setting.modelData.hint
                                 onEditingFinished: page.frame.put(setting.modelData.name, text) }
-                        FlatButton { visible: setting.modelData.kind === "folder"; text: "Browse\u2026"; onClicked: page.frame.browse(setting.modelData.name) }
+                        FlatButton { visible: setting.where; text: "Browse\u2026"; onClicked: page.frame.browse(setting.modelData.name) }
                         Check { objectName: "tool-" + setting.modelData.name; visible: setting.modelData.kind === "check"; text: setting.modelData.label; on: setting.value === true; onToggled: on => page.frame.put(setting.modelData.name, on) }
                         Text { visible: setting.modelData.kind === "check"; height: 30; verticalAlignment: Text.AlignVCenter; text: setting.modelData.hint; color: Theme.dim; font.pixelSize: 11 }
                     }
@@ -99,9 +104,9 @@ FocusScope {
                 visible: list.count > 0
                 x: 14; y: 6; width: parent.width - 28; height: 32
                 spacing: 12
-                Check { objectName: "toolAll"; activeFocusOnTab: false; locked: page.frame.running; text: page.frame.picked === list.count ? "All" : page.frame.picked + " of " + list.count; on: page.frame.picked === list.count
+                Check { objectName: "toolAll"; visible: page.frame.chooses; activeFocusOnTab: false; locked: page.frame.running; text: page.frame.picked === list.count ? "All" : page.frame.picked + " of " + list.count; on: page.frame.picked === list.count
                         onToggled: { page.frame.tickAll(); page.start() } }
-                Text { objectName: "toolSays"; Layout.fillWidth: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight; textFormat: Text.PlainText
+                Text { objectName: "toolSays"; Layout.fillWidth: true; horizontalAlignment: page.frame.chooses ? Text.AlignRight : Text.AlignLeft; elide: Text.ElideRight; textFormat: Text.PlainText
                        text: page.frame.says; color: page.frame.warns ? Theme.warning : Theme.muted; font.pixelSize: 12 }
             }
             Rectangle { visible: head.visible; y: 42; x: 1; width: parent.width - 2; height: 1; color: Theme.line }
@@ -125,6 +130,7 @@ FocusScope {
                         case Qt.Key_PageDown: currentIndex = Math.min(last, at + screen); break
                         case Qt.Key_Home: currentIndex = Math.min(0, last); break
                         case Qt.Key_End: currentIndex = last; break
+                        case Qt.Key_Left: case Qt.Key_Right: event.accepted = page.frame.sides.length > 0; if (event.accepted && !event.isAutoRepeat) page.frame.turn(); break
                         case Qt.Key_Space: if (at >= 0) page.frame.tick(model.get(at).key); break
                         case Qt.Key_Return: case Qt.Key_Enter: page.frame.openRow(at); break
                         default: event.accepted = false
@@ -142,8 +148,8 @@ FocusScope {
                     width: ListView.view.width; height: 30; radius: 5
                     color: ListView.isCurrentItem && list.activeFocus ? Theme.picked : area.containsMouse ? Theme.hover : "transparent"
                     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; onClicked: { list.currentIndex = line.index; page.start() } onDoubleClicked: page.frame.openRow(line.index) }
-                    Check { id: mark; x: 8; activeFocusOnTab: false; locked: page.frame.running; on: line.on; onToggled: { list.currentIndex = line.index; page.start(); page.frame.tick(line.key) } }
-                    Text { id: called; x: 38; width: Math.min(implicitWidth, parent.width * 0.5); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: line.name; color: line.on ? Theme.fg : Theme.muted; font.pixelSize: 13 }
+                    Check { id: mark; x: 8; visible: page.frame.chooses; activeFocusOnTab: false; locked: page.frame.running; on: line.on; onToggled: { list.currentIndex = line.index; page.start(); page.frame.tick(line.key) } }
+                    Text { id: called; x: page.frame.chooses ? 38 : 12; width: Math.min(implicitWidth, parent.width * 0.5); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: line.name; color: line.on ? Theme.fg : Theme.muted; font.pixelSize: 13 }
                     Text { anchors { left: called.right; leftMargin: 14; right: weighs.left; rightMargin: 14; verticalCenter: parent.verticalCenter } elide: Text.ElideMiddle; textFormat: Text.PlainText; text: line.about; color: Theme.muted; font.pixelSize: 12 }
                     Text { id: weighs; anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter } text: line.detail; color: Theme.muted; font.pixelSize: 12 }
                 }

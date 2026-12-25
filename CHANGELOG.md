@@ -5,12 +5,19 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.12.1] - 2026-12-25
+## [0.13.0] - 2026-12-25
+
+### Added
+- **Traktor Drive Sync has the new page.** Export and Import are one switch, the same as out and in in the Tools
+  list. Before you start, it lists which songs are new, which are a newer version and which get deleted from the
+  drive, and says when they may not fit. A drive that you connect shows by itself, and settings save at once.
 
 ### Changed
 - **Sync to PowerAmp says how many songs it will remove** from the phone before it starts, and asks when that is a
   lot: more than 25 files and over a tenth of what is there. One click on its name can't ask, so it leaves those
   where they are and says so.
+- **Traktor Drive Sync stops when the DJ Library is empty** and it was told to delete from the drive what is no
+  longer in it. It used to empty the drive.
 
 ## [0.12.0] - 2026-12-25
 

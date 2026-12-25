@@ -267,6 +267,14 @@ def run_headless(args=None) -> bool:
     return run_headless_export(config_manager)
 
 
+def run_order(wanted) -> int:
+    """What the tool's page in FastRack asks for (qml_hub/music_tools.py). It has saved the settings already."""
+    config_manager = ConfigManager()
+    setattr(config_manager.settings, f"{wanted['side']}_bundle", wanted["bundle"])
+    run = run_headless_import if wanted["side"] == "import" else run_headless_export
+    return 0 if run(config_manager) else 1
+
+
 # ============================================================================
 # WINDOW
 # ============================================================================
@@ -517,6 +525,10 @@ class DriveSyncUI:
 
 def main():
     setup_shared_logging("traktor_drive_sync")
+
+    wanted = shared_job.order()
+    if wanted is not None:
+        return run_order(wanted)
 
     parser = argparse.ArgumentParser(description=APP_NAME)
     parser.add_argument("--auto-run", action="store_true",
