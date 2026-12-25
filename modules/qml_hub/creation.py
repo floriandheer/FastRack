@@ -5,6 +5,7 @@ from datetime import datetime
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 import folder_structure_extensions.photo as photo_extension
+from invoice_manager import contacts_resolver
 from pipeline_categories import category_color, category_emoji
 from shared_creator_registry import get_creator_info, get_subtype_display_name, get_subtypes_for_category
 from shared_folder_structure_creator import TEMPLATES_DIR, GenericFolderStructureCreator, _load_extension
@@ -97,7 +98,31 @@ class HeadlessCreator(GenericFolderStructureCreator):
             ext.slicer_var = Var(value=defaults.get("slicer", SLICERS[0]))
             ext.printer_var = Var(value=defaults.get("printer", PRINTERS[0]))
             ext.library_check = _Check()
+            self._type_before = ""
             self.personal_var = ext.personal_var
+
+    def choose_type(self, name, on=True):
+        """Physical: who or what it is for. Personal can be unticked, and gives back what was chosen before it."""
+        ext = self.extension
+        kinds = {n: getattr(ext, f"{n}_var") for n in ("personal", "order", "product", "project")}
+        now = next((n for n, var in kinds.items() if var.get()), "")
+        if name == "personal" and on == (now == "personal"):
+            return
+        if now not in ("personal", "product"):          # these two fill in the client: keep the one that was typed
+            ext._client_backup = self.client_name_var.get()
+            ext._base_dir_backup = ext._base_dir_backup or self.base_dir_var.get()
+        if on:
+            if name == "personal":
+                self._type_before = now
+            ext._toggle_type(name)
+        elif self._type_before:
+            ext._toggle_type(self._type_before)
+        else:
+            kinds["personal"].set(False)
+            self.client_name_var.set(ext._client_backup)
+            self.base_dir_var.set(ext._base_dir_backup)
+            ext._client_backup = ext._base_dir_backup = ""
+            self.update_preview()
 
     # name -> variable, for reading and writing fields from QML
     def variables(self):
@@ -124,6 +149,7 @@ class Creation(QObject):
         super().__init__()
         self._tracker, self._category, self._subtypes, self._form = tracker, "", [], None
         self._subtype = ""
+        self._names = []
 
     LAST_KIND = "new_project_kinds"          # in the settings: {category: the kind made there last}
     KEPT = ("client", "project", "date", "sandbox")     # what stays when you choose another kind
@@ -134,6 +160,8 @@ class Creation(QObject):
         self._category = category
         self._subtypes = list(get_subtypes_for_category(category))
         self._form, self._subtype = None, ""
+        contacts_resolver.invalidate_cache()         # Business may have changed them
+        self._names = self._known_clients(category)
         last = (self._tracker.settings.get(self.LAST_KIND) or {}).get(category)
         if self._subtypes:
             self.choose(last if last in self._subtypes else self._subtypes[0])
@@ -192,7 +220,7 @@ class Creation(QObject):
         elif name.startswith("version:"):
             form.software_chips[name[8:]].version = value
         elif form.is_physical and name in ("personal", "order", "product", "projectType"):
-            form.extension._toggle_type("project" if name == "projectType" else name)
+            form.choose_type("project" if name == "projectType" else name, bool(value))
         elif form.is_physical and name == "library" and form.extension.library_check.locked:
             return
         else:
@@ -210,18 +238,23 @@ class Creation(QObject):
         if self._form is not None:
             self._form.create_structure()
 
-    @Slot(str, result="QVariantList")
-    def clients(self, text):
-        """Known clients of the category that match what was typed."""
-        category = (self._form.manifest.get("autocomplete_category") if self._form else None) or self._category
-        text = text.strip().lower()
+    def _known_clients(self, category):
+        """The contacts that show in this category (Business > Contacts). Without any: the clients of its projects."""
+        names = contacts_resolver.curated_client_labels(category, exclude_personal=True)
+        if names:
+            return names
         try:
-            rows = self._tracker.db.get_clients_for_category(category, exclude_personal=True)
+            return [r["name"] for r in self._tracker.db.get_clients_for_category(category, exclude_personal=True) if r.get("name")]
         except Exception:
             logger.exception("Could not read the clients")
             return []
-        names = [r.get("name", "") for r in rows]
-        return [n for n in names if text and text in n.lower() and n.lower() != text][:8]
+
+    @Slot(str, result="QVariantList")
+    def clients(self, text):
+        """Known clients with this text in their name, first those that start with it. Without a text: all of them."""
+        text = text.strip().lower()
+        found = [n for n in self._names if text in n.lower() and n.lower() != text]
+        return sorted(found, key=lambda n: 0 if n.lower().startswith(text) else 1 if f" {text}" in n.lower() else 2)
 
     @Property("QVariantMap", notify=fieldsChanged)
     def values(self):

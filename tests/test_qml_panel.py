@@ -290,6 +290,103 @@ def test_a_website_url_is_typed_in_a_field(env):
     assert env.hub.creation.values["extra:website"] == "example.com"
 
 
+@pytest.fixture
+def contacts(env, monkeypatch, tmp_path):
+    """Contacts as Business keeps them, in a registry of their own."""
+    from invoice_manager.core import config, registry
+    book = registry.InvoiceRegistry(tmp_path / "contacts.db")
+    for name, short, shows in (("Walking the Dog", "WTD", []), ("Tijs Joos", "TJS", ["Web"]), ("Bakkerij Dogger", "", []), ("Only Photo", "", ["Photo"])):
+        book.create_contact({"display_name": name, "abbreviation": short, "project_categories": shows})
+    monkeypatch.setattr(config, "load_config", lambda *_a: type("C", (), {"resolve_db_path": lambda self: tmp_path / "contacts.db"})())
+    yield book
+    from invoice_manager import contacts_resolver
+    contacts_resolver.invalidate_cache()
+
+
+def offered_clients(env):
+    names = env.window.findChild(QObject, "newClients").property("names")
+    return list(names.toVariant() if hasattr(names, "toVariant") else names)
+
+
+def typed(env, text):
+    for letter in text:
+        QTest.keyClick(env.window, letter)
+    QTest.qWait(30)
+
+
+def test_the_client_comes_from_your_contacts(env, contacts):
+    env.hub.select("WEB", False)
+    env.hub.newProject()
+    QTest.qWait(60)
+    form, offered = env.hub.creation, lambda: offered_clients(env)
+    typed(env, "dog")
+    assert offered() == ["Bakkerij Dogger", "Walking the Dog"]
+    key(env, Qt.Key_Down)
+    key(env, Qt.Key_Tab)
+    assert form.values["client"] == "Walking the Dog" and offered() == []
+    typed(env, "Shop")                          # Tab went on to the project
+    assert form.values["project"] == "Shop" and "_WTD_Shop" in form.preview
+    named(env, "newClient").forceActiveFocus()
+    form.set("client", "")
+    key(env, Qt.Key_Down)
+    assert offered() == ["Bakkerij Dogger", "Tijs Joos", "Walking the Dog"], "not the one that only shows in Photo"
+    key(env, Qt.Key_Down)
+    key(env, Qt.Key_Return)
+    assert form.values["client"] == "Tijs Joos" and form.active
+
+
+def test_a_new_client_is_kept_as_typed(env, contacts):
+    env.hub.select("WEB", False)
+    env.hub.newProject()
+    QTest.qWait(60)
+    typed(env, "Dog")
+    key(env, Qt.Key_Escape)
+    assert env.hub.creation.active, "Esc only closes the list"
+    key(env, Qt.Key_Tab)
+    typed(env, "Site")
+    assert env.hub.creation.values["client"] == "Dog" and env.hub.creation.values["project"] == "Site"
+
+
+def test_a_contact_made_since_the_last_project_is_there(env, contacts):
+    env.hub.select("WEB", False)
+    env.hub.newProject()
+    env.hub.creation.cancel()
+    contacts.create_contact({"display_name": "Fresh Client", "abbreviation": "FRC"})
+    env.hub.newProject()
+    assert env.hub.creation.clients("fresh") == ["Fresh Client"]
+    env.hub.creation.set("client", "Fresh Client")
+    assert "_FRC" in env.hub.creation.preview
+
+
+@pytest.mark.parametrize("category", ["WEB", "PHYSICAL", "PHOTO"])
+def test_personal_gives_the_client_back(env, category):
+    env.hub.select(category, False)
+    env.hub.newProject()
+    QTest.qWait(60)
+    form = env.hub.creation
+    typed(env, "Zed")
+    base = form.values["base"]
+    key(env, Qt.Key_Tab)
+    key(env, Qt.Key_Backtab, Qt.ShiftModifier)          # Personal, next to the client
+    key(env, Qt.Key_Space)
+    assert form.values["personal"] and form.values["client"] == "Personal" and not named(env, "newClient").isEnabled()
+    key(env, Qt.Key_Space)
+    assert not form.values["personal"] and form.values["client"] == "Zed" and form.values["base"] == base
+
+
+def test_personal_gives_back_what_a_physical_project_was_for(env):
+    env.hub.select("PHYSICAL", False)
+    env.hub.newProject()
+    form = env.hub.creation
+    form.set("client", "Before")
+    form.set("order", True)
+    form.set("client", "Zed")
+    form.set("personal", True)
+    assert not form.values["order"] and form.values["base"].endswith("/_Personal")
+    form.set("personal", False)
+    assert form.values["order"] and form.values["client"] == "Zed" and form.values["base"].endswith("/Order")
+
+
 def test_no_warnings_from_any_of_this(env):
     ours = [w for w in env.warnings if "DelegateModel::cancel" not in w]        # Qt's own, of a list that gets shorter
     assert ours == []

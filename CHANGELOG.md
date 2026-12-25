@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **New project looks like the tools**, for every kind of project: one line for each thing you fill in, with the folder it
   goes in among them, and the green button at the bottom right. In a low window the form scrolls.
+- **Client suggests your contacts** while you type, those that Contacts shows in this category. Down lists them all, Tab or
+  Enter takes one, and Esc keeps what you typed. A new name still works.
+- **Personal is next to Client**, because then the client is you. Untick it and the client you typed is back, for a Physical
+  project too.
 
 ### Fixed
 - **The Client field got wider while you typed** in New project, and pushed the other fields away.

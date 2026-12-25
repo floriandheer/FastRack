@@ -89,34 +89,70 @@ Rectangle {
                             width: fields.wide
                             enabled: !page.v.personal
                             opacity: enabled ? 1 : 0.5
+                            placeholderText: "One of your contacts, or a new name"
                             text: page.v.client || ""
-                            onTextEdited: { page.form.set("client", text); suggestions.names = page.form.clients(text) }
+                            onTextEdited: { page.form.set("client", text); suggestions.offer(text.trim() ? page.form.clients(text) : []) }
                             onActiveFocusChanged: if (!activeFocus) Qt.callLater(() => suggestions.names = [])
-                            Keys.onTabPressed: e => { if (suggestions.names.length) { suggestions.pick(suggestions.names[0]) } e.accepted = false }
+                            KeyNavigation.tab: page.form.kind === "photo" ? location : project      // Personal is one Shift+Tab back
+                            Keys.onPressed: e => {
+                                const open = suggestions.visible, plain = !(e.modifiers & (Qt.ControlModifier | Qt.AltModifier))
+                                e.accepted = false
+                                if (e.key === Qt.Key_Tab && open) suggestions.pick(suggestions.names[known.currentIndex])       // and on to the next field
+                                else if (!plain) return
+                                else if (e.key === Qt.Key_Down && !open) { const like = page.form.clients(text); suggestions.offer(like.length ? like : page.form.clients("")); e.accepted = true }
+                                else if (!open) return
+                                else if (e.key === Qt.Key_Down || e.key === Qt.Key_Up) { known.currentIndex = Math.max(0, Math.min(known.count - 1, known.currentIndex + (e.key === Qt.Key_Down ? 1 : -1))); e.accepted = true }
+                                else if (e.key === Qt.Key_Return || e.key === Qt.Key_Enter) { suggestions.pick(suggestions.names[known.currentIndex]); e.accepted = true }
+                                else if (e.key === Qt.Key_Escape) { suggestions.names = []; e.accepted = true }
+                            }
                             Popup {
                                 id: suggestions
+                                objectName: "newClients"
                                 property var names: []
+                                function offer(list) { names = list; known.currentIndex = 0; known.positionViewAtBeginning() }
                                 function pick(name) { page.form.set("client", name); names = [] }
                                 visible: names.length > 0 && client.activeFocus
-                                y: client.height; width: client.width; padding: 1
+                                y: client.height + 2; width: client.width; padding: 1
                                 closePolicy: Popup.NoAutoClose
-                                background: Rectangle { color: Theme.card; border.color: Theme.line }
+                                background: Rectangle { color: Theme.card; radius: 5; border.color: Theme.line }
                                 contentItem: Column {
-                                    Repeater {
+                                    ListView {
+                                        id: known
+                                        width: parent.width; height: Math.min(8, count) * 30
+                                        clip: true; boundsBehavior: Flickable.StopAtBounds
                                         model: suggestions.names
-                                        FlatButton { required property string modelData; width: client.width - 2; radius: 0; alignLeft: true; base: Theme.card; text: modelData; onClicked: suggestions.pick(modelData) }
+                                        ScrollBar.vertical: ScrollBar {}
+                                        delegate: Rectangle {
+                                            id: contact
+                                            required property string modelData
+                                            required property int index
+                                            objectName: "newContact"
+                                            width: ListView.view.width; height: 30; radius: 4
+                                            color: ListView.isCurrentItem ? Theme.picked : over.containsMouse ? Theme.hover : "transparent"
+                                            Text { anchors { fill: parent; leftMargin: 9; rightMargin: 9 } verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: contact.modelData; color: Theme.fg; font.pixelSize: 13 }
+                                            MouseArea { id: over; anchors.fill: parent; hoverEnabled: true; onClicked: suggestions.pick(contact.modelData) }
+                                        }
                                     }
+                                    Text { leftPadding: 9; height: 22; verticalAlignment: Text.AlignVCenter; text: "Tab or Enter: choose  \u00b7  Esc: keep what you typed"; color: Theme.dim; font.pixelSize: 11 }
                                 }
                             }
+                        }
+                        Item { width: 4; height: 1 }
+                        Check {
+                            id: personal
+                            objectName: "newPersonal"
+                            visible: "personal" in page.v; text: "Personal"; on: !!page.v.personal
+                            KeyNavigation.tab: client.KeyNavigation.tab; KeyNavigation.backtab: client
+                            onToggled: on => page.form.set("personal", on)
                         }
                     }
                     Line {
                         visible: page.form.kind !== "photo"; label: "Project"
-                        Field { id: project; objectName: "newProject"; width: fields.wide; text: page.v.project || ""; onTextEdited: page.form.set("project", text); onAccepted: page.form.create() }
+                        Field { id: project; KeyNavigation.backtab: personal; objectName: "newProject"; width: fields.wide; text: page.v.project || ""; onTextEdited: page.form.set("project", text); onAccepted: page.form.create() }
                     }
                     Line {
                         visible: page.form.kind === "photo"; label: "Location"
-                        Field { width: fields.wide; text: page.v.location || ""; onTextEdited: page.form.set("location", text) }
+                        Field { id: location; KeyNavigation.backtab: personal; width: fields.wide; text: page.v.location || ""; onTextEdited: page.form.set("location", text) }
                     }
                     Line {
                         visible: page.form.kind === "photo"; label: "Activity / people"
@@ -128,8 +164,7 @@ Rectangle {
                         Item { width: 4; height: 1 }
                         Row {
                             spacing: 16
-                            Check { visible: page.form.kind !== "physical" && "personal" in page.v; text: "Personal"; on: !!page.v.personal; onToggled: on => page.form.set("personal", on) }
-                            Check { visible: "sandbox" in page.v; text: "Sandbox"; on: !!page.v.sandbox; onToggled: on => page.form.set("sandbox", on) }
+                                Check { visible: "sandbox" in page.v; text: "Sandbox"; on: !!page.v.sandbox; onToggled: on => page.form.set("sandbox", on) }
                             Check { visible: page.form.kind === "physical"; text: "Preproduction"; on: !!page.v.preproduction; onToggled: on => page.form.set("preproduction", on) }
                             Check { visible: page.form.kind === "physical"; text: "_LIBRARY"; locked: !!page.v.libraryLocked; on: !!page.v.library; onToggled: on => page.form.set("library", on) }
                         }
@@ -141,7 +176,6 @@ Rectangle {
                             Check { circle: true; text: "Order"; on: !!page.v.order; onToggled: page.form.set("order", true) }
                             Check { circle: true; text: "Product"; on: !!page.v.product; onToggled: page.form.set("product", true) }
                             Check { circle: true; text: "Project"; on: !!page.v.projectType; onToggled: page.form.set("projectType", true) }
-                            Check { circle: true; text: "Personal"; on: !!page.v.personal; onToggled: page.form.set("personal", true) }
                         }
                     }
                     Line {
