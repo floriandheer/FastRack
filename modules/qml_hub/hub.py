@@ -77,7 +77,8 @@ class Hub(HubCommands, QObject):
                                     config.get("filter_scopes") or sorted(BOTH))
         self._tracker = Tracker(self.root, self.session, self.update_status, self.set_hint)
         self._jobs = self._tracker.jobs = Jobs(self.update_status, self._open_for_job, self)
-        self._frames = self._tracker.frames = Frames(self._jobs, self.update_status, self._tracker._resolve_project_folder, self)
+        self._frames = self._tracker.frames = Frames(self._jobs, self.update_status, self._tracker._resolve_project_folder,
+                                                       self._open_for_job, self)
         self._frames.kept.connect(self.refreshTools)
         self._tracker.show_in_category = self.showProject
         self._jobs.ended.connect(self._job_ended)
@@ -369,7 +370,7 @@ class Hub(HubCommands, QObject):
         self._frames.join(job)
 
     def _open_for_job(self, path, args):
-        """A job goes on in the window of another tool."""
+        """A job goes on in the window of another tool, or a page opens the window its tool has by itself."""
         threading.Thread(target=ScriptRunner.run_script, args=(path, args), kwargs={"callback": self.update_status}, daemon=True).start()
 
     def _job_ended(self, job):

@@ -748,6 +748,55 @@ def resolve_selected_nodes(all_nodes: List[PlaylistNode], selected_playlists: Li
     return [by_name[n] for n in names if n in by_name]
 
 
+LAST_PRESET_NAME = "As last time"       # what was ticked on the tool's page in FastRack, when that was no preset
+
+
+def preset_nodes(settings: SyncSettings, all_nodes: List[PlaylistNode]) -> List[PlaylistNode]:
+    """What the active preset stands for. The default is everything, including playlists created since it was saved."""
+    preset = settings.playlist_presets.get(settings.active_preset)
+    if not preset or settings.active_preset == DEFAULT_PRESET_NAME:
+        return list(all_nodes)
+    return resolve_selected_nodes(all_nodes, preset.get("playlists", []), preset.get("mode", "include"))
+
+
+def machine_of(settings: SyncSettings, entry_index: Dict[str, ET.Element]) -> MachineProfile:
+    """This computer's library root: the saved one, or what its collection says."""
+    profile = MachineProfile.from_dict(settings.this_machine)
+    found = None if profile.is_configured else detect_library_root(entry_index)
+    if found:
+        profile.volume, profile.dir_prefix = found
+    profile.name = profile.name or socket.gethostname()
+    return profile
+
+
+@dataclass
+class Collection:
+    """A collection.nml, or an export of one."""
+    root: ET.Element
+    entries: Dict[str, ET.Element]
+    nodes: List[PlaylistNode]
+
+
+def read_collection(path: str) -> Collection:
+    """Raises when it isn't one."""
+    root = load_nml(path).getroot()
+    collection, playlists = get_collection_element(root), get_playlists_root_node(root)
+    if collection is None or playlists is None:
+        raise ValueError(f"{os.path.basename(path)} is not a collection of Traktor: it has no tracks or no playlists")
+    return Collection(root, build_entry_index(collection), walk_playlist_nodes(playlists))
+
+
+def newest_export(settings: SyncSettings) -> Optional[str]:
+    """On a drive that is connected, or in the folders of this tool."""
+    here = settings.export_output_dir or default_export_dir(settings.collection_nml_path)
+    return find_latest_export([settings.import_source_dir, here] + removable_drive_roots())
+
+
+def beside_mine(node: PlaylistNode, src: MachineProfile) -> PlaylistNode:
+    """The same playlist under a name of its own, so it doesn't replace the one that is here."""
+    return copy_node_with_name(node, f"{node.name} (from {src.name or 'other machine'})")
+
+
 def default_export_dir(collection_nml_path: str) -> str:
     if collection_nml_path:
         return os.path.join(os.path.dirname(collection_nml_path), EXPORT_SUBFOLDER)
@@ -1914,9 +1963,8 @@ class TraktorPlaylistSyncUI:
         if not self.import_keep_both_var.get():
             return nodes
         # Keep both: a playlist that differs from mine lands beside it as a copy.
-        suffix = f" (from {self._import_src_profile.name or 'other machine'})"
         return [
-            copy_node_with_name(n, n.name + suffix) if self._diff_for(n).status in ("changed", "reordered") else n
+            beside_mine(n, self._import_src_profile) if self._diff_for(n).status in ("changed", "reordered") else n
             for n in nodes
         ]
 
@@ -2049,9 +2097,9 @@ def run_headless_export(config_manager) -> bool:
     return export_playlist_file(config_manager) is not None
 
 
-def export_playlist_file(config_manager, output_dir: Optional[str] = None) -> Optional[str]:
+def export_playlist_file(config_manager, output_dir: Optional[str] = None, names: Optional[List[str]] = None) -> Optional[str]:
     """Export the saved playlist selection to a PlaylistSync_*.nml and return
-    its path (None on failure). `output_dir` overrides the saved export folder."""
+    its path (None on failure). `output_dir` overrides the saved export folder, `names` the saved selection."""
     settings = config_manager.settings
     machine_profile = (MachineProfile.from_dict(settings.this_machine) if settings.this_machine
                         else MachineProfile(name=socket.gethostname()))
@@ -2073,11 +2121,7 @@ def export_playlist_file(config_manager, output_dir: Optional[str] = None) -> Op
     entry_index = build_entry_index(collection_el)
     all_nodes = walk_playlist_nodes(playlists_root)
 
-    active_preset = settings.playlist_presets.get(settings.active_preset) if settings.active_preset else None
-    if active_preset and settings.active_preset != DEFAULT_PRESET_NAME:
-        nodes = resolve_selected_nodes(all_nodes, active_preset.get("playlists", []), active_preset.get("mode", "include"))
-    else:
-        nodes = list(all_nodes)  # Default (Auto) = everything, including playlists created since the last save
+    nodes = preset_nodes(settings, all_nodes) if names is None else resolve_selected_nodes(all_nodes, names, "include")
     if not nodes:
         logger.error("Export: no playlists/smart lists selected — open the tool to choose some first.")
         if own_run:
@@ -2095,6 +2139,8 @@ def export_playlist_file(config_manager, output_dir: Optional[str] = None) -> Op
         write_nml(export_root, output_path)
     except Exception as e:
         logger.error(f"Export failed: {e}")
+        if own_run:
+            shared_job.problem(f"The playlists could not be written: {e}")
         return None
 
     logger.info(f"Exported to: {output_path}")
@@ -2114,7 +2160,9 @@ def export_playlist_file(config_manager, output_dir: Optional[str] = None) -> Op
     return output_path
 
 
-def run_headless_import(config_manager) -> bool:
+def run_headless_import(config_manager, path: Optional[str] = None, names: Optional[List[str]] = None) -> bool:
+    """Merge the playlists of an export into this computer's collection.nml. path: that export, and not the newest one.
+    names: only these of its playlists."""
     settings = config_manager.settings
     machine_profile = (MachineProfile.from_dict(settings.this_machine) if settings.this_machine
                         else MachineProfile(name=socket.gethostname()))
@@ -2124,63 +2172,51 @@ def run_headless_import(config_manager) -> bool:
         shared_job.needs_window(missing)
         return False
 
-    output_dir = settings.export_output_dir or default_export_dir(settings.collection_nml_path)
-    import_path = find_latest_export([settings.import_source_dir, output_dir] + removable_drive_roots())
-    if not import_path:
-        logger.error(f"Import: no exported PlaylistSync_*.nml file found in {output_dir} or on a connected "
-                     f"drive — export one first, or open the tool to browse for a file.")
+    def failed(why: str) -> bool:
+        logger.error(f"Import: {why}")
+        shared_job.problem(why)
         return False
+
+    import_path = path or newest_export(settings)
+    if not import_path:
+        return failed("No exported playlists found. Connect the drive they are on, or export them on the other computer first.")
 
     try:
-        import_root = load_nml(import_path).getroot()
-        src_profile = read_export_metadata(import_root)
+        incoming = read_collection(import_path)
+        src_profile = read_export_metadata(incoming.root)
         if src_profile is None:
-            raise ValueError("not a Playlist Sync export file")
-        import_collection_el = get_collection_element(import_root)
-        if import_collection_el is None:
-            raise ValueError("missing <COLLECTION>")
-        import_entry_index = build_entry_index(import_collection_el)
-        import_playlists_root = get_playlists_root_node(import_root)
-        import_nodes = walk_playlist_nodes(import_playlists_root) if import_playlists_root is not None else []
+            raise ValueError("it was not made by Traktor Playlist Sync")
     except Exception as e:
-        logger.error(f"Import: could not read {import_path}: {e}")
-        return False
+        return failed(f"{import_path} can't be read: {e}")
 
+    import_nodes = incoming.nodes if names is None else resolve_selected_nodes(incoming.nodes, names, "include")
     if not import_nodes:
-        logger.error(f"Import: {import_path} has no playlists/smart lists.")
-        return False
+        return failed(f"There are no playlists in {import_path}")
 
-    running = running_traktor_processes()
-    if running:
-        logger.error(f"Import: Traktor is running ({', '.join(running)}) — close it first; merging while "
-                     f"it's open risks your changes being overwritten.")
-        return False
+    if running_traktor_processes():
+        return failed("Close Traktor first: it would write over the playlists when it closes.")
 
-    logger.info(f"Importing from: {import_path} (from {src_profile.name}, "
-                f"all {len(import_nodes)} playlist(s)/smart list(s))")
+    logger.info(f"Importing from: {import_path} (from {src_profile.name}, {len(import_nodes)} playlist(s)/smart list(s))")
 
     try:
         backup_path = backup_file(settings.collection_nml_path)
     except Exception as e:
-        logger.error(f"Import: backup failed, aborting — nothing was changed: {e}")
-        return False
+        return failed(f"No backup of the collection could be made, so nothing was changed: {e}")
 
     try:
-        fresh_root = load_nml(settings.collection_nml_path).getroot()
-        fresh_collection_el = get_collection_element(fresh_root)
-        fresh_playlists_root = get_playlists_root_node(fresh_root)
-        if fresh_collection_el is None or fresh_playlists_root is None:
-            raise ValueError("destination collection.nml is missing <COLLECTION> or <PLAYLISTS>")
-        fresh_entry_index = build_entry_index(fresh_collection_el)
+        here = read_collection(settings.collection_nml_path)
+        mine = {n.display_name: n for n in here.nodes}
 
         stats = ImportStats()
         for node in import_nodes:
-            merge_node_into_collection(node, import_entry_index, fresh_playlists_root, fresh_collection_el,
-                                        fresh_entry_index, src_profile, machine_profile, stats)
-        write_nml_atomic(fresh_root, settings.collection_nml_path)
+            if settings.import_keep_both and compare_playlist(node, mine.get(node.display_name), src_profile,
+                                                              machine_profile).status in ("changed", "reordered"):
+                node = beside_mine(node, src_profile)
+            merge_node_into_collection(node, incoming.entries, get_playlists_root_node(here.root), get_collection_element(here.root),
+                                        here.entries, src_profile, machine_profile, stats)
+        write_nml_atomic(here.root, settings.collection_nml_path)
     except Exception as e:
-        logger.error(f"Import failed: {e} — collection.nml was not modified, backup at {backup_path}")
-        return False
+        return failed(f"The import failed and the collection was not changed: {e}")
 
     logger.info(f"Imported into: {settings.collection_nml_path} (backup: {backup_path})")
     logger.info(f"Playlists: {stats.playlists_added} added, {stats.playlists_replaced} replaced; "
@@ -2207,12 +2243,29 @@ def run_headless(args=None) -> bool:
     return run_headless_export(config_manager)
 
 
+def run_order(wanted) -> bool:
+    """What was chosen on the tool's page in FastRack (qml_hub/music_tools.py), which saved the settings."""
+    config_manager = ConfigManager()
+    if wanted["side"] == "import":
+        return run_headless_import(config_manager, wanted["path"], wanted["playlists"])
+    return export_playlist_file(config_manager, names=wanted["playlists"]) is not None
+
+
 # ============================================================================
 # ENTRY POINT
 # ============================================================================
 
 def main():
     setup_shared_logging("traktor_playlist_sync")
+
+    wanted = shared_job.order()
+    if wanted:
+        try:
+            return 0 if run_order(wanted) else 1
+        except Exception:
+            logger.exception("Unhandled error")
+            shared_job.problem("Something went wrong. The details are in the output.")
+            return 1
 
     parser = argparse.ArgumentParser(description="Traktor Playlist Sync")
     parser.add_argument("--collection-nml", help="Path to Traktor collection.nml")

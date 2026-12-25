@@ -11,7 +11,7 @@ FocusScope {
     signal passed(var event)                // a key that isn't for a tool
 
     // What the bar at the bottom of the hub says, and the line beside the button in a window of its own.
-    readonly property string keysHere: (frame.rows.count ? (frame.chooses ? "Space: choose  \u00b7  Ctrl+A: all or none  \u00b7  " : "") + "Enter: open  \u00b7  " : "")
+    readonly property string keysHere: (frame.rows.count ? (frame.chooses ? "Space: choose  \u00b7  " + (frame.one ? "" : "Ctrl+A: all or none  \u00b7  ") : "") + "Enter: open  \u00b7  " : "")
         + (frame.sides.length ? "Left/Right: " + frame.sides.map(s => s[1]).join(" or ") + "  \u00b7  " : "")
         + (frame.can ? "R: " + frame.green + "  \u00b7  " : "") + "Ctrl+D: " + (frame.popped ? "put it back" : "pop out") + "  \u00b7  Esc: " + (frame.popped ? "close" : "back")
     function start() { list.forceActiveFocus() }
@@ -37,6 +37,7 @@ FocusScope {
             Glyph { text: page.frame.icon; color: Theme.tint(page.frame.color); size: 22 }
             Text { objectName: "toolTitle"; text: page.frame.title; color: Theme.fg; font { pixelSize: 22; bold: true } }
             Text { Layout.fillWidth: true; topPadding: 6; elide: Text.ElideRight; textFormat: Text.PlainText; text: page.frame.about; color: Theme.muted; font.pixelSize: 13 }
+            FlatButton { objectName: "toolMore"; visible: page.frame.moreHint !== ""; text: "More\u2026"; hint: page.frame.moreHint; onHinted: t => page.hub.set_hint(t); onClicked: page.frame.more() }
             FlatButton { objectName: "toolPop"; text: page.frame.popped ? "Put it back" : "Pop out"; hint: "In a window of its own, for another screen (Ctrl+D)"; onHinted: t => page.hub.set_hint(t); onClicked: page.frame.popOut() }
         }
         Rectangle {
@@ -66,16 +67,21 @@ FocusScope {
                         id: setting
                         required property var modelData
                         readonly property var value: page.frame.now[modelData.name]
-                        readonly property bool where: modelData.kind !== "check"
+                        readonly property string kind: modelData.kind
+                        readonly property bool where: kind === "folder" || kind === "file" || kind === "save"
                         enabled: !page.frame.running
                         opacity: enabled ? 1 : 0.5
                         spacing: 8
-                        Text { visible: setting.where; width: settings.labels; height: 30; verticalAlignment: Text.AlignVCenter; text: setting.modelData.label; color: Theme.muted; font.pixelSize: 13 }
-                        Field { objectName: "tool-" + setting.modelData.name; visible: setting.where; width: Math.min(520, settings.width - 110 - settings.labels); text: visible ? setting.value || "" : ""; placeholderText: setting.modelData.hint
+                        Text { visible: setting.kind !== "check"; width: settings.labels; height: 30; verticalAlignment: Text.AlignVCenter; text: setting.modelData.label; color: Theme.muted; font.pixelSize: 13 }
+                        Field { objectName: "tool-" + setting.modelData.name; visible: setting.where || setting.kind === "text"; width: Math.min(setting.where ? 520 : 240, settings.width - 110 - settings.labels); text: visible ? setting.value || "" : ""; placeholderText: setting.where ? setting.modelData.hint : ""
                                 onEditingFinished: page.frame.put(setting.modelData.name, text) }
                         FlatButton { visible: setting.where; text: "Browse\u2026"; onClicked: page.frame.browse(setting.modelData.name) }
-                        Check { objectName: "tool-" + setting.modelData.name; visible: setting.modelData.kind === "check"; text: setting.modelData.label; on: setting.value === true; onToggled: on => page.frame.put(setting.modelData.name, on) }
-                        Text { visible: setting.modelData.kind === "check"; height: 30; verticalAlignment: Text.AlignVCenter; text: setting.modelData.hint; color: Theme.dim; font.pixelSize: 11 }
+                        Segments { objectName: "tool-" + setting.modelData.name; visible: setting.kind === "choice"; options: visible ? setting.modelData.choices : []; value: visible ? setting.value || "" : ""
+                                   onPicked: key => page.frame.put(setting.modelData.name, key); onHinted: t => page.hub.set_hint(t) }
+                        Pick { objectName: "tool-" + setting.modelData.name; visible: setting.kind === "pick"; width: 240; model: visible ? setting.modelData.choices : []; value: visible ? setting.value || "" : ""
+                               onPicked: text => page.frame.put(setting.modelData.name, text) }
+                        Check { objectName: "tool-" + setting.modelData.name; visible: setting.kind === "check"; text: setting.modelData.label; on: setting.value === true; onToggled: on => page.frame.put(setting.modelData.name, on) }
+                        Text { visible: !setting.where; height: 30; verticalAlignment: Text.AlignVCenter; text: setting.modelData.hint; color: Theme.dim; font.pixelSize: 11 }
                     }
                 }
             }
@@ -104,7 +110,7 @@ FocusScope {
                 visible: list.count > 0
                 x: 14; y: 6; width: parent.width - 28; height: 32
                 spacing: 12
-                Check { objectName: "toolAll"; visible: page.frame.chooses; activeFocusOnTab: false; locked: page.frame.running; text: page.frame.picked === list.count ? "All" : page.frame.picked + " of " + list.count; on: page.frame.picked === list.count
+                Check { objectName: "toolAll"; visible: page.frame.chooses; activeFocusOnTab: false; locked: page.frame.running || page.frame.one; text: page.frame.picked === list.count ? "All" : page.frame.picked + " of " + list.count; on: page.frame.picked === list.count
                         onToggled: { page.frame.tickAll(); page.start() } }
                 Text { objectName: "toolSays"; Layout.fillWidth: true; horizontalAlignment: page.frame.chooses ? Text.AlignRight : Text.AlignLeft; elide: Text.ElideRight; textFormat: Text.PlainText
                        text: page.frame.says; color: page.frame.warns ? Theme.warning : Theme.muted; font.pixelSize: 12 }

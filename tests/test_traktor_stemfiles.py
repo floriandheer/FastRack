@@ -12,6 +12,7 @@ sys.path.insert(0, str(REPO_ROOT / "modules"))
 
 import shared_traktor_stemfiles as files  # noqa: E402
 import shared_traktor_stems as stems  # noqa: E402
+from shared_trash import trash_with_finder  # noqa: E402
 
 
 def _can_symlink() -> bool:
@@ -132,9 +133,16 @@ def test_trash_mode_hands_the_paths_to_the_trash_function(tmp_path, monkeypatch)
 
 
 def test_trash_is_refused_where_it_is_not_set_up(tmp_path, monkeypatch):
-    monkeypatch.setattr(files.sys, "platform", "win32")
+    monkeypatch.setattr(files.sys, "platform", "linux")
     with pytest.raises(files.CleanupError, match="permanent"):
         files.delete_stem_files([files.StemFile(str(make(tmp_path / "A.stem.mp4")), 10)], permanent=False)
+
+
+def test_what_stays_behind_is_not_counted(tmp_path, monkeypatch):
+    monkeypatch.setattr(files, "can_trash", lambda: True)
+    paths = [str(make(tmp_path / f"{n}.stem.mp4", 5)) for n in "AB"]
+    result = files.delete_stem_files([files.StemFile(p, 5) for p in paths], permanent=False, trash=lambda ps: [(ps[1], "in use")])
+    assert (result.removed, result.size, result.failed) == (1, 5, [(paths[1], "in use")])
 
 
 def test_finder_trash_batches_quotes_and_explains_a_blocked_finder():
@@ -145,7 +153,7 @@ def test_finder_trash_batches_quotes_and_explains_a_blocked_finder():
         return subprocess.CompletedProcess(cmd, 0, "", "")
 
     paths = [f'/Users/me/Stems/{n:03d}/Say "Hi" \\ {n}.stem.mp4' for n in range(5)]
-    files.trash_with_finder(paths, chunk=2, run=run)
+    trash_with_finder(paths, chunk=2, run=run)
     assert len(scripts) == 3 and scripts[0].startswith('tell application "Finder" to delete {POSIX file "')
     assert 'Say \\"Hi\\" \\\\ 0.stem.mp4' in scripts[0]
 
@@ -153,7 +161,7 @@ def test_finder_trash_batches_quotes_and_explains_a_blocked_finder():
         return subprocess.CompletedProcess(cmd, 1, "", "execution error: Not authorized to send Apple events to Finder. (-1743)")
 
     with pytest.raises(files.CleanupError, match="Automation"):
-        files.trash_with_finder(paths, run=blocked)
+        trash_with_finder(paths, run=blocked)
 
 
 NML = """<?xml version="1.0" encoding="UTF-8" standalone="no" ?>

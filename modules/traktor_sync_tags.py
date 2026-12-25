@@ -82,6 +82,7 @@ class TagRefreshMixin:
             self.results_notebook.select(1)
             counts = self.update_existing_metadata(
                 tracks, dj_library, convert_to_flac, source_path_to_playlists, tracks_metadata)
+            self.counts = {"updated": counts["updated"], "up to date": counts["unchanged"], "failed": counts["errors"]}
             title = "Tag Update Cancelled" if self.cancel_requested else "Tags Updated"
             self.status_var.set(f"{title}: {counts['updated']} file(s) changed")
             message = f"{counts['updated']} file(s) updated, {counts['unchanged']} already up to date."

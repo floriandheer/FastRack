@@ -51,14 +51,16 @@ def size(count):
     return f"{count:.0f} {unit}" if unit == "bytes" or count >= 100 else f"{count:.1f} {unit}"
 
 
-def row(key, name, about="", detail="", path=""):
-    """One line of the list. path: what Enter opens."""
-    return {"key": key, "name": name, "about": about, "detail": detail, "path": path, "on": True}
+def row(key, name, about="", detail="", path="", on=True):
+    """One line of the list. path: what Enter opens. on: chosen, until you say otherwise."""
+    return {"key": key, "name": name, "about": about, "detail": detail, "path": path, "on": on}
 
 
-def option(name, kind, label, hint="", types=()):
-    """One setting. kind: "folder", "file" (one that is there), "save" (one that needn't be) or "check"."""
-    return {"name": name, "kind": kind, "label": label, "hint": hint, "types": list(types)}
+def option(name, kind, label, hint="", types=(), choices=()):
+    """One setting. kind: "folder", "file" (one that is there), "save" (one that needn't be), "text", "check", "choice" (a few, side
+    by side: choices are (key, name, hint)) or "pick" (many, in a list: choices are what it says)."""
+    return {"name": name, "kind": kind, "label": label, "hint": hint, "types": list(types),
+            "choices": [list(c) if isinstance(c, tuple) else c for c in choices]}
 
 
 @dataclass
@@ -85,6 +87,8 @@ class Frame(QObject):
     OPTIONS = ()                        # option()s
     SIDES = ()                          # (key, name, hint) of each: what it does, when that is one of two ways. In values["side"]
     CHOOSE = True                       # False: the list says what will happen, and it's all or nothing
+    ONE = False                         # True: it works on one row at a time
+    MORE = ""                           # what its own window has that this page hasn't: a button opens it
     WATCH = 0                           # ms: look again this often as long as there is nothing (a card that is put in)
     TOO_SOON = 0.7                      # seconds: a second press was meant for what the button said before
 
@@ -126,6 +130,18 @@ class Frame(QObject):
         """What there is: a Found. On a thread, so it uses only what it gets and what never changes."""
         raise NotImplementedError
 
+    def chooses_(self):
+        """Can rows be left out? For a tool where that differs per side."""
+        return self.CHOOSE
+
+    def tell(self, chosen):
+        """The line above the list, for these rows."""
+        return self.found.says
+
+    def ask(self, chosen):
+        """(title, question) to answer with Yes before it starts, when these rows are more than you may have meant. None: no question."""
+        return None
+
     def verb(self, chosen):
         """What the button says for this many rows. "" when there is nothing to do."""
         raise NotImplementedError
@@ -161,12 +177,19 @@ class Frame(QObject):
     def _accept(self, turn, found):
         if turn != self._turn:
             return                      # a setting changed since: another look is under way
+        before = self.options_()
         self.found, self.busy, self._at_it = found, False, False
         there = {r["key"] for r in found.rows}
         # What you chose stays; only what wasn't there before gets the usual answer.
-        self._off = (self._off & there) | (there - self._known if found.off else set())
+        self._off = (self._off & there) | {r["key"] for r in found.rows if r["key"] not in self._known and (found.off or not r["on"])}
         self._known = there
         self._draw()
+        if self.options_() != before:
+            self.turned.emit()
+
+    def forget(self):
+        """What was chosen by hand: every row gets the usual answer again."""
+        self._off, self._known = set(), set()
 
     def _look_out(self):
         if not self._at_it and not self.found.rows and not self.found.done and not self.running_:
@@ -190,6 +213,7 @@ class Frame(QObject):
         self.values[name], self._said = value, ("", "")
         self.keep(name)
         if name == "side":
+            self.forget()
             self.found = Found()        # what was there for the other side
             self._draw()
             self.turned.emit()
@@ -216,13 +240,13 @@ class Frame(QObject):
 
     @Slot(str)
     def tick(self, key):
-        if not self.running_ and self.CHOOSE:
-            self._off ^= {key}
+        if not self.running_ and self.chooses_():
+            self._off = self._known - {key} if self.ONE else self._off ^ {key}
             self._draw()
 
     @Slot()
     def tickAll(self):
-        if not self.running_ and self.CHOOSE:
+        if not self.running_ and self.chooses_() and not self.ONE:
             self._off = {r["key"] for r in self.found.rows} if not self._off else set()
             self._draw()
 
@@ -243,6 +267,11 @@ class Frame(QObject):
         chosen = self.chosen
         if self.busy or not self.verb(len(chosen)):
             return
+        question = self.ask(chosen)
+        if question:
+            from tkinter import messagebox
+            if not messagebox.askyesno(*question, icon="warning", default="no") or self.running_:
+                return
         self._turned, self._said = time.monotonic(), ("", "")
         command = [console_python(), self.script["path"], *([self.folder] if self.project else []), *shared_job.write_order(**self.order(chosen))]
         self.job = self._frames.jobs.start(self.key, self.script["name"], command, about=self.about_, icon=self.script["icon"], color=self.color_,
@@ -257,6 +286,11 @@ class Frame(QObject):
         self._turned, self.job = time.monotonic(), None
         self._said = (job.words, {"failed": "error", "attention": "warning", "stopped": "warning"}.get(job.state_, "good"))
         self.refresh()
+
+    @Slot()
+    def more(self):
+        """Its own window, for what is rarely needed."""
+        self._frames.open_tool(self.script["path"], [self.folder] if self.project else [])
 
     @Slot()
     def close(self):
@@ -295,13 +329,15 @@ class Frame(QObject):
     removes = Property(bool, lambda s: s.button.startswith("Delete"), notify=changed)       # red
     options = Property("QVariantList", lambda s: list(s.options_()), notify=turned)
     sides = Property("QVariantList", lambda s: [list(side) for side in s.SIDES], constant=True)
-    chooses = Property(bool, lambda s: s.CHOOSE, constant=True)
+    chooses = Property(bool, lambda s: s.chooses_(), notify=changed)
+    one = Property(bool, lambda s: s.ONE, notify=changed)
+    moreHint = Property(str, lambda s: s.MORE, constant=True)
     rows = Property(QObject, lambda s: s.rows_, constant=True)
     popped = Property(bool, lambda s: s.popped_, notify=changed)
     now = Property("QVariantMap", lambda s: dict(s.values), notify=changed)
     summary = Property(str, lambda s: s.settled(), notify=changed)
     reading = Property(bool, lambda s: s.busy, notify=changed)
-    says = Property(str, lambda s: s.found.says, notify=changed)
+    says = Property(str, lambda s: s.tell(s.chosen), notify=changed)
     empty = Property(str, lambda s: "Looking\u2026" if s.busy else s.found.empty, notify=changed)
     warns = Property(bool, lambda s: s.found.warn, notify=changed)
     picked = Property(int, lambda s: len(s.chosen), notify=changed)
@@ -320,11 +356,11 @@ class Frames(QObject):
     popAsked = Signal(QObject)          # give this one a window
     kept = Signal()                     # a tool remembered a setting that shows elsewhere too
 
-    def __init__(self, jobs, status, folder_of, parent=None):
-        """folder_of(project): where it is on the disk."""
+    def __init__(self, jobs, status, folder_of, open_tool, parent=None):
+        """folder_of(project): where it is on the disk. open_tool(script, args): opens the window it has by itself."""
         super().__init__(parent)
         from . import music_tools, photo_tools      # noqa: F401  they fill FRAMES
-        self.jobs, self.status, self._folder_of = jobs, status, folder_of
+        self.jobs, self.status, self._folder_of, self.open_tool = jobs, status, folder_of, open_tool
         self._inside, self._popped = None, []
         jobs.ended.connect(self._ended)
 
