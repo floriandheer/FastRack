@@ -37,7 +37,7 @@ Item {
         visible: !page.here
         anchors.centerIn: area
         spacing: 14
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Business is in its own window"; color: Theme.muted; font.pixelSize: 15 }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: "Business is in its own window"; color: Theme.muted; font.pixelSize: 13 }
         Row {
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: 8

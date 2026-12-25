@@ -10,7 +10,7 @@ ComboBox {
     editable: typed
     implicitHeight: 30
     font.pixelSize: 13
-    palette.dark: Theme.light ? Theme.off : "#c8c9cb"       // the arrows
+    palette.dark: Theme.light ? Theme.off : Theme.knob       // the arrows
     function sync() {
         const i = model ? Array.from(model).findIndex(x => String(x) === value) : -1
         currentIndex = i

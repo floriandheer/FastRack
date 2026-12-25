@@ -78,6 +78,7 @@ class Hub(HubCommands, QObject):
                                     config.get("filter_scopes") or sorted(BOTH))
         self._tracker = Tracker(self.root, self.session, self.update_status, self.set_hint)
         self._jobs = self._tracker.jobs = Jobs(self.update_status, self._open_for_job, self)
+        self._tracker.show_in_category = self.showProject
         self._jobs.ended.connect(self._job_ended)
         self._jobs.changed.connect(self._tracker.detailsChanged)        # its buttons say what is running
         self._recents = self._tracker.recents = Recents(
@@ -90,6 +91,7 @@ class Hub(HubCommands, QObject):
         self._overview.boardChanged.connect(self._recents.refresh)
         self._tracker.open_invoice_manager = lambda: self._business.front() or self.select("BUSINESS", False)
         self._sandbox = Sandbox(join_native_path(self.settings.get_work_drive(), "_Sandbox"), self.update_status, self.root)
+        self._sandbox.copy_text = self.copy
         self._forms = Forms(self)
         self._data_map = DataMap(self.root, self._forms, self.update_status, self.run_script, self._launch_data_app,
                                  self._app_names, all_tool_refs, self.settings.get_mapped_software_path,

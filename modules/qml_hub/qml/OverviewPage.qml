@@ -7,6 +7,7 @@ ColumnLayout {
     required property var hub
     readonly property var board: hub.overview
     signal touched()
+    signal moreAsked(point at)
     spacing: 12
 
     function sync() { list.currentIndex = board.rows.find(board.selected) }
@@ -15,7 +16,7 @@ ColumnLayout {
         const target = Math.max(0, Math.min(list.count - 1, list.currentIndex + dy))
         if (list.count) { board.select(board.rows.get(target).pid); list.positionViewAtIndex(target, ListView.Contain) }
     }
-    function activate() { if (board.selected) hub.showProject(board.selected) }
+    function activate() { if (board.selected) hub.tracker.do("open") }
     Connections { target: page.board; function onSelectionChanged() { page.sync() } function onBoardChanged() { page.sync() } }
     Component.onCompleted: sync()
 
@@ -98,7 +99,7 @@ ColumnLayout {
         cacheBuffer: 0              // no rows ahead: Qt warns when the board gets shorter while it makes them
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
-        Text { visible: list.count === 0; text: "Nothing on the board here. Star a project (F) to keep it here."; color: Theme.muted; font.pixelSize: 14 }
+        Text { visible: list.count === 0; text: "Nothing on the board here. Star a project (F) to keep it here."; color: Theme.muted; font.pixelSize: 13 }
         delegate: Rectangle {
             id: row
             required property int index
@@ -123,7 +124,7 @@ ColumnLayout {
                 anchors { left: parent.left; leftMargin: 64; verticalCenter: parent.verticalCenter }
                 width: parent.width * 0.58 - 64
                 spacing: 2
-                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.name; color: Theme.fg; font { pixelSize: 14; weight: Font.DemiBold } }
+                Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.name; color: Theme.fg; font { pixelSize: 13; weight: Font.DemiBold } }
                 Text { width: parent.width; elide: Text.ElideRight; textFormat: Text.PlainText; text: row.sub; color: Theme.muted; font.pixelSize: 12 }
             }
             Text {
@@ -135,8 +136,9 @@ ColumnLayout {
             MouseArea {
                 id: rowArea
                 anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                onClicked: { page.touched(); page.board.select(row.pid) }
-                onDoubleClicked: page.hub.showProject(row.pid)
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onClicked: m => { page.touched(); page.board.select(row.pid); if (m.button === Qt.RightButton) page.moreAsked(mapToItem(null, m.x, m.y)) }
+                onDoubleClicked: m => { if (m.button === Qt.LeftButton) page.hub.tracker.openFolderOf(row.pid) }
             }
             Text {
                 anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }

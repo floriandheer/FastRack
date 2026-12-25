@@ -254,15 +254,15 @@ def test_the_tools_of_a_website_run_in_the_bar(env, monkeypatch):
     dev.mkdir(exist_ok=True)
     (dev / "package.json").write_text('{"scripts": {"docs:dev": "x", "docs:build": "y"}}')
     env.tracker.refresh_progress()
-    actions = lambda: {a["key"]: a for a in env.tracker.details.get("actions", [])}
+    actions = lambda: {a["command"][5:]: a for a in env.tracker.details.get("more", []) if a["command"].startswith("tool:")}
     until(lambda: "vitepress_dev" in actions())
     env.tracker.runAction(project["id"], "vitepress_dev")
     program = Program.started[0]
     assert program.command[-2:] == [str(ROOT / "modules" / "PipelineScript_Web_DevServer.py"), str(folder)]
     program.say(address="http://localhost:5173/")
     assert chips(env) == [("Dev Server", "running", "localhost:5173")]
-    until(lambda: actions()["vitepress_dev"]["running"])
-    assert button(env, "Dev Server  \u00b7  running")
+    until(lambda: "running" in actions()["vitepress_dev"]["text"])
+    assert button(env, "Open site")                 # the green button: it is up
     assert project_focus.activity_log().get(project["id"])["what"] == "Ran Dev Server"
     env.tracker.runAction(project["id"], "vitepress_build")
     assert Program.started[1].command[-1] == "--build"

@@ -284,19 +284,25 @@ def test_r_presses_the_green_button(env, projects, monkeypatch):
     monkeypatch.setattr(type(env.tracker), "_run_workflow_step", lambda _s, project, step: did.append((project["id"], step.name)))
     env.hub.showProject(projects["render"]["id"])
     until(lambda: env.tracker.details["steps"])
-    step = env.tracker.details["nextStep"]
-    assert step and "R: confirm " + step in env.window.property("keysHere")
+    assert env.tracker.details["green"]["command"] == "open"            # its next step only ticks a box: that is not R's work
+    opened = []
+    monkeypatch.setattr(env.tracker, "_open_in_file_manager", lambda path: opened.append(path.name))
     key(env, Qt.Key_R)
-    assert did == [(projects["render"]["id"], step)]
+    assert opened == [Path(projects["render"]["path"]).name] and did == []
+    env.hub.showProject(projects["set"]["id"])
+    until(lambda: env.tracker.details["green"]["command"] == "nextStep")
+    assert "R: Import the recording" in env.window.property("keysHere")
+    key(env, Qt.Key_R)
+    assert did == [(projects["set"]["id"], "Import the recording")]
 
 
 def test_r_right_after_selecting_waits_for_the_folder(env, projects, monkeypatch):
     did = []
     monkeypatch.setattr(type(env.tracker), "_run_workflow_step", lambda _s, project, step: did.append(project["id"]))
-    env.hub.showProject(projects["hobo"]["id"])
+    env.hub.showProject(projects["set"]["id"])
     env.tracker.next()                                                  # its folder is being read
     until(lambda: did)
-    assert did == [projects["hobo"]["id"]]
+    assert did == [projects["set"]["id"]]
     env.hub.showProject(projects["render"]["id"])
     env.tracker._workflow = env.tracker._detail_data = None
     env.tracker.next()
@@ -311,7 +317,10 @@ def test_r_archives_what_is_done_after_asking(env, monkeypatch):
     project = make(env, name="All done")
     env.tracker._workflow = WorkflowState([StepState("a", "Only step", "", "confirm", "", DONE, "")])
     env.tracker.detailsChanged.emit()
-    assert env.tracker.details["ready"] and "R: archive it" in env.window.property("keysHere")
+    until(lambda: env.tracker._detail_data)
+    env.tracker._workflow = WorkflowState([StepState("a", "Only step", "", "confirm", "", DONE, "")])
+    env.tracker.detailsChanged.emit()
+    assert env.tracker.details["ready"] and "R: Archive\u2026" in env.window.property("keysHere")
     env.answers.next = [1]                                              # No
     key(env, Qt.Key_R)
     until(lambda: not env.answers.next)
@@ -319,13 +328,15 @@ def test_r_archives_what_is_done_after_asking(env, monkeypatch):
     env.tracker.db.remove_synced_projects([project["id"]])
 
 
-def test_r_says_why_there_is_nothing_to_do(env, projects):
+def test_r_opens_the_folder_of_what_is_archived(env, projects, monkeypatch):
     env.hub.showProject(projects["render"]["id"])
-    until(lambda: env.tracker.details["steps"])
-    env.tracker.selected_project = {**env.tracker.selected_project, "status": "archived"}
+    until(lambda: env.tracker._detail_data)
+    monkeypatch.setattr(env.tracker, "selected_project", {**env.tracker.selected_project, "status": "archived"})
     env.tracker._workflow = None
+    opened = []
+    monkeypatch.setattr(env.tracker, "_open_in_file_manager", lambda path: opened.append(path.name))
     key(env, Qt.Key_R)
-    assert env.hub.lastLine == "Harbour Render is in the archive"
+    assert opened == [Path(projects["render"]["path"]).name]
 
 
 def test_no_warnings_from_any_of_this(env):

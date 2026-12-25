@@ -28,6 +28,7 @@ RowLayout {
     }
     function activate() { box.activate(box.selected) }
     function search() { filter.forceActiveFocus(); filter.selectAll() }
+    function more(point) { if (point) panel.pointer = point; panel.openMore(!!point) }
     function refresh() { box.reload() }
     function toggleView() { box.setView("view_mode", box.gridView ? "list" : "grid") }
     function flushNote() { if (note.target) box.saveNote(note.target, note.text) }
@@ -46,16 +47,6 @@ RowLayout {
     Shortcut { sequence: "Alt+Up"; onActivated: page.box.up() }
     Shortcut { sequence: "Ctrl+E"; onActivated: page.box.reveal(page.box.selected) }
     Shortcut { sequence: "Ctrl+S"; onActivated: page.flushNote() }
-
-    Menu {
-        id: menu
-        property var row: ({})
-        function show(row) { menu.row = row; popup() }
-        MenuItem { text: menu.row.folder ? "Open folder" : "Open"; onTriggered: page.hub.openPath(menu.row.path) }
-        MenuItem { text: Theme.keys("Show in Explorer   Ctrl+E"); onTriggered: page.box.reveal(menu.row.path) }
-        MenuItem { text: "Copy path"; onTriggered: page.hub.copy(menu.row.path) }
-        MenuItem { text: "Version up"; enabled: !menu.row.folder; onTriggered: page.box.versionUp() }
-    }
 
     ColumnLayout {
         Layout.fillWidth: true
@@ -83,7 +74,7 @@ RowLayout {
         }
         Item {
             Layout.fillWidth: true; Layout.fillHeight: true
-            Text { visible: page.box.rows.count === 0; y: 30; anchors.horizontalCenter: parent.horizontalCenter; color: Theme.muted; font.pixelSize: 14
+            Text { visible: page.box.rows.count === 0; y: 30; anchors.horizontalCenter: parent.horizontalCenter; color: Theme.muted; font.pixelSize: 13
                    text: page.box.missing ? "Folder not found: " + page.box.root : page.box.filtering ? "No matches" : "This folder is empty" }
             GridView {
                 id: grid
@@ -119,8 +110,8 @@ RowLayout {
                     MouseArea {
                         id: cellArea
                         anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        onClicked: m => { page.touched(); page.box.select(cell.path); if (m.button === Qt.RightButton) menu.show(page.box.rows.get(cell.index)) }
-                        onDoubleClicked: page.box.activate(cell.path)
+                        onClicked: m => { page.touched(); page.box.select(cell.path); if (m.button === Qt.RightButton) page.more(mapToItem(null, m.x, m.y)) }
+                        onDoubleClicked: m => { if (m.button === Qt.LeftButton) page.box.activate(cell.path) }
                     }
                 }
             }
@@ -152,8 +143,8 @@ RowLayout {
                     MouseArea {
                         id: lineArea
                         anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        onClicked: m => { page.touched(); page.box.select(line.path); if (m.button === Qt.RightButton) menu.show(page.box.rows.get(line.index)) }
-                        onDoubleClicked: page.box.activate(line.path)
+                        onClicked: m => { page.touched(); page.box.select(line.path); if (m.button === Qt.RightButton) page.more(mapToItem(null, m.x, m.y)) }
+                        onDoubleClicked: m => { if (m.button === Qt.LeftButton) page.box.activate(line.path) }
                     }
                     Text { x: 8 + line.depth * 20; anchors.verticalCenter: parent.verticalCenter; visible: line.folder; text: line.open ? "\u25be" : "\u25b8"; color: Theme.muted; font.pixelSize: 15 * list.unit
                            MouseArea { anchors { fill: parent; margins: -7 } onClicked: page.box.fold(line.path, !line.open) } }
@@ -167,61 +158,57 @@ RowLayout {
         }
     }
 
-    NavPanel {
+    InfoPanel {
         id: panel
         Layout.fillHeight: true
         open: !page.hub.tracker.detailsCollapsed
-        Heading { text: "SELECTED ITEM"; topPadding: 0 }
-        Text { visible: !page.p.path; width: parent.width; wrapMode: Text.Wrap; text: "Select a file or folder to see its details."; color: Theme.muted; font.pixelSize: 13 }
+        hub: page.hub; source: page.box
+        heading: "SELECTED ITEM"; nothing: "Select a file or folder to see its details."
+        chosen: !!page.p.path
+        onKeysFree: page.touched()
+        PathRow { label: ""; path: page.p.path || ""; onClicked: page.box.reveal(path); onRightClicked: page.hub.copy(path) }
+        Heading { text: "TAGS" }
+        Row {
+            spacing: 6
+            Field { id: tagField; width: 220; placeholderText: "comma-separated"; onAccepted: page.box.saveTags(text)
+                    Keys.onEscapePressed: page.touched()
+                    readonly property string saved: page.p.tags || ""; readonly property string of: page.p.path || ""
+                    onSavedChanged: text = saved; onOfChanged: text = saved; Component.onCompleted: text = saved }
+            FlatButton { width: 68; text: "Save"; onClicked: page.box.saveTags(tagField.text) }
+        }
+        Flow {
+            width: parent.width; spacing: 4
+            Repeater {
+                model: page.box.knownTags
+                FlatButton { required property var modelData; height: 24; navigable: false; text: modelData.tag + " (" + modelData.count + ")"
+                             onClicked: { const now = tagField.text.split(",").map(t => t.trim()).filter(t => t); if (!now.includes(modelData.tag)) now.push(modelData.tag); tagField.text = now.join(", ") } }
+            }
+        }
         Column {
-            visible: !!page.p.path
-            width: parent.width; spacing: 10
-            Text { width: parent.width; wrapMode: Text.WrapAtWordBoundaryOrAnywhere; textFormat: Text.PlainText; text: page.p.name || ""; color: Theme.fg; font { pixelSize: 17; bold: true } }
-            PathRow { label: ""; path: page.p.path || ""; onClicked: page.box.reveal(path); onRightClicked: page.hub.copy(path) }
-            Heading { text: "TAGS" }
-            Row {
-                spacing: 6
-                Field { id: tagField; width: 220; placeholderText: "comma-separated"; onAccepted: page.box.saveTags(text)
-                        Keys.onEscapePressed: page.touched()
-                        readonly property string saved: page.p.tags || ""; readonly property string of: page.p.path || ""
-                        onSavedChanged: text = saved; onOfChanged: text = saved; Component.onCompleted: text = saved }
-                FlatButton { width: 68; text: "Save"; onClicked: page.box.saveTags(tagField.text) }
-            }
-            Flow {
-                width: parent.width; spacing: 4
-                Repeater {
-                    model: page.box.knownTags
-                    FlatButton { required property var modelData; height: 24; navigable: false; text: modelData.tag + " (" + modelData.count + ")"
-                                 onClicked: { const now = tagField.text.split(",").map(t => t.trim()).filter(t => t); if (!now.includes(modelData.tag)) now.push(modelData.tag); tagField.text = now.join(", ") } }
+            visible: !page.p.folder
+            width: parent.width; spacing: 6
+            Heading { text: "VERSIONS" }
+            Repeater {
+                model: page.p.versions || []
+                Rectangle {
+                    id: ver
+                    required property var modelData
+                    width: 294; height: 34; radius: 4
+                    color: modelData.current ? Theme.picked : verArea.containsMouse ? Theme.hover : Theme.card
+                    Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: ver.modelData.label + (ver.modelData.note ? " \u270e" : ""); color: Theme.fg; font.pixelSize: 12 }
+                    Text { anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: ver.modelData.when + "  " + ver.modelData.size; color: Theme.muted; font.pixelSize: 11 }
+                    MouseArea { id: verArea; anchors.fill: parent; hoverEnabled: true; onClicked: page.box.openNote(ver.modelData.path); onDoubleClicked: page.box.activate(ver.modelData.path) }
                 }
             }
-            Column {
-                visible: !page.p.folder
-                width: parent.width; spacing: 6
-                Heading { text: "VERSIONS" }
-                FlatButton { width: parent.width; base: Theme.green; text: "Version up \u2192 " + (page.p.next || ""); onClicked: page.box.versionUp() }
-                Repeater {
-                    model: page.p.versions || []
-                    Rectangle {
-                        id: ver
-                        required property var modelData
-                        width: 294; height: 34; radius: 4
-                        color: modelData.current ? Theme.picked : verArea.containsMouse ? Theme.hover : Theme.card
-                        Text { x: 8; anchors.verticalCenter: parent.verticalCenter; text: ver.modelData.label + (ver.modelData.note ? " \u270e" : ""); color: Theme.fg; font.pixelSize: 12 }
-                        Text { anchors { right: parent.right; rightMargin: 8; verticalCenter: parent.verticalCenter } text: ver.modelData.when + "  " + ver.modelData.size; color: Theme.muted; font.pixelSize: 11 }
-                        MouseArea { id: verArea; anchors.fill: parent; hoverEnabled: true; onClicked: page.box.openNote(ver.modelData.path); onDoubleClicked: page.box.activate(ver.modelData.path) }
-                    }
-                }
-                Heading { text: (page.p.noteTitle || "Note").toUpperCase() }
-                ScrollView {
-                    width: parent.width; height: 140
-                    background: Rectangle { color: Theme.field; radius: 5; border.color: note.activeFocus ? Theme.accent : Theme.line }
-                    TextArea { id: note; property string target: ""; color: Theme.fg; wrapMode: Text.Wrap; font.pixelSize: 13
-                               onActiveFocusChanged: if (!activeFocus) page.flushNote()
-                               Keys.onEscapePressed: page.touched() }
-                }
-                Text { text: Theme.keys("Saved when you click away, or with Ctrl+S"); color: Theme.dim; font.pixelSize: 11 }
+            Heading { text: (page.p.noteTitle || "Note").toUpperCase() }
+            ScrollView {
+                width: parent.width; height: 140
+                background: Rectangle { color: Theme.field; radius: 5; border.color: note.activeFocus ? Theme.accent : Theme.line }
+                TextArea { id: note; property string target: ""; color: Theme.fg; wrapMode: Text.Wrap; font.pixelSize: 13
+                           onActiveFocusChanged: if (!activeFocus) page.flushNote()
+                           Keys.onEscapePressed: page.touched() }
             }
+            Text { text: Theme.keys("Saved when you click away, or with Ctrl+S"); color: Theme.dim; font.pixelSize: 11 }
         }
     }
 }

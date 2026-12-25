@@ -20,16 +20,16 @@ ApplicationWindow {
     // The keys that do something here, in the bar at the bottom.
     readonly property string usual: "Ctrl+K: find anything  \u00b7  WASD: panels  \u00b7  Q / E: fold panels  \u00b7  F1: help"
     readonly property string green: {            // what R does
-        const d = hub.view === "projects" || hub.view === "overview" ? hub.tracker.details : {}
-        return d.nextStep ? "R: " + (d.nextConfirm ? "confirm " : "") + d.nextStep + "  \u00b7  " : d.ready ? "R: archive it  \u00b7  " : ""
+        const row = side && side.chosen ? side.p.green : null
+        return row && row.command ? "R: " + row.text + "  \u00b7  " : ""
     }
     readonly property string keysHere: jobPanel.opened ? "Left / Right + Enter: its buttons  \u00b7  Up / Down: scroll" + (hub.jobs.count > 1 ? "  \u00b7  J: the next job" : "") + "  \u00b7  Esc: close"
       : creating ? "Ctrl+Enter: create  \u00b7  Esc: cancel"
       : (hub.backLabel ? "Backspace: back to " + hub.backLabel + "  \u00b7  " : "") + green + (
-        hub.view === "projects" ? "Arrows + Enter: select and open  \u00b7  F: star  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual
-        : hub.view === "overview" ? "Arrows: project and category  \u00b7  Enter: show in its category  \u00b7  G: its folder  \u00b7  F: star  \u00b7  " + usual
-        : hub.view === "sandbox" ? "Arrows + Enter: select and open  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual
-        : hub.view === "data" ? "Arrows + Enter: select and edit  \u00b7  " + usual
+        hub.view === "projects" ? "Arrows + Enter: select and open  \u00b7  Shift+Enter: more  \u00b7  F: star  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual
+        : hub.view === "overview" ? "Arrows: project and category  \u00b7  Enter: its folder  \u00b7  Shift+Enter: more  \u00b7  F: star  \u00b7  " + usual
+        : hub.view === "sandbox" ? "Arrows + Enter: select and open  \u00b7  Shift+Enter: more  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual
+        : hub.view === "data" ? "Arrows + Enter: select and edit  \u00b7  Shift+Enter: more  \u00b7  " + usual
         : hub.business.apart ? "Enter: show Business  \u00b7  Ctrl+D: put it back here  \u00b7  " + usual
         : "Left / Right: section  \u00b7  Down: into it, Esc: back  \u00b7  / : search  \u00b7  Ctrl+D: pop out  \u00b7  Ctrl+K: find anything  \u00b7  Q: fold the sidebar  \u00b7  F1: help")
 
@@ -64,6 +64,7 @@ ApplicationWindow {
     function activate(shift) {
         if (panel === "tools") hub.runTool(tool, shift)
         else if (panel === "side" && side) side.press(shift)
+        else if (panel === "content" && shift && side) side.openMore(false)
         else if (panel === "content" && page) page.activate()
     }
     function openDeck(pid) {
@@ -144,7 +145,8 @@ ApplicationWindow {
                 case Qt.Key_E: hub.tracker.setSetting("details_collapsed", root.sideOpen); if (!root.sideOpen && root.panel === "side") root.enter("content"); break
                 case Qt.Key_T: if (hub.view === "projects") hub.tracker.setSetting("view_mode", hub.tracker.gridView ? "list" : "grid"); else if (root.page && root.page.toggleView) root.page.toggleView(); break
                 case Qt.Key_F: if (hub.view === "projects" || hub.view === "overview") hub.tracker.star(); break
-                case Qt.Key_R: if ((hub.view === "projects" || hub.view === "overview") && !event.isAutoRepeat) hub.tracker.next(); break
+                case Qt.Key_R: if (root.side && root.side.source && !event.isAutoRepeat) root.side.source.do("green"); break
+                case Qt.Key_Menu: if (root.side && root.side.openMore) root.side.openMore(false); break
                 case Qt.Key_G: case Qt.Key_0: hub.view === "overview" ? hub.tracker.do("open") : hub.openCategoryFolder(); break
                 case Qt.Key_N: case Qt.Key_Period: hub.openNotes(); break
                 case Qt.Key_J: if (hub.jobs.count) jobPanel.open(); break
@@ -197,7 +199,7 @@ ApplicationWindow {
             FlatButton { objectName: "theme"; text: Theme.light ? "Dark mode" : "Light mode"; hint: "Switch between dark and light colours"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.setLight(!root.hub.light) }
             FlatButton { text: "Settings"; hint: "Settings (Ctrl+,)"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.openSettings("") }
             FlatButton { text: "Help"; hint: "Keyboard shortcuts (F1)"; onHinted: t => root.hub.set_hint(t); onClicked: root.hub.openHelp() }
-            FlatButton { objectName: "exit"; visible: root.visibility === Window.FullScreen; text: "Exit"; base: "#8e2a2a"; onClicked: root.close() }
+            FlatButton { objectName: "exit"; visible: root.visibility === Window.FullScreen; text: "Exit"; base: Theme.close; onClicked: root.close() }
         }
     }
 
@@ -271,8 +273,8 @@ ApplicationWindow {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Rectangle { z: 3; width: 3; height: parent.height; color: Theme.accent; visible: root.panel === "content" && !root.creating }
-            OverviewPage { id: overview; anchors { fill: parent; margins: 20 } visible: root.hub.view === "overview"; hub: root.hub; onTouched: root.enter("content") }
-            ProjectsPage { id: projects; anchors { fill: parent; margins: 20 } visible: root.hub.view === "projects" && !root.creating; hub: root.hub; onTouched: root.enter("content"); onBack: root.back() }
+            OverviewPage { id: overview; anchors { fill: parent; margins: 20 } visible: root.hub.view === "overview"; hub: root.hub; onTouched: root.enter("content"); onMoreAsked: at => { details.pointer = at; details.openMore(true) } }
+            ProjectsPage { id: projects; anchors { fill: parent; margins: 20 } visible: root.hub.view === "projects" && !root.creating; hub: root.hub; onTouched: root.enter("content"); onBack: root.back(); onMoreAsked: at => { details.pointer = at; details.openMore(true) } }
             Loader {
                 id: extra
                 anchors.fill: parent
@@ -293,6 +295,6 @@ ApplicationWindow {
             }
         }
 
-        DetailsPanel { id: details; Layout.fillHeight: true; hub: root.hub; visible: root.hub.view === "overview" || root.hub.view === "projects" && !root.creating; open: root.sideOpen; active: visible && root.panel === "side" }
+        DetailsPanel { id: details; Layout.fillHeight: true; hub: root.hub; visible: root.hub.view === "overview" || root.hub.view === "projects" && !root.creating; open: root.sideOpen; active: visible && root.panel === "side"; onKeysFree: root.home() }
     }
 }

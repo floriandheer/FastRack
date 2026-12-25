@@ -204,6 +204,7 @@ class Jobs(QObject):
             elif job.address_ != job.opened:
                 job.opened = job.address_
                 self._status(f"{job.called}: running at {job.address_}")
+                self.changed.emit()         # a button that starts it opens it now
                 self.openAddress(job.id)
 
     def _end(self, job, code):

@@ -1,11 +1,12 @@
 import QtQuick
 
-// A project's progress: bar, checklist (click ticks), and the next step as the primary button.
+// A project's progress: bar and checklist. The sign before a step ticks it, its name opens its folder or tool.
+// By keyboard: Enter on a step does what its name does, Shift+Enter ticks it.
 Column {
     id: box
     property var project: ({})
     signal ticked(string key, bool on)
-    signal nextStep()
+    signal opened(string key)
     signal hinted(string text)
     spacing: 8
     visible: (project.steps || []).length > 0
@@ -18,28 +19,22 @@ Column {
             Behavior on width { NumberAnimation { duration: 160 } }
         }
     }
-    Row {
-        visible: !!box.project.nextStep
-        spacing: 6
-        FlatButton { width: box.width - (tick.visible ? 42 : 0); height: 34; base: Theme.green
-                     text: (box.project.nextConfirm ? "Confirm " : "Next: ") + (box.project.nextStep || ""); onClicked: box.nextStep() }
-        FlatButton { id: tick; visible: !!box.project.nextTickable && !box.project.nextConfirm; width: 36; height: 34; text: "\u2713"; hint: "Mark as done"
-                     onHinted: t => box.hinted(t)
-                     onClicked: { const s = box.project.steps.find(x => x.next); if (s) box.ticked(s.key, true) } }
-    }
     Repeater {
         model: box.project.steps || []
         Rectangle {
             id: step
             required property var modelData
-            property bool navigable: modelData.tickable
+            property bool navigable: modelData.tickable || modelData.opens
             property bool enabledLook: true
             property bool focused: false
             signal clicked()
             signal rightClicked()
-            onClicked: box.ticked(modelData.key, !modelData.ticked)
+            readonly property string tickHint: modelData.tickable ? modelData.ticked ? "untick this step" : "mark this step as done" : ""
+            function tick() { if (modelData.tickable) box.ticked(modelData.key, !modelData.ticked) }
+            onClicked: modelData.opens ? box.opened(modelData.key) : tick()
+            onRightClicked: tick()
             width: box.width; height: words.height + 6; radius: 4
-            color: modelData.tickable && (area.containsMouse || focused) ? Theme.hover : "transparent"
+            color: navigable && (area.containsMouse || focused) ? Theme.hover : "transparent"
             border { width: focused ? 2 : 0; color: Theme.accent }
             Text { x: 3; y: 3; text: step.modelData.mark; color: Theme.ink(step.modelData.color); font.pixelSize: 13 }
             Column {
@@ -51,12 +46,13 @@ Column {
             MouseArea {
                 id: area
                 anchors.fill: parent
-                enabled: step.modelData.tickable
+                enabled: step.navigable
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
                 hoverEnabled: true
                 cursorShape: Qt.PointingHandCursor
-                onEntered: box.hinted(step.modelData.ticked ? "Click: untick this step" : "Click: mark this step as done")
+                onEntered: box.hinted(!step.modelData.opens ? "Click: " + step.tickHint : "Click: open its folder or tool" + (step.tickHint ? "  \u00b7  Click its sign: " + step.tickHint : ""))
                 onExited: box.hinted("")
-                onClicked: step.clicked()
+                onClicked: m => m.button === Qt.RightButton || m.x < 22 && step.modelData.tickable ? step.tick() : step.clicked()
             }
         }
     }

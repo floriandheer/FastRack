@@ -163,9 +163,9 @@ class Finder(QObject):
         project = self._details()
         if project:
             buttons = self._buttons()
-            first = buttons[:1] if project["nextStep"] or project["ready"] else []
-            tools = [self._tool(ref, script, project["pid"]) for action in project["actions"] for ref, script, _entry in self._project_tools
-                     if ref[2] == action["key"] and (ref[2], project["pid"]) not in there]
+            first = buttons[:1] if project["green"]["command"] not in ("", "open") else []
+            tools = [self._tool(ref, script, project["pid"]) for action in project["more"] for ref, script, _entry in self._project_tools
+                     if f"tool:{ref[2]}" == action["command"] != project["green"]["command"] and (ref[2], project["pid"]) not in there]
             here = first + tools + [b for b in buttons if b.name == "Open folder"]
             for entry in here:
                 entry.row.update(about="", kind=entry.row["kind"] if entry in tools else "")
@@ -273,26 +273,12 @@ class Finder(QObject):
         d, tracker = self._details(), self._hub.tracker
         if not d:
             return []
-        box, active = "\U0001f4e6", d["active"]
-        buttons = [("nextStep", ("Confirm " if d["nextConfirm"] else "Next: ") + d["nextStep"], "\u25b6", "The next step (R)") if d["nextStep"] else
-                   ("archive", "Archive\u2026", box, "Every step is done (R)") if d["ready"] else None,
-                   ("open", "Open folder", "\U0001f4c2", "Its folder"),
-                   ("record", "Full record", "\U0001f4cb", "Everything about it in one window (Ctrl+I)"),
-                   ("deck", "Pop out", "\U0001f4cc", "Its tools in a small window that stays on top (Ctrl+D)"),
-                   ("star", "Remove the star" if d["starred"] else "Star", "\u2b50", "Starred projects stay on the Overview (F)"),
-                   ("document", "Details document" if d["hasDetails"] else "Create document", "\U0001f4c4", "Its own details document"),
-                   ("print", "Print", "\U0001f5a8", "Its details as a receipt"),
-                   d["order"] and ("order", "Order details", "\U0001f6d2", "The order it came from"),
-                   d["canInvoice"] and ("invoice", "Invoice", "\U0001f9fe", "The invoice for it"),
-                   d["website"] and ("website", "Open the website", "\U0001f310", d["website"]),
-                   ("rename", "Rename\u2026", "\u270f", "Give it another name"),
-                   ("log", "Add to notes\u2026", "\U0001f4dd", "A line about it in its category's notes"),
-                   active and not d["ready"] and ("archive", "Archive\u2026", box, "Move it to the archive"),
-                   d["archived"] and ("restore", "Restore\u2026", box, "Back from the archive"),
-                   active and d["sandbox"] and ("promote", "Promote\u2026", box, "From the sandbox to the active projects")]
+        green = [{**d["green"], "hint": d["green"]["hint"] + " (R)"}] if d["green"]["command"] else []
+        same = green[0]["command"] if green else ""
+        buttons = green + [b for b in d["more"] if b["command"] != same and not b["command"].startswith("tool:")]       # tools: _with_projects
         color = self._projects[d["pid"]][1].row["tint"] if d["pid"] in self._projects else "#8b949e"
-        return [Entry(HERE, "Selected project", name, lambda command=command: tracker.do(command), about=d["name"], icon=icon, color=color,
-                      more=f"{d['name']} {d['client']}", own=True, text=text, does="do it") for command, name, icon, text in filter(None, buttons)]
+        return [Entry(HERE, "Selected project", b["text"], lambda command=b["command"]: tracker.do(command), about=d["name"], icon=b["icon"], color=color,
+                      more=f"{d['name']} {d['client']}", own=True, text=b["hint"], does="do it") for b in buttons]
 
     def _running(self):
         jobs = self._hub.jobs
