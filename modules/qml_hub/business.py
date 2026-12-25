@@ -1,6 +1,8 @@
-"""Business: the Invoice Manager, drawn by Qt Quick through tkqt.py.
+"""Business: the sections of the Invoice Manager, drawn by Qt Quick through tkqt.py.
 
-Its sections run as they are (numbering, filing, WooCommerce, debug mode), so there is one set of invoice rules. There is one
+They run as they are (numbering, filing, WooCommerce, test mode), so there is one set of invoice rules. What is around them is the
+hub's: their names are in the sidebar (BusinessPlaces.qml), year and company beside the title (BusinessPage.qml), the selected invoice
+in the panel on the right (invoice_panel.py) and the settings on the Settings page (settings_pages.py). There is one
 Invoice Manager: popOut() moves it to a window of its own (BusinessWindow.qml) and back, with whatever was being typed in it.
 """
 from PySide6.QtCore import Property, QObject, QPoint, QRect, Qt, Signal, Slot
@@ -12,19 +14,24 @@ from hub_commands import BusinessContext
 from shared_appdata import get_appdata_path
 from shared_logging import get_logger
 
-from . import tkqt
+from . import invoice_panel, tkqt
 
 logger = get_logger("pipeline")
 
 
 class Business(BusinessContext, QObject):
     apartChanged = Signal()
+    drawn = Signal()                    # another section, year or company, or what is said about them
+    selectionChanged = Signal()         # another invoice is selected
+    menuAsked = Signal()                # a right-click on it
+
+    LEFT = ("dashboard", "compose", "outgoing", "incoming", "orders", "companies")
 
     def __init__(self, hub):
         super().__init__()
         self._hub, self.session, self.project_tracker, self.live = hub, hub.session, hub.tracker, hub.live
         self.window = self.root = self.invoice_manager = self._own = None
-        self._apart = False
+        self._apart, self._details = False, None
 
     # ----- the page
 
@@ -45,15 +52,38 @@ class Business(BusinessContext, QObject):
                 app = tkqt.load("invoice_manager.app")
                 with tkqt.standing_in():        # it imports helpers while it builds
                     self.invoice_manager = app.InvoiceManager(self.invoice_manager_panel, embedded=True,
-                                                              on_detach=self.popOut, start_workers=False)
+                                                              on_change=self._changed, on_settings=lambda: self._hub.openSettings("", "Business"),
+                                                              start_workers=False)
+                    outgoing = self.invoice_manager.sections["outgoing"]
+                    outgoing.on_pick, outgoing.on_menu = self._picked, self.menuAsked.emit
             except Exception as exc:
                 logger.exception("Business could not start")
                 self._show_error(exc)
                 return
-            self._name_button()
+            self._changed()
         if self.live:
             self.invoice_manager.start_workers()
         self._update_business_context()
+
+    def settings_changed(self):
+        """The Settings page closed: the webshop may be known now."""
+        if self.invoice_manager is not None:
+            if self.live and self.invoice_manager._workers_started:
+                self.state.start_wc_monitor(self.root)      # does nothing when it runs, or when there is no login
+            self.reload()
+
+    def shop_changed(self, config):
+        """The Settings page saved something about the webshop: the monitor that runs goes on with it."""
+        monitor = self.state.wc_monitor() if self.state else None
+        if monitor is not None:
+            for part in ("woocommerce", "monitoring", "filters"):
+                monitor.config.config.setdefault(part, {}).update(config.get(part, {}))
+
+    def banner(self):
+        """Test mode was switched on or off."""
+        if self.invoice_manager is not None:
+            self.invoice_manager._refresh_debug_banner()
+            self.reload()
 
     def _show_error(self, exc):
         """What went wrong, in the page's place."""
@@ -84,7 +114,7 @@ class Business(BusinessContext, QObject):
     def popOut(self):
         """Out of the hub, or back into it."""
         if self.invoice_manager is not None:
-            self.root.after(0, self._move)      # the button that asks for it moves along: let it finish first
+            self._hub.root.after(0, self._move)     # the button that asks for it moves along: let it finish first
 
     def _move(self):
         self._hub.set_hint("")
@@ -97,12 +127,7 @@ class Business(BusinessContext, QObject):
 
     def _set_apart(self, apart):
         self._apart = apart
-        self._name_button()
         self.apartChanged.emit()
-
-    def _name_button(self):
-        button = self.invoice_manager.topbar.detach_btn
-        button.configure(text="Put back" if self._apart else "Pop out")
 
     @Slot(QObject)
     def opened(self, window):
@@ -147,6 +172,9 @@ class Business(BusinessContext, QObject):
 
     def go(self, section):
         """To one of its sections, wherever Business is."""
+        if section == "settings":
+            self._hub.openSettings("", "Business")
+            return
         self._hub.select("BUSINESS", False)
         if self.invoice_manager is not None:
             self.invoice_manager.navigate(section)
@@ -180,9 +208,8 @@ class Business(BusinessContext, QObject):
     def step(self, direction):
         """Left / Right: the previous or next section."""
         if self.invoice_manager:
-            keys = list(self.invoice_manager.sidebar._items)
-            at = keys.index(self.invoice_manager._active) + direction
-            self.invoice_manager.navigate(keys[max(0, min(len(keys) - 1, at))])
+            at = self.LEFT.index(self.invoice_manager._active) + direction
+            self.invoice_manager.navigate(self.LEFT[max(0, min(len(self.LEFT) - 1, at))])
 
     @Slot()
     def focusList(self):
@@ -209,6 +236,72 @@ class Business(BusinessContext, QObject):
     @property
     def state(self):
         return self.invoice_manager.state if self.invoice_manager else None
+
+    # ----- what is around the sections
+
+    def _changed(self):
+        if self.invoice_manager is not None:        # not while it builds
+            self.drawn.emit()
+            self._picked()
+
+    def _picked(self):
+        self._details = None
+        self.selectionChanged.emit()
+
+    @Slot(str)
+    def open(self, key):
+        """A click on its name in the sidebar."""
+        if self.invoice_manager is not None:
+            self.invoice_manager.navigate(key)
+
+    @Slot(str)
+    def setYear(self, year):
+        self.state.set_year(int(year))
+
+    @Slot(str)
+    def setCompany(self, name):
+        keys = self.state.company_keys()
+        self.state.set_company(next((k for k in keys if self._company_name(k) == name), "All"))
+
+    def _company_name(self, key):
+        return self.state.config.get_company(key).display_name
+
+    @Slot()
+    def clients(self):
+        self.invoice_manager.open_clients()
+
+    @Slot(str)
+    @Slot(str, bool)
+    def do(self, command, _other=False):
+        """A button of the panel, by name (see panel.py)."""
+        if command == "green":
+            command = (self.details.get("green") or {}).get("command")
+        if command:
+            invoice_panel.do(self.section, command, self._hub.copy)
+
+    @Property("QVariantMap", notify=selectionChanged)
+    def details(self):
+        if self._details is None:
+            shown = self.invoice_manager is not None and self.invoice_manager._active == "outgoing"
+            self._details = invoice_panel.details(self.section) if shown else {}
+        return self._details
+
+    @Property("QVariantList", notify=drawn)
+    def places(self):
+        manager = self.invoice_manager
+        if manager is None:
+            return []
+        return [{"key": key, "name": manager.sections[key].title, "icon": manager.sections[key].sidebar_icon, "count": manager.badges.get(key, 0)}
+                for key in self.LEFT]
+
+    active = Property(str, lambda s: s.invoice_manager._active or "" if s.invoice_manager else "", notify=drawn)
+    title = Property(str, lambda s: s.section.title if s.section else "Business", notify=drawn)
+    says = Property(str, lambda s: s.section.summary().removeprefix(f"{s.section.title} \u00b7 ") if s.section else "", notify=drawn)
+    years = Property("QStringList", lambda s: [str(y) for y in s.state.available_years()] if s.state else [], notify=drawn)
+    year = Property(str, lambda s: str(s.state.year) if s.state else "", notify=drawn)
+    companies = Property("QStringList", lambda s: ["All", *map(s._company_name, s.state.company_keys())] if s.state else [], notify=drawn)
+    company = Property(str, lambda s: ("All" if s.state.company == "All" else s._company_name(s.state.company)) if s.state else "", notify=drawn)
+    hasClients = Property(bool, lambda s: bool(s.invoice_manager and s.invoice_manager.has_clients()), notify=drawn)
 
     def stop(self):
         monitor = self.state.wc_monitor() if self.state else None

@@ -144,7 +144,7 @@ def test_search_finds_settings_in_every_section(env, at):
     page.search("archive folder")
     assert "paths/archive_base" in [r["id"] for r in page.rows_.rows]
     page.search("woocommerce")
-    assert "paths/business" in [r["id"] for r in page.rows_.rows]
+    assert "business/url" in [r["id"] for r in page.rows_.rows]
     page.search("no such thing")
     assert not page.rows_.rows and item(env, "settingsEmpty").isVisible()
     page.search("templates")

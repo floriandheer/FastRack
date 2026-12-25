@@ -5,6 +5,19 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.17.0] - 2026-12-25
+
+### Changed
+- **Business is part of FastRack**: Dashboard, Compose, Outgoing and the others are in the sidebar, under the tiles. It has no
+  title bar and status bar of its own any more; year and company are beside the title. What is in the screens stayed.
+- **The settings of Business are on the Settings page**: the webshop, the folders of each quarter, test mode (it was called
+  debug mode), LibreOffice and the companies file. They stay in the same files, and invoices and their numbers are stored as before.
+- In the last quarter you can also make the folders for the first one of next year.
+
+### Added
+- **The panel on the right for invoices**: select one in Outgoing for its amounts, what it was for and where its PDF is, with one
+  green button for what it needs: *Open PDF*, or *Get the PDF* from the webshop for only that invoice. A right-click gives the rest.
+
 ## [0.16.0] - 2026-12-25
 
 ### Changed

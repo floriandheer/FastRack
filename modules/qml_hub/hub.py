@@ -513,6 +513,7 @@ class Hub(HubCommands, QObject):
             self.session.set_categories([self._fallback()])
         self._tracker.reload()
         self._apply(leave=False)        # a tool that Settings was over stays
+        self._business.settings_changed()
 
     def stayBehind(self):
         self._stay_behind(self.config_manager.config.get("qml_fullscreen", False))

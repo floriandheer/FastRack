@@ -117,7 +117,7 @@ def main():
         click(find("Refresh now"))
         until(lambda: all(r[7] for r in rows()), "a tick for every folder")
         report["orders"] = [list(r) for r in rows()]
-        report["badge"] = [w._text().strip() for w in every(manager.sidebar) if isinstance(w, tkqt.Label) and w._text().strip().isdigit()]
+        report["badge"] = [str(p["count"]) for p in hub.business.places if p["count"]]
         first = next(i for i in tree().get_children() if tree().item(i, "values")[0] == "1042")
         tree().selection_set(first)
         QTest.qWait(100)
@@ -145,16 +145,16 @@ def main():
         outgoing = lambda: [" ".join(str(v) for v in tree().item(kid, "values")) for top in tree().get_children() for kid in (top, *tree().get_children(top))]
         report["outgoing"] = outgoing()
         shot("outgoing")
-        company, years = manager.topbar.company_cb, manager.topbar.year_cb
-        company._chosen("HV")
+        around = hub.business
+        around.setCompany("Hyphen-V")
         QTest.qWait(100)
         report["only_hv"] = outgoing()
-        company._chosen("All")
-        until(lambda: str(year - 1) in years.cget("values"), "last year in the list")
-        years._chosen(str(year - 1))
+        around.setCompany("All")
+        until(lambda: str(year - 1) in around.years, "last year in the list")
+        around.setYear(str(year - 1))
         QTest.qWait(100)
         report["last_year"] = outgoing()
-        years._chosen(str(year))
+        around.setYear(str(year))
         QTest.qWait(100)
 
         # ----- Compose: in the shop, by hand, and in debug mode
@@ -187,7 +187,8 @@ def main():
         manager.navigate("settings")
         QTest.qWait(150)
         report["before_debug"] = count()
-        find("Enter debug mode").invoke()
+        hub.frames.settings.press("business/test-mode", "on")
+        hub.frames.settings.close()
         QTest.qWait(100)
         shot("debug")
         report["banner"] = manager.debug_banner.winfo_ismapped()
@@ -197,7 +198,8 @@ def main():
         report["during_debug"], report["test_pdf"] = count(), Path(report["in_debug"]).exists()
         manager.navigate("settings")
         QTest.qWait(150)
-        find("Exit debug mode", tkqt.Button).invoke()
+        hub.frames.settings.press("business/test-mode", "off")
+        hub.frames.settings.close()
         QTest.qWait(100)
         report["after_debug"], report["test_pdf_after"] = count(), Path(report["in_debug"]).exists()
 

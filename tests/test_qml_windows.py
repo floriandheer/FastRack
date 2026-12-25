@@ -115,7 +115,7 @@ def test_sections_by_keyboard(business):
     for _ in range(6):
         key(env, Qt.Key_Right)
         seen.append(env.manager._active)
-    assert seen == ["dashboard", "compose", "outgoing", "incoming", "orders", "companies", "settings"]
+    assert seen == ["dashboard", "compose", "outgoing", "incoming", "orders", "companies", "companies"]
     env.manager.navigate("outgoing")
 
 
@@ -134,14 +134,114 @@ def test_outgoing_list_and_search(business):
     first = next(i for g in tree.get_children() for i in tree.get_children(g) if tree.item(i, "values")[2] == "Atelier Noord")
     tree.selection_set(first)
     QTest.qWait(60)
-    labels = [b.cget("text") for b in section._action_btns_frame.winfo_children()]
+    panel = env.hub.business.details
+    assert panel["name"] == "Invoice 001" and "Atelier Noord" in panel["about"] and panel["green"]["text"] == "Open PDF"
+    labels = [b["text"] for b in panel["more"]]
     assert {"Open PDF", "Open folder", "Void…"} <= set(labels) and "Delete…" not in labels
+    assert "Open PDF" not in [b.cget("text") for b in section._action_btns_frame.winfo_children()], "the panel has it"
     key(env, Qt.Key_Return)
     assert env.opened and env.opened[-1].endswith("invoice0.pdf")
     env.hub.business.focusSearch()
     typed(env, "zaal")
     assert section._search.get() == "zaal"
     section._search.set("")
+
+
+def test_the_panel_says_what_an_invoice_needs(business, monkeypatch):
+    env, section = business, business.manager.sections["outgoing"]
+    env.manager.navigate("outgoing")
+    tree, about = section._tree, env.hub.business
+    rows = {tree.item(i, "values")[2]: i for g in tree.get_children() for i in tree.get_children(g)}
+
+    def pick(*names):
+        tree.selection_set(*(rows[n] for n in names))
+        QTest.qWait(60)
+        return about.details
+    shop = pick("J. Peeters")
+    assert shop["green"]["command"] == "get" and shop["warns"] and {"label": "From", "value": "Webshop, order 1042"} in shop["facts"]
+    assert "Delete…" in [b["text"] for b in shop["more"]], "it has the last number"
+    assert pick("Zaal Twee")["green"]["command"] == "folder"
+    assert pick("Atelier Noord", "Studio Vink")["name"] == "2 invoices" and not about.details["green"]
+    assert pick("Atelier Noord")["lines"] == [{"text": "Work", "amount": "€ 1.250,00"}]
+    opened = []
+    monkeypatch.setattr(section.state, "resolve_pdf_open", lambda path: opened.append(str(path)))
+    env.hub.business.focusList()
+    key(env, Qt.Key_R)
+    assert opened == [str(section._get_invoice(int(rows["Atelier Noord"]))["pdf_path"])]
+    env.manager.navigate("orders")
+    assert about.details == {} and env.window.property("side") is None
+    assert not env.warnings, env.warnings[:3]
+
+
+def test_sections_year_and_company_are_around_it(business):
+    env, about = business, business.hub.business
+    env.manager.navigate("outgoing")
+    assert [p["key"] for p in about.places] == ["dashboard", "compose", "outgoing", "incoming", "orders", "companies"]
+    about.open("incoming")
+    assert about.active == "incoming" and about.title == "Incoming"
+    env.manager._on_orders_for_badge([{"status": "processing"}, {"status": "completed"}])
+    assert [p["count"] for p in about.places if p["key"] == "orders"] == [1]
+    env.manager._on_orders_for_badge([])
+    about.open("outgoing")
+    about.setCompany(about.companies[-1])
+    tree = env.manager.sections["outgoing"]._tree
+    assert len(tree.get_children()) == 1 and about.company == about.companies[-1]
+    about.setCompany("All")
+    assert len(tree.get_children()) == 3
+    env.manager.navigate("settings")
+    assert env.hub.frames.settings.section == "business" and about.active == "outgoing"
+    env.hub.frames.settings.close()
+
+
+def test_business_settings(business):
+    import json
+    from invoice_manager import wc_monitor
+    env = business
+    env.manager.navigate("outgoing")
+    env.hub.openSettings("", "Business")
+    page = env.hub.frames.settings
+    page.put("business/url", "url", "https://shop.example.com")
+    page.put("business/secret", "consumer_secret", "made-up")
+    page.put("business/statuses", "order_statuses", "processing, on-hold")
+    kept = json.loads(wc_monitor.CONFIG_PATH.read_text(encoding="utf-8"))
+    assert kept["woocommerce"]["url"] == "https://shop.example.com" and kept["filters"]["order_statuses"] == ["processing", "on-hold"]
+    assert "made-up" not in wc_monitor.CONFIG_PATH.read_text(encoding="utf-8")
+    assert wc_monitor.read_monitor_config()["woocommerce"]["consumer_secret"] == "made-up"
+    page.put("business/every", "poll_interval", "often")
+    assert page.tone == "error"
+    for _ in range(3):
+        page.undo()
+    assert not wc_monitor.read_monitor_config().get("woocommerce", {}).get("consumer_secret")
+    quarter = f"business/quarter-{datetime.now().year}-Q1"
+    until(lambda: next(r for r in page.rows_.rows if r["id"] == quarter)["note"] == "Not there yet")
+    page.press(quarter, "make")
+    until(lambda: next(r for r in page.rows_.rows if r["id"] == quarter)["note"] == "There")
+    page.close()
+
+
+def test_test_mode_undoes_everything(business):
+    env = business
+    env.manager.navigate("outgoing")
+    env.hub.openSettings("", "Business")
+    page, year = env.hub.frames.settings, datetime.now().year
+    before = env.registry.get_next_preview(year)
+    page.press("business/test-mode", "on")
+    page.close()
+    QTest.qWait(30)
+    assert env.manager.debug_banner.winfo_ismapped()
+    env.registry.reserve_and_return_row(year, {"company_key": "FD", "invoice_date": f"{year}-01-05", "customer_name": "Not real", "line_items": [], "source": "manual"})
+    assert env.registry.get_next_preview(year) == before + 1
+    env.hub.openSettings("", "Business")
+    page = env.hub.frames.settings
+    env.answers.next = [1]
+    page.press("business/test-mode", "off")
+    assert env.manager.state.debug_session.is_active(), "Cancel leaves it on"
+    env.answers.next = [0]
+    page.press("business/test-mode", "off")
+    assert env.registry.get_next_preview(year) == before and page.tone == "good"
+    page.close()
+    QTest.qWait(30)
+    assert not env.manager.debug_banner.winfo_ismapped()
 
 
 def test_void_and_delete_keep_the_rules(business):
@@ -355,7 +455,7 @@ def says_elsewhere(env):
 def moved_out(env):
     """Its own window, once Business fills it."""
     page = env.hub.business.window
-    until(lambda: own_window() is not None and page._size == (own_window().width(), own_window().height()))
+    until(lambda: own_window() is not None and page._size == (own_window().width() - 300, own_window().height() - 52))
     return own_window()
 
 
@@ -379,7 +479,7 @@ def popped_out(movable):
     env = movable
     env.hub.select("BUSINESS", False)
     QTest.qWait(40)
-    env.manager.topbar.detach_btn.invoke()
+    env.hub.business.popOut()
     env.own = moved_out(env)
     return env
 
@@ -391,19 +491,19 @@ def test_business_moves_to_its_own_window_and_back(movable):
     QTest.qWait(40)
     section = env.manager.sections["compose"]
     section._customer_cb._chosen("Studio Vink")
-    button = env.manager.topbar.detach_btn
-    assert button.cget("text").endswith("Pop out") and page._item.window() is env.window
-    button.invoke()
+    button = lambda: next(i for w in (own_window(), env.window) if w for i in items(w.contentItem(), lambda i: i.objectName() == "businessPop"))
+    assert button().property("text") == "Pop out" and page._item.window() is env.window
+    button().clicked.emit()
     own = moved_out(env)
     assert framed(own) and own.title() == "Business" and own.transientParent() is None
     assert page._item.window() is own
     assert env.hub.business.invoice_manager is env.manager and section._m_vat.get() == "BE0123456789"
-    assert says_elsewhere(env) and button.cget("text").endswith("Put back")
+    assert says_elsewhere(env) and button().property("text") == "Put back"
     own.setGeometry(60, 70, 1000, 640)
-    until(lambda: page._size == (1000, 640))
+    until(lambda: page._size == (700, 588))
     own.close()                     # the X of the title bar
     moved_back(env)
-    assert not says_elsewhere(env) and button.cget("text").endswith("Pop out")
+    assert not says_elsewhere(env) and button().property("text") == "Pop out"
     assert env.manager._active == "compose" and section._m_vat.get() == "BE0123456789"
     key(env, Qt.Key_D, Qt.ControlModifier)
     own = moved_out(env)            # where it was

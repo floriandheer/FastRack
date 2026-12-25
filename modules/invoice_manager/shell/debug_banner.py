@@ -29,7 +29,7 @@ class DebugBanner(tk.Frame):
 
         # Right-side action buttons (pack right-to-left).
         make_button(
-            self, text="Exit debug mode", command=on_exit_debug,
+            self, text="Switch off", command=on_exit_debug,
             bg="white", fg=C["danger_bg"],
             activebackground="#fee2e2", activeforeground=C["danger_bg"],
             relief=tk.FLAT, font=FONTS["body_bold"],
@@ -38,7 +38,7 @@ class DebugBanner(tk.Frame):
 
         if on_open_folder is not None:
             make_button(
-                self, text="📂  Open _DEBUG folder", command=on_open_folder,
+                self, text="Open folder", command=on_open_folder,
                 bg="white", fg=C["danger_bg"],
                 activebackground="#fee2e2", activeforeground=C["danger_bg"],
                 relief=tk.FLAT, font=FONTS["body_bold"],
@@ -50,8 +50,8 @@ class DebugBanner(tk.Frame):
         ds = self.state.debug_session
         if ds.is_active():
             self.text.set(
-                f"DEBUG MODE ACTIVE — started {ds.started_at or '?'} · "
-                f"{len(ds.created_pdfs)} test PDF(s). Exit restores DB."
+                "Test mode: switching it off undoes everything since "
+                f"{(ds.started_at or '?').replace('T', ' ')[:16]}, with {len(ds.created_pdfs)} test PDF(s)."
             )
         else:
             self.text.set("")

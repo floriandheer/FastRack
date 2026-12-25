@@ -20,7 +20,7 @@ import tkinter as tk
 from datetime import datetime
 from pathlib import Path
 from tkinter import messagebox, simpledialog, ttk
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from invoice_manager.core.filer import file_pdf, quarter_dir_for, quarter_for
 from invoice_manager.core.models import format_money
@@ -54,6 +54,10 @@ class OutgoingSection(Section):
         self._status_filter = tk.StringVar(value="All")
         self._show_legacy = tk.BooleanVar(value=False)
         self._legacy_path_to_obj: Dict[str, Any] = {}
+        # In the hub: called when another invoice is selected. Its panel then
+        # has the buttons for that, and the bar here only what is for all.
+        self.on_pick: Optional[Callable[[], None]] = None
+        self.on_menu: Callable[[], None] = lambda: None     # a right-click on it
 
         self.state.on_year_change(lambda _y: self.reload())
         self.state.on_quarter_change(self._on_state_quarter_change)
@@ -144,6 +148,7 @@ class OutgoingSection(Section):
         tree.column("filing",   width=200, minwidth=120)
         tree.bind("<Double-1>", self._on_double_click)
         tree.bind("<<TreeviewSelect>>", lambda _e: self._refresh_action_bar())
+        tree.bind("<Button-3>", lambda _e: self.on_menu())
         self._tree = tree
 
         # Action bar
@@ -516,7 +521,7 @@ class OutgoingSection(Section):
         n_reg = len(reg_ids)
         n_leg = len(legacy_paths)
 
-        if n_reg + n_leg == 0:
+        if n_reg + n_leg == 0 or self.on_pick is not None:
             quarter_inv = [
                 i for i in self._invoices
                 if self._is_in_current_quarter(i)
@@ -531,8 +536,10 @@ class OutgoingSection(Section):
             if n_leg: parts.append(f"{n_leg} legacy")
             self._sel_label.configure(text=f"Selected: " + " + ".join(parts))
 
+        if self.on_pick is not None:
+            self.on_pick()
         # Registry-row actions
-        if n_reg:
+        if n_reg and self.on_pick is None:
             first_inv = self._get_invoice(reg_ids[0])
             if first_inv:
                 secondary_button(self._action_btns_frame, "Open PDF",
@@ -550,7 +557,7 @@ class OutgoingSection(Section):
                                      ).pack(side="left", padx=4)
 
         # Legacy-row actions
-        if n_leg:
+        if n_leg and self.on_pick is None:
             first_path = legacy_paths[0]
             first_obj = self._legacy_path_to_obj.get(first_path)
             if first_obj is not None:
@@ -836,7 +843,11 @@ class OutgoingSection(Section):
 
     # ----- bulk actions: WC quarter filing & sync ---------------------
 
-    def _file_quarter(self, q: int, needs_dl: List[Dict]) -> None:
+    def file_one(self, inv: Dict) -> None:
+        """Get the PDF of this one order from the webshop, and file it."""
+        self._file_quarter(quarter_for(int(inv["invoice_date"][5:7])), [inv], ask=False)
+
+    def _file_quarter(self, q: int, needs_dl: List[Dict], ask: bool = True) -> None:
         year = self.state.year
         creds = self.state.config.get_wc_credentials_for_alles3d()
         if not creds:
@@ -849,7 +860,7 @@ class OutgoingSection(Section):
                 "monitor_secret_key not set — cannot download invoice PDFs.",
             )
             return
-        if not messagebox.askyesno(
+        if ask and not messagebox.askyesno(
             f"File Q{q} {year}",
             f"Download and file {len(needs_dl)} invoice PDF(s) from WooCommerce?",
         ):

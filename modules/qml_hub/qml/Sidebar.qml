@@ -9,7 +9,7 @@ Flickable {
     required property int tool
     signal entered(string name)
     signal toolPicked(int index)
-    contentHeight: (box.visible ? box.y + box.height : side.y + side.height) + 16
+    contentHeight: (box.visible ? box.y + box.height : places.visible ? places.y + places.height : side.y + side.height) + 16
     boundsBehavior: Flickable.StopAtBounds
     ScrollBar.vertical: ScrollBar { policy: bar.contentHeight > bar.height + 1 ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff; width: 8 }
     onToolChanged: if (panel === "tools") reveal()
@@ -80,11 +80,18 @@ Flickable {
         }
     }
 
+    BusinessPlaces {
+        id: places
+        visible: bar.hub.view === "business" && !bar.hub.business.apart && bar.hub.business.places.length > 0
+        x: 16; y: side.y + side.height + 22
+        business: bar.hub.business
+    }
+
     Rectangle {
         id: box
         objectName: "tools"
         visible: bar.hub.tools.length > 0
-        x: 16; y: side.y + side.height + 22
+        x: 16; y: (places.visible ? places.y + places.height : side.y + side.height) + 22
         width: 268; height: toolRows.y + toolRows.height + 8
         radius: 8
         color: Theme.raised
