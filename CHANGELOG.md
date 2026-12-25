@@ -5,6 +5,12 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.21.2] - 2026-12-25
+
+### Fixed
+- **Songs with an apostrophe stayed on the phone.** *Sync to PowerAmp* couldn't delete a file with a `'` in its name or folder, such
+  as *It's True*. The next sync removes the ones that are in none of your playlists, and still asks first when that is a lot.
+
 ## [0.21.1] - 2026-12-25
 
 ### Fixed
