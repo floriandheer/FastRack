@@ -5,6 +5,12 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.22.1] - 2026-12-25
+
+### Fixed
+- **Every sync to the phone copied all album covers again**, since 0.21.1, which took minutes. A new Android counts sizes in another
+  way, so all covers seemed too large. Only the ones that are too large or missing are copied now.
+
 ## [0.22.0] - 2026-12-25
 
 ### Added

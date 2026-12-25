@@ -95,6 +95,17 @@ def test_it_syncs_the_playlists_of_the_last_preset(phone):
     assert phone.said == [("result", "1 copied \u00b7 1 playlist", False)]
 
 
+def test_a_cover_that_is_fine_is_left_alone(phone, monkeypatch):
+    """Sizes are asked in bytes: in blocks, the find of a new Android (toybox) says yes to every file."""
+    asked, large = [], []
+    there = pa.PowerAmpSyncApp._adb_list_files
+    monkeypatch.setattr(pa.PowerAmpSyncApp, "_adb_list_files", lambda self, folder, matching="": asked.append(matching) or there(self, folder, matching))
+    monkeypatch.setattr(pa.PowerAmpSyncApp, "_ensure_cover_art_adb", lambda self, *a: large.append(a[-1]) or False)
+    phone.files.update({f"{MUSIC}/cover.jpg": b"x", f"{MUSIC}/Big/cover.jpg": b"x" * (pa.COVER_MAX_BYTES + 1)})
+    assert phone.run() is True
+    assert asked == ["", f"-name cover.jpg -size +{pa.COVER_MAX_BYTES}c"] and large[0] == {"big/cover.jpg"}
+
+
 def test_other_capitals_on_the_phone_are_the_same_song(phone, monkeypatch):
     """It was copied again, and then deleted: Android has one folder for both."""
     assert phone.run() is True
