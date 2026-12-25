@@ -464,8 +464,8 @@ class Tracker(ProjectCommands, QObject):
         # The first place says something else when the green button opens the folder already.
         first = button("record", "Full record", "", "Everything about it in one window (Ctrl+I)") if green and green["command"] == "open" else button(
             "open", "Open folder", "", "Its folder (Enter in the list)")
-        return [first] + [
-            tools[f"tool:{key}"] for key in wanted if f"tool:{key}" in tools][:2]
+        usual = [f"tool:{key}" for key in wanted if f"tool:{key}" in tools][:2]
+        return [first] + [tools[command] for command in usual if not green or command != green["command"]]
 
     def _more(self, project, state, data):
         """Everything you can do with the project."""

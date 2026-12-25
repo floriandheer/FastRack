@@ -15,12 +15,13 @@ from project_continue import newest_work_file
 from project_paths import existing_folder
 
 CREATIVE = ("Visual", "RealTime", "Audio", "Physical")      # what has work files to continue with
-# The tools beside the green button, the most used first. The first two that fit the project show.
-USUAL = {"Web": ("publish_static", "vitepress_build", "devbackup_wordpress"),
+SERVER = "vitepress_dev"
+# The tools you use most. The first two that fit the project show, one of them as the green button if it is that.
+# Build isn't here: Publish builds the site itself when something changed.
+USUAL = {"Web": ("publish_static", SERVER, "devbackup_wordpress"),
          "Photo": ("open_root_darktable", "edit_in_affinity"),
          "Audio": ("import_recording_here", "publish_hyphenv"),
          "Physical": ("publish_photos_to_webshop",)}
-SERVER = "vitepress_dev"
 NO_TOOL = ("confirm", "open_folder")                        # steps that only tick a box or open a folder
 
 
