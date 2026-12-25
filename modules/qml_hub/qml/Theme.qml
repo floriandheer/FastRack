@@ -35,6 +35,9 @@ QtObject {
     readonly property color onColor: "#ffffff"          // on a category's colour, or on primary
     readonly property color knob: light ? muted : "#c9d1d9"
     readonly property color close: "#8e2a2a"
+    readonly property color paper: "#fbfaf5"            // of a receipt, in both modes
+    readonly property color paperInk: "#1b1b1b"
+    readonly property color paperFaint: "#8a8a8a"
     readonly property color none: "#000000"             // of a card without a project, which doesn't show
     readonly property var plain: ["#0d1117", "#161b22"]     // backgrounds from Python on which a button gets a button's colour
     readonly property color shade: light ? "#60000000" : "#a0000000"        // over the hub, behind a question

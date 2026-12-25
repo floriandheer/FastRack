@@ -7,11 +7,11 @@ FocusScope {
     id: page
     required property var hub
     required property var frame
-    property bool unfolded: false           // the settings
+    property bool unfolded: frame.opensUnfolded           // the settings
     signal passed(var event)                // a key that isn't for a tool
 
     // What the bar at the bottom of the hub says, and the line beside the button in a window of its own.
-    readonly property string keysHere: (frame.rows.count ? (frame.chooses ? "Space: choose  \u00b7  " + (frame.one ? "" : "Ctrl+A: all or none  \u00b7  ") : "") + "Enter: open  \u00b7  " : "")
+    readonly property string keysHere: (frame.rows.count ? (frame.chooses ? "Space: choose  \u00b7  " + (frame.one ? "" : "Ctrl+A: all or none  \u00b7  ") : "") + "Enter: open  \u00b7  " : "") + (frame.finds ? "/: search  \u00b7  " : "")
         + (frame.sides.length ? "Left/Right: " + frame.sides.map(s => s[1]).join(" or ") + "  \u00b7  " : "")
         + (frame.can ? "R: " + frame.green + "  \u00b7  " : "") + "Ctrl+D: " + (frame.popped ? "put it back" : "pop out") + "  \u00b7  Esc: " + (frame.popped ? "close" : "back")
     function start() { list.forceActiveFocus() }
@@ -25,6 +25,7 @@ FocusScope {
         else if (control && event.key === Qt.Key_A) frame.tickAll()
         else if (control || event.modifiers & Qt.AltModifier) event.accepted = false
         else if (event.key === Qt.Key_R && !(event.modifiers & Qt.ShiftModifier)) { if (!event.isAutoRepeat) frame.go() }
+        else if (find.visible && event.text === "/") { find.forceActiveFocus(); find.selectAll() }
         else page.passed(event)
     }
 
@@ -94,7 +95,9 @@ FocusScope {
             text: page.frame.result && ({good: "\u2713  ", error: "!  ", warning: "!  "})[page.frame.tone] + page.frame.result
             color: ({good: Theme.good, error: Theme.error, warning: Theme.warning})[page.frame.tone] || Theme.muted; font.pixelSize: 13
         }
-        Rectangle {
+        RowLayout {
+          spacing: 14
+          Rectangle {
             Layout.fillWidth: true; Layout.fillHeight: true
             radius: 8; color: Theme.card
             border.color: list.activeFocus ? Theme.accent : Theme.line
@@ -103,15 +106,17 @@ FocusScope {
                 visible: list.count === 0
                 anchors.centerIn: parent; width: Math.min(560, parent.width - 40)
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                text: page.frame.empty; color: page.frame.warns ? Theme.warning : Theme.muted; font.pixelSize: 13
+                text: page.frame.finding && !page.frame.reading ? "Nothing has these words." : page.frame.empty; color: page.frame.warns ? Theme.warning : Theme.muted; font.pixelSize: 13
             }
             RowLayout {
                 id: head
-                visible: list.count > 0
+                visible: list.count > 0 || page.frame.finding !== ""
                 x: 14; y: 6; width: parent.width - 28; height: 32
                 spacing: 12
-                Check { objectName: "toolAll"; visible: page.frame.chooses; activeFocusOnTab: false; locked: page.frame.running || page.frame.one; text: page.frame.picked === list.count ? "All" : page.frame.picked + " of " + list.count; on: page.frame.picked === list.count
+                Check { objectName: "toolAll"; visible: page.frame.chooses; activeFocusOnTab: false; locked: page.frame.running || page.frame.one; text: page.frame.finding ? page.frame.picked + " chosen" : page.frame.picked === list.count ? "All" : page.frame.picked + " of " + list.count; on: list.count > 0 && page.frame.picked === list.count
                         onToggled: { page.frame.tickAll(); page.start() } }
+                Field { id: find; objectName: "toolFind"; visible: page.frame.finds; Layout.preferredWidth: 220; Layout.preferredHeight: 26; placeholderText: "Search (/)"; onTextEdited: page.frame.search(text)
+                        Keys.onDownPressed: page.start(); Keys.onReturnPressed: page.start(); Keys.onSpacePressed: event => event.accepted = false }
                 Text { objectName: "toolSays"; Layout.fillWidth: true; horizontalAlignment: page.frame.chooses ? Text.AlignRight : Text.AlignLeft; elide: Text.ElideRight; textFormat: Text.PlainText
                        text: page.frame.says; color: page.frame.warns ? Theme.warning : Theme.muted; font.pixelSize: 12 }
             }
@@ -153,13 +158,36 @@ FocusScope {
                     objectName: "toolRow"
                     width: ListView.view.width; height: 30; radius: 5
                     color: ListView.isCurrentItem && list.activeFocus ? Theme.picked : area.containsMouse ? Theme.hover : "transparent"
-                    MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; onClicked: { list.currentIndex = line.index; page.start() } onDoubleClicked: page.frame.openRow(line.index) }
+                    MouseArea { id: area; anchors.fill: parent; hoverEnabled: true; onClicked: { list.currentIndex = line.index; page.start(); if (page.frame.one) page.frame.tick(line.key) } onDoubleClicked: page.frame.openRow(line.index) }
                     Check { id: mark; x: 8; visible: page.frame.chooses; activeFocusOnTab: false; locked: page.frame.running; on: line.on; onToggled: { list.currentIndex = line.index; page.start(); page.frame.tick(line.key) } }
                     Text { id: called; x: page.frame.chooses ? 38 : 12; width: Math.min(implicitWidth, parent.width * 0.5); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: line.name; color: line.on ? Theme.fg : Theme.muted; font.pixelSize: 13 }
                     Text { anchors { left: called.right; leftMargin: 14; right: weighs.left; rightMargin: 14; verticalCenter: parent.verticalCenter } elide: Text.ElideMiddle; textFormat: Text.PlainText; text: line.about; color: Theme.muted; font.pixelSize: 12 }
                     Text { id: weighs; anchors { right: parent.right; rightMargin: 16; verticalCenter: parent.verticalCenter } text: line.detail; color: Theme.muted; font.pixelSize: 12 }
                 }
             }
+        }
+          Rectangle {
+            // What comes out of the printer: paper is light in dark mode too.
+            objectName: "toolSheet"
+            visible: page.frame.hasSheet
+            Layout.fillHeight: true; Layout.preferredWidth: letter.advanceWidth * 44 + 40
+            radius: 4; color: Theme.paper; border.color: Theme.line
+            TextMetrics { id: letter; font { family: Theme.mono; pixelSize: 12 } text: "0" }
+            ListView {
+                anchors { fill: parent; margins: 14 }
+                clip: true; boundsBehavior: Flickable.StopAtBounds
+                model: page.frame.hasSheet ? page.frame.sheet : []
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Text {
+                    required property var modelData
+                    width: ListView.view.width; textFormat: Text.PlainText; text: modelData.text || " "
+                    horizontalAlignment: modelData.center ? Text.AlignHCenter : Text.AlignLeft
+                    color: modelData.faint ? Theme.paperFaint : Theme.paperInk
+                    font { family: Theme.mono; pixelSize: modelData.size === "big" ? 24 : 12; bold: modelData.bold || modelData.size !== "normal" }
+                    topPadding: modelData.size === "tall" ? 4 : 0; bottomPadding: topPadding
+                }
+            }
+          }
         }
         RowLayout {
             spacing: 14
@@ -171,6 +199,11 @@ FocusScope {
                     Rectangle { height: 4; radius: 2; color: Theme.accent; width: parent.width * Math.max(0, page.frame.part); Behavior on width { NumberAnimation { duration: 120 } } }
                 }
                 Text { visible: page.frame.popped && !page.frame.running; width: parent.width; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; text: Theme.keys(page.keysHere); color: Theme.dim; font.pixelSize: 11 }
+            }
+            Repeater {
+                model: page.frame.also
+                FlatButton { required property var modelData; objectName: "toolAlso-" + modelData[0]; Layout.preferredHeight: 34; enabledLook: !page.frame.running && !page.frame.reading; text: modelData[1]; hint: modelData[2]
+                             onHinted: t => page.hub.set_hint(t); onClicked: { page.frame.pressAlso(modelData[0]); page.start() } }
             }
             FlatButton {
                 objectName: "toolGo"

@@ -47,6 +47,16 @@ def opened(env, tool, name="Shoot"):
     return project, frame
 
 
+def windows_tool(monkeypatch, key):
+    """The ref of a tool that only Windows has in its list, also here."""
+    from pipeline_categories import CATEGORIES
+    from ui_pipeline_categories import PIPELINE_CATEGORIES, _script_entry
+    name, spec = next((name, spec) for name, category in CATEGORIES.items()
+                      for scripts in (category["category_scripts"], *(s["scripts"] for s in category["subtypes"].values())) for spec in scripts if spec["key"] == key)
+    monkeypatch.setitem(PIPELINE_CATEGORIES[name.upper()]["scripts"], key, _script_entry(spec))
+    return (name.upper(), None, key)
+
+
 def words(env, name):
     return named(env, name).property("text")
 

@@ -20,6 +20,7 @@ from pathlib import Path
 from tkinter import filedialog, ttk
 from typing import Dict, List
 
+import shared_job
 import shared_receipt_printer as rp
 from shared_colors import (
     ACCENT, ACCENT_DARK, BG_DARKEST, BG_HOVER, BG_RAISED_1, BG_RAISED_2, BORDER,
@@ -383,6 +384,21 @@ class PrintNotesApp:
             self._set_status(f"Printing {len(receipts)} note(s) on {printer}…")
 
 
+def run_order(notes: List[str], vault: str, printer: str) -> int:
+    """Prints these notes, chosen on the page in FastRack (qml_hub/paper_tools.py)."""
+    settings, out, gone = rp.load_settings(), [], []
+    for note in notes:
+        try:
+            out.append(rp.note_receipt(Path(note), Path(vault), settings["columns"], settings["hide_done"]))
+        except OSError as e:
+            logger.error(f"Could not read {note}: {e}")
+            gone.append(Path(note).stem)
+    if gone:
+        shared_job.problem(f"Nothing is printed. This can't be read: {', '.join(gone)}")
+        return 1
+    return rp.print_job(out, settings, printer)
+
+
 def main() -> int:
     setup_shared_logging("data_print_notes")
     root = tk.Tk()
@@ -451,4 +467,8 @@ def cli(argv: List[str]) -> int:
 
 
 if __name__ == "__main__":
+    order = shared_job.order()
+    if order is not None:
+        setup_shared_logging("data_print_notes")
+        sys.exit(run_order(**order))
     sys.exit(cli(sys.argv[1:]) if len(sys.argv) > 1 else main())

@@ -18,6 +18,7 @@ from tkinter import messagebox
 from typing import List, Optional
 
 import receipts
+import shared_job
 import shared_receipt_printer as rp
 from shared_color_button import make_button
 from shared_colors import (
@@ -34,14 +35,11 @@ from ui_receipt_preview import (
 
 logger = get_logger("sandbox_receipts")
 
-# ESC/POS default line spacing is 1/6 inch; double-height lines take two.
-_MM_PER_LINE = 25.4 / 6
 _ASK_ABOVE_M = 2.0
 
 
 def paper_length_m(receipt: rp.Receipt) -> float:
-    rows = sum(2 if line.size in (rp.TALL, rp.BIG) else 1 for line in receipt.lines)
-    return (rows + 6) * _MM_PER_LINE / 1000  # + feed to the cutter
+    return rp.paper_length_m([receipt])
 
 
 class ReceiptLauncher:
@@ -184,8 +182,7 @@ class ReceiptLauncher:
             return
         self.preview.show(self.receipt.lines)
         length = paper_length_m(self.receipt)
-        size = f"{length * 100:.0f} cm" if length < 1 else f"{length:.1f} m"
-        self._set_status(f"{len(self.receipt.lines)} lines  ·  about {size} of paper")
+        self._set_status(f"{len(self.receipt.lines)} lines  ·  about {rp.length_words(length)} of paper")
 
     def _refresh(self):
         """Re-scan modules/receipts/ and reload every receipt, so new files
@@ -262,8 +259,17 @@ class ReceiptLauncher:
             self._set_status(f"Printing {receipt.title} on {printer}…")
 
 
+def run_order(title: str, lines: list, printer: str) -> int:
+    """Prints exactly what the page in FastRack showed (qml_hub/paper_tools.py): building it again could give another one."""
+    settings = dict(rp.load_settings(), cut_between=True)
+    return rp.print_job([rp.Receipt(title, [rp.Line(**line) for line in lines])], settings, printer)
+
+
 def main() -> int:
     setup_shared_logging("sandbox_receipts")
+    order = shared_job.order()
+    if order is not None:
+        return run_order(**order)
     root = tk.Tk()
     apply_category_icon(root)
     ReceiptLauncher(root)

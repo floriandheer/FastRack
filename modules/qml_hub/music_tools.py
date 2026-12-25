@@ -17,7 +17,7 @@ from shared_traktor_keep import find_collection_nml
 from shared_trash import BIN
 from traktor_sync_playlists import playlists_in
 
-from .frames import Found, Frame, frame_for, option, row, size
+from .frames import Found, Frame, frame_for, option, row, seen, size
 
 XML = (("XML", "*.xml"),)
 
@@ -137,15 +137,6 @@ class DriveSync(Frame):
         return {"side": self.values["side"], "bundle": self.found.facts["bundle"]}
 
 
-def _seen(path, read, _cache={}):
-    """What read(path) says about this file, as long as the file doesn't change: a library of thousands of songs takes a second."""
-    stat = os.stat(path)
-    stamp = (stat.st_mtime_ns, stat.st_size)
-    if _cache.get(path, (None,))[0] != stamp:
-        _cache[path] = (stamp, read(path))
-    return _cache[path][1]
-
-
 class PlaylistPage(Frame):
     """A tool that takes a number of playlists. What is ticked comes from a preset; another choice is remembered as LAST."""
     TOOL = None                         # the module with its ConfigManager
@@ -256,7 +247,7 @@ class MusicSync(PlaylistPage):
         xml = values["itunes_xml"]
         if not xml or not os.path.isfile(xml):
             return Found(empty=f"There is no iTunes XML {'at ' + xml if xml else 'yet'}. Choose it in the settings above: iTunes, Music and MusicBee can all write one.", warn=True)
-        playlists = _seen(xml, _read_itunes)
+        playlists = seen(xml, _read_itunes)
         usual = set(music_config.preset_playlists(self.saved, list(playlists)))
         rows = [row(name, name, {"User": ""}.get(info["type"], info["type"].lower()), many(info["track_count"], "song"), on=name in usual)
                 for name, info in playlists.items()]
@@ -359,7 +350,7 @@ class PlaylistSync(PlaylistPage):
         path = values["collection_nml_path"]
         if not path or not os.path.isfile(path):
             return Found(empty=f"There is no collection of Traktor {'at ' + path if path else 'found'}. Choose your collection.nml in the settings above.", warn=True)
-        mine = _seen(path, playlist_sync.read_collection)
+        mine = seen(path, playlist_sync.read_collection)
         machine = playlist_sync.machine_of(self.saved, mine.entries)
         if not machine.is_configured:
             return Found(empty="This collection doesn't say in which folder your songs are. Set This Machine under More\u2026", warn=True)
@@ -376,7 +367,7 @@ class PlaylistSync(PlaylistPage):
         path = values["import_file"] or playlist_sync.newest_export(self.saved)
         if not path or not os.path.isfile(path):
             return Found(empty="No playlists from another computer found. Connect the drive they are on and they show here, or choose the file in the settings above.")
-        new = _seen(path, playlist_sync.read_collection)
+        new = seen(path, playlist_sync.read_collection)
         source = playlist_sync.read_export_metadata(new.root)
         if source is None:
             return Found(empty=f"{path} was not made by this tool. Export the playlists on the other computer first.", warn=True)
@@ -640,7 +631,7 @@ class PowerAmp(PlaylistPage):
         return ""
 
     def _look_at_music(self, values, plan, facts):
-        plan.tracks_dict, plan.playlist_data = _seen(values["itunes_xml_path"], self._library)
+        plan.tracks_dict, plan.playlist_data = seen(values["itunes_xml_path"], self._library)
         usual = set(music_config.preset_playlists(self.saved, list(plan.playlist_data)))
         rows = [row(name, name, {"User": ""}.get(info["type"], info["type"].lower()), many(info["track_count"], "song"), on=name in usual) for name, info in plan.playlist_data.items()]
         return Found(rows, empty="There are no playlists in this iTunes XML.", facts={**facts, "plan": plan, "usual": usual})

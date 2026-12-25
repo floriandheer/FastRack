@@ -51,6 +51,15 @@ def size(count):
     return f"{count:.0f} {unit}" if unit == "bytes" or count >= 100 else f"{count:.1f} {unit}"
 
 
+def seen(path, read, _cache={}):
+    """What read(path) says about this file, as long as the file doesn't change: a library of thousands of songs takes a second."""
+    stat = os.stat(path)
+    stamp = (stat.st_mtime_ns, stat.st_size)
+    if _cache.get(path, (None,))[0] != stamp:
+        _cache[path] = (stamp, read(path))
+    return _cache[path][1]
+
+
 def row(key, name, about="", detail="", path="", on=True):
     """One line of the list. path: what Enter opens. on: chosen, until you say otherwise."""
     return {"key": key, "name": name, "about": about, "detail": detail, "path": path, "on": on}
@@ -79,6 +88,7 @@ class Found:
 
 class Frame(QObject):
     changed = Signal()
+    sheeted = Signal()                  # sheet_() may be different
     turned = Signal()                   # to its other side: other settings
     front = Signal()                    # it was opened again: its window to the front
     closed = Signal()
@@ -88,6 +98,8 @@ class Frame(QObject):
     SIDES = ()                          # (key, name, hint) of each: what it does, when that is one of two ways. In values["side"]
     CHOOSE = True                       # False: the list says what will happen, and it's all or nothing
     ONE = False                         # True: it works on one row at a time
+    FIND = False                        # True: a box to search the list, for a long one
+    UNFOLDED = False                    # True: the settings are open, because they are chosen each time
     MORE = ""                           # what its own window has that this page hasn't: a button opens it
     WATCH = 0                           # ms: look again this often as long as there is nothing (a card that is put in)
     TOO_SOON = 0.7                      # seconds: a second press was meant for what the button said before
@@ -100,6 +112,7 @@ class Frame(QObject):
         self.values = self.begin()
         self.found, self.busy, self.popped_, self._at_it = Found(), True, False, False
         self._off, self._known, self._turn, self._said, self._turned = set(), set(), 0, ("", ""), 0.0
+        self.find_ = ""
         self.job = frames.jobs.find(self.key)
         self.rows_ = RowsModel(("key", "name", "about", "detail", "path", "on"), self, id_key="key")
         self._looked.connect(self._accept)
@@ -138,6 +151,17 @@ class Frame(QObject):
         """The line above the list, for these rows."""
         return self.found.says
 
+    def sheet_(self, chosen):
+        """What these rows come out as, beside the list: lines(). None: no sheet."""
+        return None
+
+    def also_(self):
+        """Smaller buttons beside the big one, for what goes before it: (key, label, hint) of each. See press()."""
+        return ()
+
+    def press(self, key):
+        """One of also_() was pressed."""
+
     def ask(self, chosen):
         """(title, question) to answer with Yes before it starts, when these rows are more than you may have meant. None: no question."""
         return None
@@ -173,6 +197,11 @@ class Frame(QObject):
                 pass
         threading.Thread(target=work, name="tool-look", daemon=True).start()
 
+    @Slot()
+    def reread(self):
+        """F5."""
+        self.refresh()
+
     @Slot(int, object)
     def _accept(self, turn, found):
         if turn != self._turn:
@@ -195,8 +224,14 @@ class Frame(QObject):
         if not self._at_it and not self.found.rows and not self.found.done and not self.running_:
             self.refresh(quiet=True)
 
+    def _shown(self):
+        """The rows that have every word you search for."""
+        words = self.find_.lower().split()
+        return [r for r in self.found.rows if all(word in f"{r['name']} {r['about']}".lower() for word in words)]
+
     def _draw(self):
-        self.rows_.set_rows([{**r, "on": r["key"] not in self._off} for r in self.found.rows])
+        self.rows_.set_rows([{**r, "on": r["key"] not in self._off} for r in self._shown()])
+        self.sheeted.emit()
         self.changed.emit()
 
     @property
@@ -247,8 +282,20 @@ class Frame(QObject):
     @Slot()
     def tickAll(self):
         if not self.running_ and self.chooses_() and not self.ONE:
-            self._off = {r["key"] for r in self.found.rows} if not self._off else set()
+            shown = {r["key"] for r in self._shown()}
+            self._off = self._off - shown if self._off & shown else self._off | shown
             self._draw()
+
+    @Slot(str)
+    def search(self, text):
+        if text != self.find_:
+            self.find_ = text
+            self._draw()
+
+    @Slot(str)
+    def pressAlso(self, key):
+        if not self.running_ and not self.busy:
+            self.press(key)
 
     @Slot(int)
     def openRow(self, index):
@@ -331,6 +378,12 @@ class Frame(QObject):
     sides = Property("QVariantList", lambda s: [list(side) for side in s.SIDES], constant=True)
     chooses = Property(bool, lambda s: s.chooses_(), notify=changed)
     one = Property(bool, lambda s: s.ONE, notify=changed)
+    finds = Property(bool, lambda s: s.FIND, constant=True)
+    finding = Property(str, lambda s: s.find_, notify=changed)
+    opensUnfolded = Property(bool, lambda s: s.UNFOLDED, constant=True)
+    hasSheet = Property(bool, lambda s: s.sheet_([]) is not None, constant=True)
+    sheet = Property("QVariantList", lambda s: s.sheet_(s.chosen) or [], notify=sheeted)
+    also = Property("QVariantList", lambda s: [list(a) for a in s.also_()], notify=changed)
     moreHint = Property(str, lambda s: s.MORE, constant=True)
     rows = Property(QObject, lambda s: s.rows_, constant=True)
     popped = Property(bool, lambda s: s.popped_, notify=changed)
@@ -359,7 +412,7 @@ class Frames(QObject):
     def __init__(self, jobs, status, folder_of, open_tool, parent=None):
         """folder_of(project): where it is on the disk. open_tool(script, args): opens the window it has by itself."""
         super().__init__(parent)
-        from . import music_tools, photo_tools      # noqa: F401  they fill FRAMES
+        from . import music_tools, paper_tools, photo_tools      # noqa: F401  they fill FRAMES
         self.jobs, self.status, self._folder_of, self.open_tool = jobs, status, folder_of, open_tool
         self._inside, self._popped = None, []
         jobs.ended.connect(self._ended)
@@ -421,7 +474,7 @@ class Frames(QObject):
     @Slot()
     def refresh(self):
         if self._inside is not None:
-            self._inside.refresh()
+            self._inside.reread()
 
     def join(self, job):
         """This job was started by one click on its name: its page, if that is open, shows it too."""

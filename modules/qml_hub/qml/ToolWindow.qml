@@ -28,7 +28,7 @@ Window {
         function onFront() { own.show(); own.raise(); own.requestActivate() }
         function onChanged() { if (own && !own.frame.popped) own.leave() } }
     Shortcut { sequence: "Ctrl+D"; onActivated: own.frame.popOut() }
-    Shortcut { sequences: Theme.mac ? ["F5", "Ctrl+R"] : ["F5"]; onActivated: own.frame.refresh() }
+    Shortcut { sequences: Theme.mac ? ["F5", "Ctrl+R"] : ["F5"]; onActivated: own.frame.reread() }
     Shortcut { sequence: "F1"; onActivated: own.hub.openHelp() }
     ToolFrame { id: page; anchors.fill: parent; hub: own.hub; frame: own.frame; onPassed: event => event.accepted = false }
 }
