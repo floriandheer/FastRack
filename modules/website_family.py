@@ -231,8 +231,8 @@ def folders_to_keep(site_key: str, sites: Dict[str, Dict], projects: List[Dict],
             raise SamePlace(key)
         if folder != mine and folder.startswith(mine.rstrip("/") + "/"):
             keep.add(folder[len(mine.rstrip("/")) + 1:])
-            if user == login:
-                sure.add(_folder_name(key))
+        if user == login:                   # inside this one or beside it: either way its folder is known
+            sure.add(_folder_name(key))
     name_of = {p["id"]: _folder_name(p.get("path") or "") for p in projects}
     own = next((pid for pid, name in name_of.items() if name == _folder_name(site_key)), None)
     under = parents(projects, addresses)

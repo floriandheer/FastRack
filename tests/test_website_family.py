@@ -58,6 +58,17 @@ def test_publishing_a_parent_keeps_its_children():
     assert wf.folders_to_keep("wiki", {"wiki": ftp()}, deep, dict(ADDRESSES, notes="example.com/wiki/notes")) == ["notes"]
 
 
+def test_sites_in_folders_beside_each_other_are_a_family_too():
+    """hobi.example.com in a folder next to example.com's: nothing to protect, so a page called hobi is published as any other."""
+    sites = {"floriandheer": ftp("/floriandheer"), "hobi": ftp("/hobi"), "wiki": ftp("/wiki")}
+    addresses = dict(ADDRESSES, wiki="https://wiki.example.com")
+    assert wf.parents([MAIN, WIKI, HOBI], addresses) == {"wiki": "floriandheer", "hobi": "floriandheer"}
+    for name in sites:
+        assert wf.folders_to_keep(name, sites, [MAIN, WIKI, HOBI], addresses) == []
+    # the folder above them all would remove every one
+    assert wf.folders_to_keep("floriandheer", dict(sites, floriandheer=ftp("/")), [MAIN, WIKI, HOBI], addresses) == ["hobi", "wiki"]
+
+
 def test_two_sites_in_one_place_are_not_published():
     with pytest.raises(wf.SamePlace, match="hobi"):
         wf.folders_to_keep("floriandheer", {"floriandheer": ftp("/"), "hobi": ftp("")}, [MAIN, HOBI], ADDRESSES)
