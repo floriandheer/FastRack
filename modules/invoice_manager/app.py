@@ -218,10 +218,10 @@ class InvoiceManager:
         for child in bar.winfo_children():
             child.destroy()
         pid = (project or {}).get("id")
-        shown = bool(project) and pid != self._project_bar_dismissed
-        compose = self.sections["compose"]
-        compose.suggest_project(project if shown else None)
-        if not shown:
+        self.sections["compose"].suggest_project(project)
+        if pid != self._project_bar_dismissed:
+            self._project_bar_dismissed = None
+        if not project or pid == self._project_bar_dismissed:
             bar.pack_forget()
             return
         bg = bar.cget("bg")
@@ -236,7 +236,6 @@ class InvoiceManager:
 
         def dismiss():
             self._project_bar_dismissed = pid
-            compose.suggest_project(None)
             bar.pack_forget()
         close = tk.Label(bar, text="\u2715", bg=bg, fg=PALETTE["text_dim"],
                          cursor="hand2", font=("Arial", 10))

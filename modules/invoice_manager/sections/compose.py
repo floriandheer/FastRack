@@ -15,6 +15,7 @@ from __future__ import annotations
 import tempfile
 import threading
 import tkinter as tk
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
@@ -82,10 +83,13 @@ class ComposeSection(Section):
         # Called with the PDF path after a manual invoice is generated, in
         # place of resetting the form (the window opened for a project closes).
         self.on_generated = None
-        # The project selected in the hub (its session summary), and what the
-        # form held after it was filled in from it: see suggest_project.
+        # The project selected in the hub (its session summary), the id of the
+        # one the form was filled in from, and what FastRack filled in.
         self._project: Optional[Dict[str, Any]] = None
-        self._suggested: Optional[Dict[str, Any]] = None
+        self._made_for: Optional[str] = None
+        self._auto: Dict[str, str] = {}
+        self._auto_line: Optional[LineItem] = None
+        self._auto_owner = ""       # whose VAT number, e-mail and address FastRack filled in
         self._mode = self.MODE_MANUAL
         self._line_items: List[LineItem] = []
         self._expense_items: List[LineItem] = []
@@ -119,6 +123,13 @@ class ComposeSection(Section):
             self._recipients = ttk.Combobox(toggle_row, state="readonly", width=38)
             self._recipients.bind("<<ComboboxSelected>>", self._select_recipient)
 
+        self._offer = tk.Frame(wrap, bg=C["bg_panel"], padx=12, pady=6)
+        self._offer_text = tk.StringVar()
+        secondary_button(self._offer, "Start an invoice for it", self.start_with_project,
+                         padx=10, pady=3).pack(side="right")
+        tk.Label(self._offer, textvariable=self._offer_text, fg=C["text"], bg=C["bg_panel"],
+                 font=FONTS["body"], anchor="w").pack(side="left")
+
         # Mode panes — only one visible at a time
         self._pane_host = tk.Frame(wrap, bg=C["bg"])
         self._pane_host.pack(fill="both", expand=True)
@@ -151,7 +162,7 @@ class ComposeSection(Section):
 
         actions = tk.Frame(right, bg=C["bg"])
         actions.pack(fill="x", pady=(10, 0))
-        secondary_button(actions, "Reset", self._reset_manual).pack(side="left")
+        secondary_button(actions, "Start over", self._start_over).pack(side="left")
         primary_button(actions, "⚡  Generate PDF",
                        self._generate_invoice).pack(side="right")
 
@@ -393,6 +404,7 @@ class ComposeSection(Section):
         all_items = self._line_items + self._expense_items
         sub = sum(li.line_subtotal_cents for li in all_items)
         vat = sum(li.line_vat_cents for li in all_items)
+        self._mark_status_dirty()       # how many there are is beside the title
         self._t_sub.set(format_money(sub))
         self._t_vat.set(format_money(vat))
         self._t_total.set(format_money(sub + vat))
@@ -425,45 +437,96 @@ class ComposeSection(Section):
         self._m_email.set(person["email"])
 
     # ----- The project selected in the hub -------------------------------
+    # FastRack may change what is empty or what it filled in itself, and
+    # nothing else. When that isn't enough, a line above the form offers the
+    # project (_offer), and a click on it starts over.
 
     def suggest_project(self, project: Optional[Dict[str, Any]]) -> None:
-        """A new invoice starts with this project's client and name. None, a
+        """The form starts with this project's client and name. None, a
         personal project or a webshop order: with nothing."""
-        wanted = project if project and project.get("client_work") and not project.get("order") else None
-        if (wanted or {}).get("id") == (self._project or {}).get("id"):
-            return
-        self._project = wanted
+        self._project = project if project and project.get("client_work") and not project.get("order") else None
         if self._built:
+            self._reload_contact_suggestions()      # one may be new since Compose was opened
             self._suggest()
 
-    def _filled_in(self) -> Dict[str, Any]:
-        """What the user can have typed for this customer."""
-        fields = self.draft_fields()
-        return {key: fields[key] for key in ("customer_name", "customer_vat", "customer_email", "customer_address",
-                                             "notes", "line_items", "expense_items")}
+    def is_for(self, project_id: str) -> bool:
+        return self._made_for == project_id
+
+    def start_with_project(self) -> None:
+        """Its button: an invoice for the selected project, instead of what is in the form."""
+        name = (self._project or {}).get("name") or ""
+        if self._start_over(f"Start over with {name}?"):
+            self._suggest()
+
+    def _start_over(self, question: str = "Start over?") -> bool:
+        if self._own_work() and not messagebox.askyesno(
+                "New invoice", f"{question}\n\nWhat you filled in here is lost. No invoice number has been used for it.", parent=self.frame):
+            return False
+        self._reset_manual()
+        return True
+
+    def _customer(self) -> Dict[str, str]:
+        return {"name": self._m_customer.get().strip(), "vat": self._m_vat.get().strip(), "email": self._m_email.get().strip(),
+                "address": self._m_address.get("1.0", "end").strip()}
+
+    def _put_customer(self, key: str, value: str) -> None:
+        """Fill in a field, and remember that it was FastRack."""
+        self._auto[key] = value.strip()
+        if key == "address":
+            self._m_address.delete("1.0", "end")
+            self._m_address.insert("1.0", value)
+        else:
+            {"name": self._m_customer, "vat": self._m_vat, "email": self._m_email}[key].set(value)
+
+    def _is_free(self, key: str) -> bool:
+        """Empty, or as FastRack filled it in."""
+        return self._customer()[key] in ("", self._auto.get(key))
+
+    def _customer_is_free(self) -> bool:
+        return not self._binding and all(map(self._is_free, ("name", "vat", "email", "address")))
+
+    def _lines_are_free(self) -> bool:
+        return not self._line_items or self._line_items == [self._auto_line]
+
+    def _own_work(self) -> bool:
+        """Is there something in the form that the user put there?"""
+        return bool(not self._customer_is_free() or not self._lines_are_free() or self._expense_items or self._m_notes.get().strip())
 
     def _suggest(self) -> None:
-        """Only in an empty form, or over an earlier suggestion nobody changed."""
-        if self._binding:
-            return
-        now = self._filled_in()
-        if any(now.values()):
-            if now != self._suggested:
-                return
-            self._reset_manual()
-        self._suggested = None
         project = self._project
         if project is None:
-            return
+            if self._made_for and not self._own_work():
+                self._reset_manual()
+        elif self._customer_is_free():
+            # With a customer and work of its own, it is an invoice under way for that other project.
+            under_way = self._made_for not in (None, project["id"]) and self._customer()["name"] and self._own_work()
+            if not under_way:
+                self._fill_from_project(project)
+        self._show_offer()
+
+    def _fill_from_project(self, project: Dict[str, Any]) -> None:
         client = (project.get("client") or "").strip()
         if client.casefold() == (project.get("project_type") or "").casefold():
             client = ""             # older photo projects say "Photo" when the client isn't known (contact_roles.needs_client)
         contact = self._contact_of(client)
-        self._m_customer.set(contact["display_name"] if contact else client)
-        issuer = self._current_company()
-        self._line_items.append(LineItem(project.get("name") or "", 1, 0, issuer.default_vat_rate if issuer else 21.0))
-        self._refresh_items()
-        self._suggested = self._filled_in()
+        for key in ("vat", "email", "address"):
+            self._put_customer(key, "")
+        self._put_customer("name", contact["display_name"] if contact else client)      # a known name brings the rest
+        if self._lines_are_free():
+            issuer = self._current_company()
+            self._auto_line = LineItem(project.get("name") or "", 1, 0, issuer.default_vat_rate if issuer else 21.0)
+            self._line_items[:] = [replace(self._auto_line)]
+            self._refresh_items()
+        self._made_for = project["id"]
+
+    def _show_offer(self) -> None:
+        """The selected project, when the form isn't for that one."""
+        self._offer.pack_forget()
+        project = self._project
+        if project and self._mode == self.MODE_MANUAL and self._made_for != project["id"]:
+            said = "This invoice isn't for the project you selected:  " if self._own_work() else "Selected project:  "
+            self._offer_text.set(said + " \u00b7 ".join(p for p in (project.get("name"), project.get("client")) if p))
+            self._offer.pack(fill="x", pady=(0, 12), before=self._pane_host)
 
     def _contact_of(self, client: str) -> Optional[Dict]:
         """Projects know a client by the short name in their folder, contacts by both."""
@@ -530,8 +593,10 @@ class ComposeSection(Section):
         self._m_year.set(str(self.state.year))
         self._line_items = []
         self._expense_items = []
+        self._made_for, self._auto, self._auto_line = None, {}, None
         self._refresh_items()
         self._refresh_preview()
+        self._show_offer()
 
     def _refresh_preview(self):
         try:
@@ -571,20 +636,23 @@ class ComposeSection(Section):
         name = self._m_customer.get()
         if name in self._contacts_by_name:
             self._fill_from_contact(name)
+        elif name.strip()[:3].casefold() != self._auto_owner[:3].casefold():
+            # Somebody else: the VAT number and address of the one before must not stay.
+            self._auto_owner = ""
+            for key in ("vat", "email", "address"):
+                if self._customer()[key] and self._is_free(key):
+                    self._put_customer(key, "")
 
     def _fill_from_contact(self, name: str) -> None:
         contact = self._contacts_by_name.get(name)
         if not contact:
             return
-        # Only overwrite empty fields so a user who has already started
-        # tweaking customer data doesn't lose their edits.
-        if not self._m_vat.get().strip():
-            self._m_vat.set(contact.get("vat", "") or "")
-        if not self._m_email.get().strip():
-            self._m_email.set(contact.get("email", "") or "")
-        address = contact.get("address", "") or ""
-        if address and not self._m_address.get("1.0", "end").strip():
-            self._m_address.insert("1.0", address)
+        # Only what is empty or still from another contact, so a user who
+        # has already started tweaking customer data doesn't lose their edits.
+        self._auto_owner = name
+        for key in ("vat", "email", "address"):
+            if self._is_free(key):
+                self._put_customer(key, contact.get(key) or "")
 
     # ----- Manual mode generation -------------------------------------
 
@@ -995,6 +1063,7 @@ class ComposeSection(Section):
             self._manual_pane.pack(fill="both", expand=True)
         elif mode == self.MODE_WC and self._wc_pane:
             self._wc_pane.pack(fill="both", expand=True)
+        self._show_offer()
 
     # ----- Section lifecycle ------------------------------------------
 

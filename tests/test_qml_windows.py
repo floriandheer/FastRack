@@ -312,30 +312,115 @@ def test_compose_line_item_and_customer(business):
     assert len(section._line_items) == 1
 
 
-def test_a_new_invoice_starts_with_the_selected_project(business):
-    env, manager = business, business.manager
-    section, row = manager.sections["compose"], env.registry.list_contacts()
-    env.registry.create_contact({"display_name": "Walking Example", "abbreviation": "WEX", "vat": "BE0987654394", "address": "Straat 2\n1000 Brussel"})
-    project = lambda pid, name, client, **more: {"id": pid, "name": name, "client": client, "category": "Visual", "project_type": "GD", "client_work": True, **more}
-    manager.navigate("outgoing")
+@pytest.fixture
+def compose(business):
+    """Compose, empty, with a client in Contacts that projects know by its short name."""
+    env, section = business, business.manager.sections["compose"]
+    if not any(c["display_name"] == "Walking Example" for c in env.registry.list_contacts()):
+        env.registry.create_contact({"display_name": "Walking Example", "abbreviation": "WEX", "vat": "BE0987654394", "address": "Straat 2\n1000 Brussel"})
+    env.manager.navigate("compose")
+    env.manager.set_project_context(None)
     section._reset_manual()
-    manager.set_project_context(project("p1", "Poster 2026", "WEX"))
-    manager.navigate("compose")
-    work = lambda: [(li.description, li.unit_price_cents) for li in section._line_items]
-    assert section._m_customer.get() == "Walking Example" and section._m_vat.get() == "BE0987654394" and work() == [("Poster 2026", 0)]
-    env.answers.next = [1]
-    section._generate_invoice()             # no price yet: it asks, and Cancel makes nothing
-    assert len(env.registry.list_contacts()) == len(row) + 1 and env.registry.get_next_preview(datetime.now().year) == 4
-    manager.set_project_context(project("p2", "Logo", "Somebody New"))      # nothing was changed: the other project takes its place
-    assert (section._m_customer.get(), section._m_vat.get(), work()) == ("Somebody New", "", [("Logo", 0)])
-    section._m_notes.set("typed by hand")
-    manager.set_project_context(project("p1", "Poster 2026", "WEX"))
-    assert (section._m_customer.get(), section._m_notes.get()) == ("Somebody New", "typed by hand"), "what is typed stays"
+    yield env, section
     section._reset_manual()
-    for nobody in (project("p3", "Mine", "Personal", client_work=False), project("p4", "Order_12", "Peeters", order=True), None):
-        manager.set_project_context(nobody)
-        assert section._m_customer.get() == "" and not section._line_items
+    env.manager.set_project_context(None)
+    env.hub.session.set_project(None)
+
+
+def project(pid, name, client, **more):
+    return {"id": pid, "name": name, "client": client, "category": "Visual", "project_type": "GD", "client_work": True, **more}
+
+
+A, B = project("p1", "Poster 2026", "WEX"), project("p2", "Logo", "Studio Vink")
+
+
+def filled(section):
+    return section._m_customer.get(), section._m_vat.get(), [(li.description, li.unit_price_cents) for li in section._line_items]
+
+
+FOR_A, FOR_B = ("Walking Example", "BE0987654394", [("Poster 2026", 0)]), ("Studio Vink", "BE0123456789", [("Logo", 0)])
+
+
+def test_every_project_you_come_from_is_filled_in(compose):
+    """By the way you go: a project in the hub, and back to Business with Compose still open."""
+    env, section = compose
+
+    def come_from(chosen):
+        env.hub.select("VISUAL", False)
+        env.hub.session.set_project(chosen)
+        QTest.qWait(40)
+        env.hub.select("BUSINESS", False)
+        QTest.qWait(40)
+        return filled(section)
+    assert come_from(A) == FOR_A and come_from(B) == FOR_B and come_from(A) == FOR_A
+    section._m_customer.set("")                         # only the name taken out: the rest FastRack filled in goes too
+    assert section._m_vat.get() == "" and section._m_address.get("1.0", "end").strip() == ""
+    assert come_from(B) == FOR_B
+    section._m_customer.set("")
+    assert come_from(B) == FOR_B, "the same project again"
+    assert come_from(project("p3", "Mine", "Personal", client_work=False)) == ("", "", [])
+    assert come_from(project("p4", "Order_12", "Peeters", order=True)) == ("", "", [])
+    assert come_from(project("p5", "Site", "Somebody New")) == ("Somebody New", "", [("Site", 0)])
     assert not env.warnings, env.warnings[:3]
+
+
+def test_what_you_typed_stays_and_you_can_switch(compose):
+    env, section = compose
+    context = env.manager.set_project_context
+    context(A)
+    assert not section._offer.winfo_ismapped()
+    section._line_items[0].unit_price_cents = 50000
+    context(B)
+    assert filled(section) == (FOR_A[0], FOR_A[1], [("Poster 2026", 50000)]) and section._offer.winfo_ismapped()
+    assert "Logo" in section._offer_text.get()
+    env.answers.next = [1]
+    section.start_with_project()
+    assert section._line_items[0].unit_price_cents == 50000, "Cancel keeps it"
+    env.answers.next = [0]
+    section.start_with_project()
+    assert filled(section) == FOR_B and not section._offer.winfo_ismapped()
+    section._m_notes.set("typed by hand")
+    context(A)
+    assert filled(section) == FOR_B and section._m_notes.get() == "typed by hand"
+
+
+def test_start_over_empties_it_and_asks_first(compose):
+    env, section = compose
+    env.manager.set_project_context(A)
+    env.answers.next = []
+    section._start_over()                               # nothing of your own in it: no question
+    assert filled(section) == ("", "", []) and section._offer.winfo_ismapped()
+    section.start_with_project()
+    assert filled(section) == FOR_A
+    section._m_email.set("typed@example.com")
+    env.answers.next = [1]
+    section._start_over()
+    assert section._m_email.get() == "typed@example.com"
+    env.answers.next = [0]
+    section._start_over()
+    assert filled(section) == ("", "", []) and section._m_email.get() == ""
+
+
+def test_another_customer_does_not_keep_the_vat_number_of_the_one_before(compose):
+    env, section = compose
+    env.manager.set_project_context(A)
+    section._customer_cb._chosen("Studio Vink")
+    assert filled(section)[:2] == FOR_B[:2] and "Gent" in section._m_address.get("1.0", "end")
+    section._m_customer.set("S")                        # typed over it: somebody who isn't in Contacts
+    section._m_customer.set("Someone Else")
+    assert section._m_vat.get() == ""
+    section._m_vat.set("BE0111111111")
+    section._customer_cb._chosen("Walking Example")
+    assert section._m_vat.get() == "BE0111111111", "typed by hand stays"
+
+
+def test_a_line_without_a_price_is_asked_about(compose):
+    env, section = compose
+    env.manager.set_project_context(A)
+    before = env.registry.get_next_preview(datetime.now().year)
+    env.answers.next = [1]
+    section._generate_invoice()
+    assert env.registry.get_next_preview(datetime.now().year) == before
 
 
 def test_no_qml_warnings_in_business(business):

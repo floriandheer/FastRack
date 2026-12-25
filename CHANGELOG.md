@@ -5,6 +5,20 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.19.1] - 2026-12-25
+
+### Added
+- **Start over** in Compose empties the invoice you are making. It asks first when there is something of yours in it, and no invoice
+  number is used up. (It was called *Reset*, and didn't ask.)
+- When you select another project while an invoice is under way, that stays as it is, and a line above it offers to start one for
+  the selected project.
+
+### Fixed
+- **Compose filled in the selected project only once.** After you took out the customer's name, its VAT number, address and line
+  stayed behind, and FastRack took those for work of yours. Now it knows what it filled in itself, and replaces only that.
+- Another customer no longer keeps the VAT number, e-mail and address that FastRack filled in for the one before.
+- A contact you add while Compose is open is known when you come back.
+
 ## [0.19.0] - 2026-12-25
 
 ### Added
