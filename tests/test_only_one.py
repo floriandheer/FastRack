@@ -114,3 +114,24 @@ def test_the_shortcut_and_the_window_are_one_button_on_the_taskbar(monkeypatch, 
     make_shortcut.build_shortcut(sys.executable)
     assert make_shortcut.APP_USER_MODEL_ID.encode("utf-16-le") in made.read_bytes()
     assert f'SetCurrentProcessExplicitAppUserModelID("{make_shortcut.APP_USER_MODEL_ID}")' in (ROOT / "fastrack_hub.py").read_text(encoding="utf-8")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a shortcut of Windows")
+def test_the_shortcut_is_made_while_a_sync_program_has_it_open(monkeypatch, tmp_path):
+    """Synology Drive opens a file as soon as it changes. The button then said "Unable to remove the file to be replaced"."""
+    import _winapi
+    import threading
+
+    import make_shortcut
+    made = tmp_path / "Fastrack.lnk"
+    monkeypatch.setattr(make_shortcut, "SHORTCUT_PATH", str(made))
+    app_id = make_shortcut.APP_USER_MODEL_ID.encode("utf-16-le")
+    made.write_bytes(b"the old one")
+    with made.open("rb"):                       # it reads, others may write
+        make_shortcut.build_shortcut(sys.executable)
+    assert app_id in made.read_bytes()
+    made.write_bytes(b"the old one")
+    alone = _winapi.CreateFile(str(made), _winapi.GENERIC_READ, 0, 0, _winapi.OPEN_EXISTING, 0, 0)
+    threading.Timer(0.5, _winapi.CloseHandle, [alone]).start()      # it has the file to itself, for a moment
+    make_shortcut.build_shortcut(sys.executable)
+    assert app_id in made.read_bytes()

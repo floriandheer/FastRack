@@ -27,6 +27,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Green only means: do it.** New project and + Dataset are grey now, Save and the first answer to a
   question are green.
 
+## [0.9.1] - 2026-12-25
+
+### Fixed
+- **Create Shortcut works while Synology Drive is running** - it failed with "Unable to remove the
+  file to be replaced" when a program that syncs or scans files had the shortcut open at that moment.
+
 ## [0.9.0] - 2026-12-24
 
 ### Added
