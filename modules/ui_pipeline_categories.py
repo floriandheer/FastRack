@@ -36,7 +36,7 @@ SCRIPTS_DIR = os.path.join(SCRIPT_FILE_DIR, "modules")
 # Application constants
 APP_NAME = "FastRack"
 # Raised with every change; CHANGELOG.md, "Version Numbering", says how.
-APP_VERSION = "0.23.3"
+APP_VERSION = "0.24.0"
 APP_ICON = None
 LOGO_PATH = os.path.join(SCRIPT_FILE_DIR, "assets", "Logo_FlorianDheer_LogoWhite.png")
 DEFAULT_CONFIG_PATH = str(get_appdata_path() / "config.json")
@@ -94,6 +94,7 @@ def _build_menu_entry(category_name: str, cat: Dict[str, Any]) -> Dict[str, Any]
         subcategories[sub_key.upper()] = {
             "name": sub.get("display_name", sub_key),
             "icon": sub.get("emoji", ""),
+            "description": sub.get("description", ""),
             "scripts": _scripts_dict(sub.get("scripts", [])),
             "tools_header": sub.get("tools_header", False),
         }

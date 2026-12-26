@@ -99,7 +99,7 @@ Layer 4: Quick Actions (context-sensitive)
 | **R** | The green button of the selected project, dataset, sandbox file or invoice. For a project that is the next step when it opens a tool or an invoice, archiving when every step is done (after asking), or what that kind usually needs: *Continue* opens the work file you saved last, *Dev Server* or *Open site* for a website, else its folder. R never ticks a step: click the sign in front of it. The bar at the bottom says what R will do |
 | **Shift+Enter** | In a list of projects, datasets or sandbox files: **More**, everything you can do with what is selected, as a right-click does. There: **Up/Down**, **Enter**, **Esc**; **Shift+Enter** does the other thing of a tool: it opens its window |
 | **J** | What the jobs in the bar at the bottom are doing. There: **J** the next job, **Left/Right + Enter** its buttons (Stop, Run again…), **Up/Down** scroll, **Esc** close |
-| **F5** | Refresh what's on screen: projects are synced with the folders on disk (nothing is deleted), Sandbox re-reads its folder, Business reloads the open section, Data re-reads the data map, the Overview reads every project folder again |
+| **F5** | Refresh what's on screen: projects are synced with the folders on disk (nothing is deleted), Sandbox re-reads its folder, Business reloads the open section, the Data Manager re-reads its datasets, the Overview reads every project folder again |
 | **F11** | Toggle fullscreen |
 | **Ctrl+N** | New project (requires selected category) |
 | **Ctrl+,** | Settings. There: **Up/Down** the section, **Tab** into it, **/** search in all of them, **Ctrl+Z** undo the last change, **Esc** back |
@@ -167,9 +167,9 @@ Data Manager, which have no such filters.
 | **A** | Move focus one panel left: side panel → tracker → last selected left panel |
 | **D** | Move focus one panel right: left panel → tracker → side panel (Selected Project / Selected Dataset) |
 
-**Note:** The category's tools and the list at the bottom are one list for the keys: Down goes on from the last category into them, and Up from the first row goes back to the categories. In the list at the bottom Left/Right choose Business or Data Manager; that changes only the list, Enter opens a row, and Esc folds the list away (Shift+B or Shift+D brings it back). When in the Project Tracker: W goes to the categories (top), S goes to the lists (bottom), and A returns to the last selected left panel.
+**Note:** The category's tools and the list at the bottom are one list for the keys: Down goes on from the last category into them, and Up from the first row goes back to the categories. In the list at the bottom Left/Right choose Business or Data Manager; that changes only the list, Enter opens a row, or folds a group of tools (Channels, Inventory) open and closed, and Esc folds the list away (Shift+B or Shift+D brings it back). When in the Project Tracker: W goes to the categories (top), S goes to the lists (bottom), and A returns to the last selected left panel.
 
-**Side panel:** D from the tracker (or the Data Manager's map) moves into the side panel on the right, unfolding it if it was folded. It needs a selected project (or dataset); without one, D stays on the list. There W/S and Up/Down move through its buttons and links, Left/Right move between the ones sharing a row (Open folder | More), Enter clicks, Shift+Enter right-clicks (copy a path, open a tool's window), and A or Esc go back to the list. The panel of the Sandbox works the same.
+**Side panel:** D from the tracker (or the Data Manager's datasets) moves into the side panel on the right, unfolding it if it was folded. It needs a selected project (or dataset); without one, D stays on the list. There W/S and Up/Down move through its buttons and links, Left/Right move between the ones sharing a row (Open folder | More), Enter clicks, Shift+Enter right-clicks (copy a path, open a tool's window), and A or Esc go back to the list. The panel of the Sandbox works the same.
 
 ### In-Panel Navigation (Arrows)
 

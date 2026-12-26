@@ -169,7 +169,7 @@ Item {
     Dock {
         id: dock
         x: 16; anchors { bottom: parent.bottom; bottomMargin: 16 }
-        hub: all.hub; room: all.height
+        hub: all.hub; room: all.height; spare: all.height - bar.contentHeight - 28
         current: all.panel === "tools" ? all.tool - all.hub.tools.length : -1
         onPicked: index => all.toolPicked(all.hub.tools.length + index)
     }

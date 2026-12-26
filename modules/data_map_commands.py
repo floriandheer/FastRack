@@ -49,14 +49,14 @@ class DataMapCommands:
         self.data = dm.load(self._map_file)
         self.refresh()
 
-    def _save(self, message="Data map saved"):
+    def _save(self, message="Data Manager saved"):
         self.data.pop("_load_error", None)
         try:
             dm.save(self.data, self._map_file)
             self.data = dm.load(self._map_file)
             self._status(message, "success")
         except OSError as exc:
-            self._status(f"Couldn't save data map: {exc}", "error")
+            self._status(f"Couldn't save the Data Manager: {exc}", "error")
         self.refresh()
 
     def _open(self, path):
@@ -302,7 +302,7 @@ class DataMapCommands:
                     self.data = dm.load(self._map_file)
                     self._status(message, "success")
                 except OSError as exc:
-                    self._status(f"Couldn't save data map: {exc}", "error")
+                    self._status(f"Couldn't save the Data Manager: {exc}", "error")
             return
         if changes:
             self._save(message)

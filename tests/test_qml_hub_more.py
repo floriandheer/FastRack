@@ -568,13 +568,13 @@ def test_business_and_the_data_manager_at_the_bottom_are_one_switch(env):
     picked = env.tracker.selected
     dock.choose("BUSINESS")
     names = lambda: [r["name"] for r in dock.rows]
-    for key_, title, first, view in (("DATA", "TOOLS", "Data map", "data"), ("BUSINESS", "BUSINESS", "Dashboard", "business")):
+    for key_, title, first, view in (("DATA", "DATA MANAGER", "Dashboard", "data"), ("BUSINESS", "BUSINESS", "Dashboard", "business")):
         click(env, named(env, "tile_" + key_))
         assert dock.chosen == key_ and dock.title == title and names()[0] == first
         assert hub.view == view, "its first page opens right away"
         assert hub.session.project["id"] == picked, "the project stays, for Compose"
     assert hub.config_manager.config["sidebar_list"] == "BUSINESS"
-    assert not any(t["category"] == "DATA" for t in hub.tools)
+    assert hub.view == "business" and hub.tools == [] and named(env, "tools") is None, "its tools are in its own list"
 
     dock.choose("DATA")
     assert "Global Cleanup" in names()
@@ -588,6 +588,39 @@ def test_business_and_the_data_manager_at_the_bottom_are_one_switch(env):
     hub.select("WEB", False)
     assert dock.chosen == "BUSINESS" and env.tracker.selected == picked
     assert env.warnings == []
+
+
+def test_the_tools_of_business_are_in_its_list_the_groups_folded(env):
+    from qml_hub.dock import Dock
+    hub, dock = env.hub, env.hub.dock
+    names = lambda: [r["name"] for r in dock.rows]
+    pages = ["Dashboard", "Compose", "Outgoing", "Incoming", "Orders", "Companies"]
+    hub.select("BUSINESS", False)
+    QTest.qWait(40)
+    assert names() == [*pages, "Contacts", "Channels", "Inventory"]
+    click(env, named(env, "place-group-Channels"))
+    assert names() == [*pages, "Contacts", "Channels", "Webshop", "Portfolio", "HYPHEN-V", "Social post", "Inventory"]
+    click(env, named(env, "place-channel_portfolio"))
+    assert hub.frames.current.ref[2] == "channel_portfolio" == dock.active
+    click(env, named(env, "place-group-Channels"))
+    assert "Portfolio" not in names() and dock.active == "group-Channels", "you still see where you are"
+    hub.frames.current.close()
+    assert dock.active == "dashboard"
+
+    click(env, named(env, "place-group-Inventory"))
+    again = Dock(hub)                                       # FastRack starts again
+    again.put(dock.tiles)
+    assert [r["name"] for r in again.rows] == names() and names()[-2:] == ["Homebox", "InvenTree"]
+    started = []
+    hub.run_script, was = lambda *a, **k: started.append((a, k)), hub.run_script
+    try:
+        click(env, named(env, "place-homebox"))
+        click(env, named(env, "place-contacts"))
+    finally:
+        hub.run_script = was
+    assert [a for a, _k in started] == [("BUSINESS", "homebox", "INVENTORY"), ("BUSINESS", "contacts", None)]
+    click(env, named(env, "place-group-Inventory"))
+    assert names() == [*pages, "Contacts", "Channels", "Inventory"] and env.warnings == []
 
 
 def test_pressing_the_chosen_one_again_folds_its_list_away(env):
@@ -836,12 +869,12 @@ def test_log_fills_and_unfolds(env):
     assert "FastRack ready" in lines()
     env.hub.select("DATA", False)
     env.hub.refresh()
-    assert lines()[-1] == "Data map reloaded"
+    assert lines()[-1] == "Data Manager refreshed"
     env.hub.setLogOpen(True)
     QTest.qWait(80)
     env.window.grabWindow()
     root = env.window.property("footer")
-    assert items(root, lambda i: i.property("text") == "Data map reloaded")
+    assert items(root, lambda i: i.property("text") == "Data Manager refreshed")
     env.hub.setLogOpen(False)
     QTest.qWait(500)        # Data's rows are made in the background; leaving before that makes Qt warn
     assert env.warnings == []

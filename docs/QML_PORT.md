@@ -46,7 +46,9 @@ How everything has to look and work is in [UI.md](UI.md).
   no longer do anything. The logo is only a logo. All tiles are equally low, so the tools are in view without scrolling; a banner
   still takes a whole row.
 - Business and the Data Manager are at the bottom of the sidebar on every page (`dock.py`, `Dock.qml`), as one switch with the list of
-  the chosen one above it. A button opens the Dashboard or the Data map, and pressing it again folds only the list away. In Settings > Sidebar only their order, name, icon and colour count.
+  the chosen one above it. A button opens its Dashboard, and pressing it again folds only the list away. Both lists are made the same way: the name of the
+  button as title, *Dashboard* first, then the other pages and the tools. A headed group of tools (`tools_header`: Channels, Inventory) is one row that
+  folds open. Neither has a Tools list under the categories. In Settings > Sidebar only their order, name, icon and colour count.
 - A category's folder, notes and settings are buttons beside the title of its page (`Places.qml`), on every page that has them.
 - There is one Selected Project panel (`DetailsPanel.qml`), also for the Overview. The tracker has the one selected project:
   `Tracker.show_alone` selects one that needn't be in the list, and `Tracker.listing` is False while the list isn't in front, so

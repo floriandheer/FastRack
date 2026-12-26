@@ -285,7 +285,7 @@ class Business(BusinessContext, QObject):
     def places(self):
         """Its sections, also before it is opened."""
         badges = self.invoice_manager.badges if self.invoice_manager else {}
-        return [{"key": key, "name": SECTIONS[key][0], "icon": SECTIONS[key][1], "count": badges.get(key, 0)} for key in self.LEFT]
+        return [{"key": key, "name": SECTIONS[key][0], "icon": SECTIONS[key][1], "count": badges.get(key, 0), "hint": SECTIONS[key][2]} for key in self.LEFT]
 
     active = Property(str, lambda s: s.invoice_manager._active or "" if s.invoice_manager else "", notify=drawn)
     title = Property(str, lambda s: s.section.title if s.section else "Business", notify=drawn)

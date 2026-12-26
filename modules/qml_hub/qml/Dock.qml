@@ -5,6 +5,7 @@ Item {
     id: dock
     required property var hub
     required property real room                 // the height of the whole sidebar: the tiles need some of it too
+    property real spare: 0                      // what the tiles and the tools leave free of it
     property int current: -1
     readonly property var source: hub.dock
     readonly property bool low: room < 700
@@ -19,8 +20,8 @@ Item {
         objectName: "dockList"
         visible: dock.source.chosen !== ""
         title: dock.source.title; rows: dock.source.rows; active: dock.source.active; current: dock.current
-        rowHeight: dock.low ? 30 : 38
-        height: Math.min(full, Math.max(92, dock.room * 0.55 - buttons.height - 8))
+        rowHeight: 30           // low: nine rows of Business leave the tools above them in view
+        height: Math.min(full, Math.max(92, Math.max(dock.room * 0.55, dock.spare) - buttons.height - 8))
         onHinted: text => dock.hub.set_hint(text)
         onPicked: index => { dock.picked(index); dock.source.open(index, false) }
     }

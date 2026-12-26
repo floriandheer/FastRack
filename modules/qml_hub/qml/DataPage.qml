@@ -22,7 +22,7 @@ RowLayout {
         spacing: 12
         RowLayout {
             spacing: 6
-            Text { text: "Data Manager"; color: Theme.fg; font { pixelSize: 22; bold: true } }
+            Text { objectName: "dataTitle"; text: "Dashboard"; color: Theme.fg; font { pixelSize: 22; bold: true } }
             Places { hub: page.hub; compact: page.width < 1000 }
             Text { Layout.fillWidth: true; leftPadding: 8; elide: Text.ElideRight; text: "Where your data lives, and what moves it"; color: Theme.muted; font.pixelSize: 13 }
             FlatButton { text: "Refresh"; hint: page.map.scanHint; onHinted: t => page.hint(t); onClicked: page.map.rescan() }
@@ -135,7 +135,7 @@ RowLayout {
         Layout.fillHeight: true
         open: !page.hub.tracker.detailsCollapsed
         hub: page.hub; source: page.map
-        heading: "SELECTED DATASET"; nothing: "Select a dataset in the map"
+        heading: "SELECTED DATASET"; nothing: "Select a dataset in the list"
         chosen: !!page.p.key; about: page.p.sub || ""
         onKeysFree: page.touched()
         Heading { text: "WHERE IT LIVES" }
