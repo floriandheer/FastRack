@@ -27,6 +27,18 @@ RowLayout {
         view.positionViewAtIndex(target, box.gridView ? GridView.Contain : ListView.Contain)
     }
     function activate() { box.activate(box.selected) }
+    // A new quick project: its name here, or files dropped anywhere on the page.
+    property var waiting: []                    // what was dropped and still needs a name
+    function askName() { newName.forceActiveFocus(); newName.selectAll() }
+    function take(urls) {
+        const files = box.dropped(urls)
+        if (!files.length) return
+        const name = box.nameFor(files)
+        if (name) box.create(name, files)
+        else { waiting = files; askName() }
+    }
+    function make() { if (!box.create(newName.text, waiting)) return; waiting = []; newName.clear(); filter.clear(); touched() }
+    Connections { target: page.box; function onNameAsked() { if (page.box.wasAsked()) Qt.callLater(page.askName) } }
     function search() { filter.forceActiveFocus(); filter.selectAll() }
     function more(point) { if (point) panel.pointer = point; panel.openMore(!!point) }
     function refresh() { box.reload() }
@@ -42,117 +54,142 @@ RowLayout {
         note.text = p.note || ""
         if (old) box.saveNote(old, text)
     }
-    Component.onCompleted: { sync(); loadNote() }
+    Component.onCompleted: { sync(); loadNote(); if (box.wasAsked()) Qt.callLater(askName) }
     Component.onDestruction: flushNote()
     Shortcut { sequence: "Alt+Up"; onActivated: page.box.up() }
     Shortcut { sequence: "Ctrl+E"; onActivated: page.box.reveal(page.box.selected) }
     Shortcut { sequence: "Ctrl+S"; onActivated: page.flushNote() }
 
-    ColumnLayout {
+    Item {
+        id: main
         Layout.fillWidth: true
         Layout.fillHeight: true
-        Layout.margins: 20
-        spacing: 12
-        RowLayout {
-            spacing: 8
-            Text { text: "Sandbox"; color: Theme.fg; font { pixelSize: 22; bold: true } }
-            Places { hub: page.hub; compact: page.width < 1000 }
-            Text { Layout.fillWidth: true; elide: Text.ElideRight; text: page.box.countText; color: Theme.muted; font.pixelSize: 13 }
-            Field { id: filter; Layout.fillWidth: true; Layout.minimumWidth: 70; Layout.maximumWidth: 260; placeholderText: "Filter by name, tag or note  ( / )"; onTextEdited: page.box.setFilter(text)
-                    Keys.onEscapePressed: { clear(); page.box.setFilter(""); page.touched() } Keys.onReturnPressed: page.touched(); Keys.onDownPressed: page.touched() }
-            SizeSlider { from: page.box.gridView ? 100 : 80; to: page.box.gridView ? 225 : 200
-                     value: page.box.gridView ? page.box.gridScale : page.box.listScale; onMoved: page.box.setView(page.box.gridView ? "grid_scale" : "list_scale", Math.round(value)) }
-            ViewButton { hub: page.hub; gridView: page.box.gridView; onClicked: page.toggleView() }
-        }
-        Row {
-            visible: page.box.gridView && !page.box.filtering
-            spacing: 4
-            Repeater {
-                model: page.box.crumbs
-                FlatButton { required property var modelData; text: modelData.name; base: Theme.bg; onClicked: page.box.enter(modelData.path) }
+        DropArea { anchors.fill: parent; onDropped: drop => { if (drop.hasUrls) { drop.accept(Qt.CopyAction); page.take(drop.urls) } } }
+        ColumnLayout {
+            anchors { fill: parent; margins: 20 }
+            spacing: 12
+            RowLayout {
+                spacing: 8
+                Text { text: "Sandbox"; color: Theme.fg; font { pixelSize: 22; bold: true } }
+                Places { hub: page.hub; compact: page.width < 1000 }
+                Text { Layout.fillWidth: true; elide: Text.ElideRight; text: page.box.countText; color: Theme.muted; font.pixelSize: 13 }
+                Field { id: filter; Layout.fillWidth: true; Layout.minimumWidth: 70; Layout.maximumWidth: 260; placeholderText: "Filter by name, tag or note  ( / )"; onTextEdited: page.box.setFilter(text)
+                        Keys.onEscapePressed: { clear(); page.box.setFilter(""); page.touched() } Keys.onReturnPressed: page.touched(); Keys.onDownPressed: page.touched() }
+                SizeSlider { visible: main.width >= 520; from: page.box.gridView ? 100 : 80; to: page.box.gridView ? 225 : 200
+                         value: page.box.gridView ? page.box.gridScale : page.box.listScale; onMoved: page.box.setView(page.box.gridView ? "grid_scale" : "list_scale", Math.round(value)) }
+                ViewButton { hub: page.hub; gridView: page.box.gridView; onClicked: page.toggleView() }
             }
-        }
-        Item {
-            Layout.fillWidth: true; Layout.fillHeight: true
-            Text { visible: page.box.rows.count === 0; y: 30; anchors.horizontalCenter: parent.horizontalCenter; color: Theme.muted; font.pixelSize: 13
-                   text: page.box.missing ? "Folder not found: " + page.box.root : page.box.filtering ? "No matches" : "This folder is empty" }
-            GridView {
-                id: grid
-                readonly property real card: 120 * page.box.gridScale / 100
-                readonly property int columns: Math.max(1, Math.floor(width / cellWidth))
-                anchors.fill: parent
-                visible: page.box.gridView; model: visible ? page.box.rows : null
-                onModelChanged: page.sync()
-                cellWidth: card + 12; cellHeight: card * 0.9 + 12
-                clip: true; reuseItems: true; currentIndex: -1; highlightFollowsCurrentItem: false
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar {}
-                delegate: Rectangle {       // no card around it: only the hovered and the selected one have a background
-                    id: cell
-                    required property int index
-                    required property string path
-                    required property string name
-                    required property string icon
-                    required property color tint
-                    required property string version
-                    required property string tags
-                    required property string sub
-                    required property bool note
-                    readonly property real unit: width / 120
-                    width: grid.card; height: grid.card * 0.9
-                    radius: 8
-                    color: GridView.isCurrentItem ? Theme.picked : cellArea.containsMouse ? Theme.raised : "transparent"
-                    border { width: GridView.isCurrentItem ? 2 : 0; color: Theme.accent }
-                    Glyph { anchors.horizontalCenter: parent.horizontalCenter; text: cell.icon; color: Theme.tint(cell.tint); size: 44 * cell.unit }
-                    Text { anchors { right: parent.right; rightMargin: 3; top: parent.top; topMargin: 7 } text: cell.version + (cell.note ? " \u270e" : ""); color: Theme.muted; font.pixelSize: 9 * cell.unit }
-                    Text { id: label; x: 6; y: 61 * cell.unit; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WrapAtWordBoundaryOrAnywhere; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: cell.name; color: Theme.fg; font { pixelSize: 10.5 * cell.unit; bold: true } }
-                    Text { x: 6; width: parent.width - 12; anchors.top: label.bottom; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: cell.tags || cell.sub; color: Theme.muted; font.pixelSize: 9 * cell.unit }
-                    MouseArea {
-                        id: cellArea
-                        anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        onClicked: m => { page.touched(); page.box.select(cell.path); if (m.button === Qt.RightButton) page.more(mapToItem(null, m.x, m.y)) }
-                        onDoubleClicked: m => { if (m.button === Qt.LeftButton) page.box.activate(cell.path) }
-                    }
+            Field {
+                id: newName
+                objectName: "newQuick"
+                Layout.fillWidth: true; implicitHeight: 40; leftPadding: 42; rightPadding: 90
+                placeholderText: page.waiting.length ? "Name for " + (page.waiting.length === 1 ? "this file" : "these " + page.waiting.length + " files") : "Name a new quick project, or drop files here"
+                onAccepted: page.make()
+                Keys.onEscapePressed: { clear(); page.waiting = []; page.touched() }
+                Keys.onDownPressed: page.touched()
+                Glyph { x: 13; anchors.verticalCenter: parent.verticalCenter; text: "\u2795"; size: 14; color: Theme.muted }
+                Text { anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
+                       text: page.waiting.length ? page.waiting.length + (page.waiting.length === 1 ? " file" : " files") : newName.activeFocus ? "Enter" : Theme.keys("Ctrl+N"); color: Theme.dim; font.pixelSize: 12 }
+            }
+            Row {
+                visible: page.box.gridView && !page.box.filtering
+                spacing: 4
+                Repeater {
+                    model: page.box.crumbs
+                    FlatButton { required property var modelData; text: modelData.name; base: Theme.bg; onClicked: page.box.enter(modelData.path) }
                 }
             }
-            ListView {
-                id: list
-                readonly property real unit: page.box.listScale / 100
-                anchors.fill: parent
-                visible: !page.box.gridView; model: visible ? page.box.rows : null
-                onModelChanged: page.sync()
-                clip: true; reuseItems: true; currentIndex: -1
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: ScrollBar {}
-                delegate: Rectangle {
-                    id: line
-                    required property int index
-                    required property string path
-                    required property string name
-                    required property string icon
-                    required property color tint
-                    required property string version
-                    required property string tags
-                    required property string sub
-                    required property bool note
-                    required property bool folder
-                    required property bool open
-                    required property int depth
-                    width: ListView.view.width; height: 32 * list.unit; radius: 6
-                    color: ListView.isCurrentItem ? Theme.picked : lineArea.containsMouse ? Theme.hover : "transparent"
-                    MouseArea {
-                        id: lineArea
-                        anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
-                        onClicked: m => { page.touched(); page.box.select(line.path); if (m.button === Qt.RightButton) page.more(mapToItem(null, m.x, m.y)) }
-                        onDoubleClicked: m => { if (m.button === Qt.LeftButton) page.box.activate(line.path) }
+            Item {
+                Layout.fillWidth: true; Layout.fillHeight: true
+                Text { visible: page.box.rows.count === 0; y: 30; anchors.horizontalCenter: parent.horizontalCenter; color: Theme.muted; font.pixelSize: 13
+                       text: page.box.missing ? "Folder not found: " + page.box.root : page.box.filtering ? "No matches" : "This folder is empty" }
+                GridView {
+                    id: grid
+                    readonly property real card: 120 * page.box.gridScale / 100
+                    readonly property int columns: Math.max(1, Math.floor(width / cellWidth))
+                    anchors.fill: parent
+                    visible: page.box.gridView; model: visible ? page.box.rows : null
+                    onModelChanged: page.sync()
+                    cellWidth: card + 12; cellHeight: card * 0.9 + 12
+                    clip: true; reuseItems: true; currentIndex: -1; highlightFollowsCurrentItem: false
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+                    delegate: Rectangle {       // no card around it: only the hovered and the selected one have a background
+                        id: cell
+                        required property int index
+                        required property string path
+                        required property string name
+                        required property string icon
+                        required property color tint
+                        required property string version
+                        required property string tags
+                        required property string sub
+                        required property bool note
+                        readonly property real unit: width / 120
+                        width: grid.card; height: grid.card * 0.9
+                        radius: 8
+                        color: GridView.isCurrentItem ? Theme.picked : cellArea.containsMouse ? Theme.raised : "transparent"
+                        border { width: GridView.isCurrentItem ? 2 : 0; color: Theme.accent }
+                        Glyph { anchors.horizontalCenter: parent.horizontalCenter; text: cell.icon; color: Theme.tint(cell.tint); size: 44 * cell.unit }
+                        Text { anchors { right: parent.right; rightMargin: 3; top: parent.top; topMargin: 7 } text: cell.version + (cell.note ? " \u270e" : ""); color: Theme.muted; font.pixelSize: 9 * cell.unit }
+                        Text { id: label; x: 6; y: 61 * cell.unit; width: parent.width - 12; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WrapAtWordBoundaryOrAnywhere; maximumLineCount: 2; elide: Text.ElideRight; textFormat: Text.PlainText; text: cell.name; color: Theme.fg; font { pixelSize: 10.5 * cell.unit; bold: true } }
+                        Text { x: 6; width: parent.width - 12; anchors.top: label.bottom; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: cell.tags || cell.sub; color: Theme.muted; font.pixelSize: 9 * cell.unit }
+                        MouseArea {
+                            id: cellArea
+                            anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onClicked: m => { page.touched(); page.box.select(cell.path); if (m.button === Qt.RightButton) page.more(mapToItem(null, m.x, m.y)) }
+                            onDoubleClicked: m => { if (m.button === Qt.LeftButton) page.box.activate(cell.path) }
+                        }
                     }
-                    Text { x: 8 + line.depth * 20; anchors.verticalCenter: parent.verticalCenter; visible: line.folder; text: line.open ? "\u25be" : "\u25b8"; color: Theme.muted; font.pixelSize: 15 * list.unit
-                           MouseArea { anchors { fill: parent; margins: -7 } onClicked: page.box.fold(line.path, !line.open) } }
-                    Glyph { id: glyph; x: 26 + line.depth * 20; anchors.verticalCenter: parent.verticalCenter; text: line.icon; color: Theme.tint(line.tint); size: 14 * list.unit }
-                    Text { x: glyph.x + 26 * list.unit; width: parent.width * 0.62 - x; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideMiddle; textFormat: Text.PlainText
-                           text: line.name + (line.note ? "  \u270e" : "") + (line.sub ? "    " + line.sub : ""); color: Theme.fg; font.pixelSize: 13 * list.unit }
-                    Text { x: parent.width * 0.64; anchors.verticalCenter: parent.verticalCenter; text: line.version; color: Theme.muted; font.pixelSize: 12 * list.unit }
-                    Text { x: parent.width * 0.72; width: parent.width * 0.27; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: line.tags; color: Theme.accent; font.pixelSize: 12 * list.unit }
+                }
+                ListView {
+                    id: list
+                    readonly property real unit: page.box.listScale / 100
+                    anchors.fill: parent
+                    visible: !page.box.gridView; model: visible ? page.box.rows : null
+                    onModelChanged: page.sync()
+                    clip: true; reuseItems: true; currentIndex: -1
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+                    section { property: "part"; delegate: Heading { required property string section; visible: !!section; text: section; topPadding: 6; bottomPadding: 6; height: section ? implicitHeight : 0 } }
+                    delegate: Rectangle {
+                        id: line
+                        required property bool quick
+                        required property string about
+                        required property string doing
+                        required property bool old
+                        required property int index
+                        required property string path
+                        required property string name
+                        required property string icon
+                        required property color tint
+                        required property string version
+                        required property string tags
+                        required property string sub
+                        required property bool note
+                        required property bool folder
+                        required property bool open
+                        required property int depth
+                        width: ListView.view.width; height: (quick ? 58 : 32) * list.unit; radius: 6
+                        color: ListView.isCurrentItem ? Theme.picked : lineArea.containsMouse ? Theme.hover : quick ? Theme.raised : "transparent"
+                        border { width: quick ? 2 : 0; color: Theme.bg }       // a little room between them
+                        MouseArea {
+                            id: lineArea
+                            anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onClicked: m => { page.touched(); page.box.select(line.path); if (m.button === Qt.RightButton) page.more(mapToItem(null, m.x, m.y)) }
+                            onDoubleClicked: m => { if (m.button === Qt.LeftButton) page.box.activate(line.path) }
+                        }
+                        Text { x: 8 + line.depth * 20; anchors.verticalCenter: parent.verticalCenter; visible: line.folder; text: line.open ? "\u25be" : "\u25b8"; color: Theme.muted; font.pixelSize: 15 * list.unit
+                               MouseArea { anchors { fill: parent; margins: -7 } onClicked: page.box.fold(line.path, !line.open) } }
+                        Rectangle { visible: line.quick; anchors.centerIn: glyph; width: 40 * list.unit; height: width; radius: 8; color: Qt.alpha(line.tint, 0.15) }
+                        Glyph { id: glyph; x: line.quick ? 30 + 11 * list.unit : 26 + line.depth * 20; anchors.verticalCenter: parent.verticalCenter; text: line.icon; color: Theme.tint(line.tint); size: (line.quick ? 18 : 14) * list.unit }
+                        Text { x: glyph.x + (line.quick ? 47 : 26) * list.unit; width: parent.width * (line.quick ? line.width >= 420 ? 0.48 : 0.98 : 0.62) - x; anchors { verticalCenter: parent.verticalCenter; verticalCenterOffset: line.about ? -9 * list.unit : 0 } elide: Text.ElideMiddle; textFormat: Text.PlainText
+                               text: line.name + (line.note ? "  \u270e" : "") + (line.sub ? "    " + line.sub : ""); color: Theme.fg; font { pixelSize: 13 * list.unit; weight: line.quick ? Font.DemiBold : Font.Normal } }
+                        Text { visible: line.about !== ""; x: glyph.x + 47 * list.unit; anchors { verticalCenter: parent.verticalCenter; verticalCenterOffset: 9 * list.unit } text: line.about; color: Theme.muted; font.pixelSize: 12 * list.unit }
+                        Text { visible: line.quick && line.width >= 420; x: parent.width * 0.5; width: parent.width * (line.tags ? 0.21 : 0.49); anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideMiddle; textFormat: Text.PlainText; text: line.doing; color: line.old ? Theme.warning : Theme.muted; font.pixelSize: 13 * list.unit }
+                        Text { x: parent.width * 0.64; anchors.verticalCenter: parent.verticalCenter; text: line.version; color: Theme.muted; font.pixelSize: 12 * list.unit }
+                        Text { x: parent.width * 0.72; width: parent.width * 0.27; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: line.tags; color: Theme.accent; font.pixelSize: 12 * list.unit }
+                    }
                 }
             }
         }
@@ -165,6 +202,7 @@ RowLayout {
         hub: page.hub; source: page.box
         heading: "SELECTED ITEM"; nothing: "Select a file or folder to see its details."
         chosen: !!page.p.path
+        about: page.p.about || ""
         onKeysFree: page.touched()
         PathRow { label: ""; path: page.p.path || ""; onClicked: page.box.reveal(path); onRightClicked: page.hub.copy(path) }
         Heading { text: "TAGS" }

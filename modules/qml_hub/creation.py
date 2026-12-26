@@ -144,12 +144,14 @@ class Creation(QObject):
     changed = Signal()          # which form is open
     fieldsChanged = Signal()
     created = Signal(object)
+    broughtAlong = Signal(str, object)      # the quick project it was made from, and the new project
 
     def __init__(self, tracker):
         super().__init__()
         self._tracker, self._category, self._subtypes, self._form = tracker, "", [], None
         self._subtype = ""
         self._names = []
+        self._bring = ""
 
     LAST_KIND = "new_project_kinds"          # in the settings: {category: the kind made there last}
     KEPT = ("client", "project", "date", "sandbox")     # what stays when you choose another kind
@@ -159,7 +161,7 @@ class Creation(QObject):
         """The form, on the kind you made last in this category."""
         self._category = category
         self._subtypes = list(get_subtypes_for_category(category))
-        self._form, self._subtype = None, ""
+        self._form, self._subtype, self._bring = None, "", ""
         contacts_resolver.invalidate_cache()         # Business may have changed them
         self._names = self._known_clients(category)
         last = (self._tracker.settings.get(self.LAST_KIND) or {}).get(category)
@@ -199,12 +201,21 @@ class Creation(QObject):
         if self._tracker.register_created(data):
             settings = self._tracker.settings
             settings.set(self.LAST_KIND, {**(settings.get(self.LAST_KIND) or {}), self._category: self._subtype})
+            bring = self._bring
             self.cancel()
             self.created.emit(data)
+            if bring:
+                self.broughtAlong.emit(bring, data)
+
+    def bring(self, path, name):
+        """The form that is open is for this quick project of the Sandbox."""
+        self._bring = path
+        self.set("activity" if self.kind == "photo" else "project", name)
+        self.changed.emit()
 
     @Slot()
     def cancel(self):
-        self._category, self._subtypes, self._form, self._subtype = "", [], None, ""
+        self._category, self._subtypes, self._form, self._subtype, self._bring = "", [], None, "", ""
         self.changed.emit()
 
     @Slot(str, "QVariant")

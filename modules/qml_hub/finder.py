@@ -325,6 +325,9 @@ class Finder(QObject):
             out.append(Entry(FOLDER, "Notes", f"{name} notes", lambda key=key: hub.open_note(key), icon="\U0001f4dd", color=color))
             if has_settings(key):
                 out.append(Entry(SETTINGS, "Settings", f"{name} settings", lambda key=key: hub.openSettings(key), icon="\u2699", color=color))
+        if "SANDBOX" in hub._keys:
+            out.append(Entry(NEW, "New project", "New quick project", hub.new_quick, about="Sandbox", icon="\u2795", color=self._color("SANDBOX"),
+                             more="small temporary sandbox create add", text="Only a name: no client, category or steps", does="give it a name"))
         out.append(Entry(FOLDER, "Folder", "Logs folder", hub.openLogs, icon="\U0001f4c2", text="What FastRack and its tools wrote down (Ctrl+L)"))
         return out
 

@@ -5,6 +5,21 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.25.0] - 2026-12-26
+
+### Added
+- **Quick projects in the Sandbox**, for small and temporary things. Give one a name (Ctrl+N in the Sandbox, or *New quick project* in
+  Ctrl+K) and press Enter: that makes a folder with today's date in `_Sandbox`. It has no client, category or steps. Files dropped
+  on the page are copied into a new one, and a folder keeps its own name; the originals stay where they are.
+- The green button of a quick project opens the work file you saved last. *Make it a project...* opens the form of a real project, and moves
+  its files into that project's folder, in `From_Sandbox`. *Throw away...* asks first, and moves the folder to the Recycle Bin.
+- One that wasn't touched for a month says so in the list. Nothing is thrown away by itself.
+
+### Changed
+- **Overview and Sandbox are one switch**, with the look of *Business* and *Data Manager* at the bottom.
+- The Sandbox lists the quick projects first, the one you worked on last at the top. Other files and folders are below them, as before.
+- The Sandbox reads its folder again when you come back to FastRack from another program.
+
 ## [0.24.0] - 2026-12-26
 
 ### Changed

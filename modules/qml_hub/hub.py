@@ -10,6 +10,7 @@ from PySide6.QtGui import QGuiApplication
 
 import folder_structure_extensions.photo as photo_extension
 import pipeline_layout
+import quick_projects
 from category_settings import has_settings as has_category_settings
 from hub_commands import HubCommands
 from pipeline_categories import CATEGORIES, apply_label_overrides
@@ -32,7 +33,7 @@ from .creation import Creation
 from .datamap import DataMap
 from .dock import BELOW, Dock
 from .finder import Finder
-from .forms import Forms
+from .forms import Forms, choices
 from .frames import Frames, has_frame
 from .jobs import Jobs
 from .overview import ALL, Overview
@@ -100,6 +101,9 @@ class Hub(HubCommands, QObject):
         self._sandbox = Sandbox(join_native_path(self.settings.get_work_drive(), "_Sandbox"), self.update_status, self.root)
         self._sandbox.copy_text = self.copy
         self._forms = Forms(self)
+        self._sandbox.ask, self._sandbox.make_real = self._dialogs.ask, self._make_real
+        self._creation.broughtAlong.connect(self._sandbox.bring)
+        self._sandbox.brought.connect(self._tracker.refresh_progress)
         self._data_map = DataMap(self.root, self._forms, self.update_status, self.run_script, self._launch_data_app,
                                  self._app_names, all_tool_refs, self.settings.get_mapped_software_path,
                                  workstation_app_folders, self.settings.get_mapped_hardware_path, scan=live)
@@ -246,14 +250,14 @@ class Hub(HubCommands, QObject):
         names = {key: pipeline_layout.section_items(layout, key) for key in ("categories", "operations")}
         top = [n for n in ON_TOP if any(n in section for section in names.values())]       # not when removed in Settings
 
-        def tile(n, slim=False):
+        def tile(n):
             return {"key": n.upper(), "name": PIPELINE_CATEGORIES[n.upper()]["name"],
                     "icon": PIPELINE_CATEGORIES[n.upper()]["icon"], "color": CATEGORIES[n]["color"],
-                    "shortcut": self.CATEGORY_SHORTCUTS.get(n.upper(), ""), "slim": slim,
-                    "banner": not slim and pipeline_layout.item_style(layout, n) == pipeline_layout.STYLE_BANNER}
-        self._sidebar = [{"title": "", "items": [tile(n, slim=True) for n in top]}]
+                    "shortcut": self.CATEGORY_SHORTCUTS.get(n.upper(), ""), 
+                    "banner": n not in ON_TOP and pipeline_layout.item_style(layout, n) == pipeline_layout.STYLE_BANNER}
+        self._sidebar = [{"key": "top", "title": "", "items": [tile(n) for n in top]}]
         for key, section in names.items():
-            self._sidebar.append({"title": pipeline_layout.section_title(layout, key), "items": [
+            self._sidebar.append({"key": key, "title": pipeline_layout.section_title(layout, key), "items": [
                 tile(n) for n in section if n not in ON_TOP and n.upper() not in BELOW and n.upper() in PIPELINE_CATEGORIES]})
         below = [tile(n) for section in names.values() for n in section if n.upper() in BELOW]
         self._tiles = [i["key"] for s in self._sidebar for i in s["items"]]
@@ -584,11 +588,16 @@ class Hub(HubCommands, QObject):
             self._overview.refresh()
         else:
             self._tracker.sites.refresh()
+        if self.view == "sandbox":
+            self._sandbox.refresh()         # a file was saved in another program
 
     # ----- projects
 
     @Slot()
     def newProject(self):
+        if self.view == "sandbox":
+            self.new_quick()
+            return
         creative = [k for k in self.session.categories if k in CREATIVE_CATEGORIES]
         if len(creative) == 1:
             self._frames.leave()
@@ -601,6 +610,29 @@ class Hub(HubCommands, QObject):
         self.newProject()
         if subtype:
             self._creation.choose(subtype)
+
+    def new_quick(self):
+        """The Sandbox, with the keys in the field for the name of a quick project."""
+        self._frames.leave()
+        if self.view != "sandbox":
+            self.select("SANDBOX", False)
+        self._sandbox.new_quick()
+
+    def _make_real(self, path, info):
+        """A quick project becomes a real one: which category, and then its form."""
+        keys = [k for k in self._keys if k in CREATIVE_CATEGORIES]
+        if not keys:
+            return
+        likely = quick_projects.category_of(info)
+        name = quick_projects.title(path)
+        action, values = self._forms.ask({
+            "title": f"Make {name} a project", "sub": "Next comes the form of a new project. Its files go along when that is made.", "save": "Next",
+            "fields": [{"name": "category", "label": "Category", "kind": "pick", "choices": choices((k, PIPELINE_CATEGORIES[k]["name"]) for k in keys)}],
+            "values": {"category": next((k for k in keys if CREATIVE_CATEGORIES[k]["category_key"] == likely), keys[0])}})
+        if action == "save" and values.get("category") in keys:
+            self.new_project(values["category"])
+            if self._creation.ready:
+                self._creation.bring(path, name)
 
     def _project_created(self, _data):
         self.selectionChanged.emit()

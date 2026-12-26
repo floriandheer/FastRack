@@ -41,7 +41,10 @@ How everything has to look and work is in [UI.md](UI.md).
 - The project browser has one layout for every category (not Overview and Sandbox): `cards.py` says what a project shows,
   `ProjectCard.qml` draws it in the grid and `ProjectRow.qml` in the timeline, both under a heading per year or client. A
   category only differs in its icons, names and colour, which are in `pipeline_categories.py` (each Physical kind has its own).
-- Overview and Sandbox are side by side at the top of the sidebar, above the sections, because they are about every category
+- A quick project (`quick_projects.py`) is a folder right in `_Sandbox` with a date in front of its name; nothing else is stored about it. What the
+  list says about one is read on a thread (`Sandbox._look`). A project with the Sandbox box ticked in its form is something else: that is a
+  real project, in the `_Sandbox` folder of its category.
+- Overview and Sandbox are one switch at the top of the sidebar (`SwitchBar.qml`, also used by `Dock.qml`), because they are about every category
   (`ON_TOP` in `hub.py`). Settings > Sidebar can rename, recolour or remove them; their place and button style there
   no longer do anything. The logo is only a logo. All tiles are equally low, so the tools are in view without scrolling; a banner
   still takes a whole row.
