@@ -5,6 +5,29 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.3] - 2026-12-26
+
+### Changed
+- The button for the grid and the list is a square.
+
+## [0.23.2] - 2026-12-26
+
+### Changed
+- **The list has one size everywhere again**, also in Photo, where it looks like any other. Only the grid of photo covers keeps a
+  size of its own.
+
+## [0.23.1] - 2026-12-26
+
+### Changed
+- **The button for the grid and the list is an icon**, in the project browser and in the Sandbox. It shows the view that a press
+  gives, and changes with it. Its name shows in the bottom bar under the mouse.
+
+## [0.23.0] - 2026-12-25
+
+### Changed
+- **Photo has its own size slider.** With only *Photo* open, the slider above the projects sets the size of the photo covers, and of
+  the lines in the list, without changing the other categories. Both sizes are remembered, and start as they were.
+
 ## [0.22.2] - 2026-12-25
 
 ### Changed

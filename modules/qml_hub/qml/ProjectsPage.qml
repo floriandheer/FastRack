@@ -66,7 +66,7 @@ ColumnLayout {
             value: page.gridView ? page.tracker.cardWidth : page.tracker.listScale
             onMoved: page.tracker.setSetting(page.gridView ? "card_width" : "list_scale", Math.round(value))
         }
-        FlatButton { text: page.gridView ? "List" : "Grid"; onClicked: page.tracker.setSetting("view_mode", page.gridView ? "list" : "grid") }
+        ViewButton { hub: page.hub; gridView: page.gridView; onClicked: page.tracker.setSetting("view_mode", page.gridView ? "list" : "grid") }
     }
     Flow {                          // the filters: one choice each. The keys 1 to 7 are in this order
         Layout.fillWidth: true

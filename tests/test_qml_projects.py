@@ -78,7 +78,8 @@ def many(env):
 @pytest.fixture
 def grid(env, many):
     env.tracker.setSetting("view_mode", "grid")
-    env.tracker.setSetting("card_width", 260)
+    for key in ("card_width", "photo_card_width"):      # Photo has its own
+        env.tracker.setSetting(key, 260)
     env.hub.select("VISUAL", False)
     env.tracker.setSearch("Y202")
     QTest.qWait(80)
@@ -88,7 +89,8 @@ def grid(env, many):
     yield env.tracker
     env.tracker.sort_column, env.tracker.sort_reverse = "date", True
     env.tracker.setSearch("")
-    env.tracker.setSetting("card_width", 340)
+    for key in ("card_width", "photo_card_width"):
+        env.tracker.setSetting(key, 340)
     env.tracker.setSetting("view_mode", "list")
     assert env.warnings == []
 
@@ -392,4 +394,72 @@ def test_photo_projects_show_their_cover(env):
         assert not env.tracker.showCovers and row()["picture"]
     finally:
         env.tracker.setSetting("view_mode", "list")
+    assert env.warnings == []
+
+
+def test_photo_has_its_own_size_of_the_covers(env, grid):
+    w, t = env.window, env.tracker
+    slider = lambda: next(i for i in items(w.contentItem(), lambda i: i.metaObject().className().startswith("SizeSlider")) if i.isVisible())
+    try:
+        t.setSetting("card_width", 300)
+        env.hub.select("PHOTO", False)
+        t.setSetting("card_width", 500)
+        QTest.qWait(60)
+        assert t.cardWidth == slider().property("value") == 500
+        wide = on_screen(env)[0][2][0].width()
+        env.hub.select("VISUAL", False)
+        QTest.qWait(60)
+        assert t.cardWidth == slider().property("value") == 300 and on_screen(env)[0][2][0].width() < wide
+        env.hub.select("PHOTO", True)           # both open: cards like the others, so their size
+        assert not t.showCovers and t.cardWidth == 300
+        kept = type(t.settings)()               # as after a restart
+        assert (kept.get("card_width"), kept.get("photo_card_width")) == (300, 500)
+        env.hub.select("PHOTO", False)          # its list is like any other
+        t.setSetting("view_mode", "list")
+        t.setSetting("list_scale", 115)
+        env.hub.select("VISUAL", False)
+        QTest.qWait(60)
+        assert t.listScale == slider().property("value") == 115
+    finally:
+        env.hub.select("VISUAL", False)
+        t.setSetting("list_scale", 100)
+        t.settings.set("photo_card_width", 340)
+    assert env.warnings == []
+
+
+def test_photo_starts_with_the_size_it_had(env):
+    from project_commands import TrackerSettings
+    path = TrackerSettings().settings_path
+    before = path.read_text(encoding="utf-8")
+    try:
+        path.write_text(json.dumps({"card_width": 420}), encoding="utf-8")      # from before Photo had its own
+        settings = TrackerSettings()
+        assert settings.get("photo_card_width") == 420
+        settings.set("card_width", 280)             # the others move first: Photo stays
+        assert TrackerSettings().get("photo_card_width") == 420
+    finally:
+        path.write_text(before, encoding="utf-8")
+
+
+@pytest.mark.parametrize("place", ["VISUAL", "SANDBOX"])
+def test_the_view_button_is_an_icon_that_switches(env, place):
+    env.hub.select(place, False)
+    QTest.qWait(60)
+    view = env.tracker if place == "VISUAL" else env.hub.sandbox
+    button = lambda: next(i for i in items(env.window.contentItem(), lambda i: i.objectName() == "viewButton") if i.isVisible())
+    icons = set()
+    try:
+        for _ in range(2):
+            grid = view.gridView
+            assert button().property("text") == "" and button().property("icon") == ("list" if grid else "grid")
+            mark = next(i for i in items(button(), lambda i: i.metaObject().className().startswith("Glyph")))
+            assert button().width() == button().height() and abs(mark.x() + mark.width() / 2 - button().width() / 2) <= 0.5
+            icons.add(button().property("icon"))
+            click(env, button())
+            QTest.qWait(60)
+            assert view.gridView != grid
+        assert icons == {"grid", "list"}
+    finally:
+        env.hub.select("VISUAL", False)
+        env.hub.set_hint("")
     assert env.warnings == []

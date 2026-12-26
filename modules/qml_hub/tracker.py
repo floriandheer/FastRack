@@ -205,7 +205,10 @@ class Tracker(ProjectCommands, QObject):
     # ----- the list
 
     def set_categories(self, names):
+        photo = self.showCovers
         self.selected_categories = {n for n in names if n}
+        if self.showCovers != photo:
+            self.settingsChanged.emit()         # the size of its cards is its own
         if self.selected_categories != {"Physical"}:
             self.filter_physical_subtype.set("all")
         self.refresh_project_list()
@@ -391,9 +394,14 @@ class Tracker(ProjectCommands, QObject):
         self.sort_column = column
         self.refresh_project_list()
 
+    def _size_key(self, key):
+        """Photo's cards are covers, so it remembers its own size of them. Its list is like any other."""
+        return "photo_card_width" if self.showCovers and key == "card_width" else key
+
     @Slot(str, "QVariant")
     def setSetting(self, key, value):
-        if key in ("view_mode", "card_width", "list_scale", "details_collapsed") and self.settings.get(key) != value:
+        key = self._size_key(key)
+        if key in ("view_mode", "card_width", "list_scale", "photo_card_width", "details_collapsed") and self.settings.get(key) != value:
             self.settings.set(key, value)
             if key == "view_mode":
                 self._draw()
@@ -783,6 +791,6 @@ class Tracker(ProjectCommands, QObject):
     canCreate = Property(bool, lambda s: len(s.selected_categories) == 1, notify=listChanged)
     gridView = Property(bool, lambda s: s.settings.get("view_mode", "list") == "grid", notify=settingsChanged)
     showCovers = Property(bool, lambda s: s.selected_categories == {"Photo"}, notify=listChanged)
-    cardWidth = Property(int, lambda s: int(s.settings.get("card_width", 340)), notify=settingsChanged)     # at least
+    cardWidth = Property(int, lambda s: int(s.settings.get(s._size_key("card_width"), 340)), notify=settingsChanged)     # at least
     listScale = Property(int, lambda s: int(s.settings.get("list_scale", 100)), notify=settingsChanged)
     detailsCollapsed = Property(bool, lambda s: bool(s.settings.get("details_collapsed", False)), notify=settingsChanged)

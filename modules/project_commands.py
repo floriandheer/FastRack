@@ -87,6 +87,7 @@ class TrackerSettings:
     DEFAULT_SETTINGS = {
         "view_mode": "list",
         "list_scale": 100,
+        "card_width": 340,
         "grid_scale": 100,
         "filter_statuses": ["active"],
         "file_manager": "",  # Empty = system default, or path like "C:\\Program Files\\fman\\fman.exe"
@@ -102,7 +103,9 @@ class TrackerSettings:
         try:
             loaded = read_json(self.settings_path, default=dict, valid=lambda d: isinstance(d, dict))
             # Merge with defaults to handle new settings
-            return {**self.DEFAULT_SETTINGS, **loaded}
+            settings = {**self.DEFAULT_SETTINGS, **loaded}
+            settings.setdefault("photo_card_width", settings["card_width"])     # Photo's own size starts as the one it had
+            return settings
         except Exception as e:
             logger.warning(f"Failed to load tracker settings: {e}")
         return self.DEFAULT_SETTINGS.copy()
