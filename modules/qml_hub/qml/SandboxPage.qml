@@ -62,7 +62,7 @@ RowLayout {
                     Keys.onEscapePressed: { clear(); page.box.setFilter(""); page.touched() } Keys.onReturnPressed: page.touched(); Keys.onDownPressed: page.touched() }
             SizeSlider { from: page.box.gridView ? 100 : 80; to: page.box.gridView ? 225 : 200
                      value: page.box.gridView ? page.box.gridScale : page.box.listScale; onMoved: page.box.setView(page.box.gridView ? "grid_scale" : "list_scale", Math.round(value)) }
-            FlatButton { text: page.box.gridView ? "List" : "Grid"; onClicked: page.toggleView() }
+            ViewButton { hub: page.hub; gridView: page.box.gridView; onClicked: page.toggleView() }
         }
         Row {
             visible: page.box.gridView && !page.box.filtering

@@ -438,3 +438,25 @@ def test_photo_starts_with_the_size_it_had(env):
         assert TrackerSettings().get("photo_card_width") == 420
     finally:
         path.write_text(before, encoding="utf-8")
+
+
+@pytest.mark.parametrize("place", ["VISUAL", "SANDBOX"])
+def test_the_view_button_is_an_icon_that_switches(env, place):
+    env.hub.select(place, False)
+    QTest.qWait(60)
+    view = env.tracker if place == "VISUAL" else env.hub.sandbox
+    button = lambda: next(i for i in items(env.window.contentItem(), lambda i: i.objectName() == "viewButton") if i.isVisible())
+    icons = set()
+    try:
+        for _ in range(2):
+            grid = view.gridView
+            assert button().property("text") == "" and button().property("icon") == ("list" if grid else "grid")
+            icons.add(button().property("icon"))
+            click(env, button())
+            QTest.qWait(60)
+            assert view.gridView != grid
+        assert icons == {"grid", "list"}
+    finally:
+        env.hub.select("VISUAL", False)
+        env.hub.set_hint("")
+    assert env.warnings == []

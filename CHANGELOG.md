@@ -5,6 +5,12 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.1] - 2026-12-26
+
+### Changed
+- **The button for the grid and the list is an icon**, in the project browser and in the Sandbox. It shows the view that a press
+  gives, and changes with it. Its name shows in the bottom bar under the mouse.
+
 ## [0.23.0] - 2026-12-25
 
 ### Changed

@@ -14,7 +14,7 @@ from . import system
 
 
 def _drawn(text, size):
-    """Signs that a font may not have: a tool's own window, a backup, and by name "code" and "globe". None for any other."""
+    """Signs that a font may not have: a tool's own window, a backup, and by name "code", "globe", "grid" and "list". None for any other."""
     line = QPainterPath()
     if text == "\U0001f5d7":
         line.addRect(0, 24, 54, 40)
@@ -38,6 +38,15 @@ def _drawn(text, size):
         line.addEllipse(23, 0, 38, 84)
         line.moveTo(0, 42)
         line.lineTo(84, 42)
+    elif text == "grid":
+        for x in (0, 46):
+            for y in (0, 46):
+                line.addRect(x, y, 30, 30)
+    elif text == "list":
+        for y in (0, 34, 68):
+            for start, end in ((0, 10), (24, 84)):
+                line.moveTo(start, y)
+                line.lineTo(end, y)
     else:
         return None
     pen = QPainterPathStroker()
