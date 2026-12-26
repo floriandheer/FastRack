@@ -5,6 +5,16 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.24.0] - 2026-12-26
+
+### Changed
+- **Business and the Data Manager have the same kind of list.** The title is the name of the button: *Business* or *Data Manager*,
+  which was *Tools*. The first row is *Dashboard* in both: the *Data map* has that name now, also above its page.
+- **The tools of Business are in its own list**, and no longer under the categories. *Contacts* comes after *Companies*. *Channels*
+  (Webshop, Portfolio, HYPHEN-V, Social post) and *Inventory* (Homebox, InvenTree) are one row each: a click folds them open or
+  closed, and that is remembered. They can be reached from every page now, not only with Business open.
+- The rows of these lists are a bit lower, and every row of Business says in the bottom bar what it is for.
+
 ## [0.23.3] - 2026-12-26
 
 ### Changed

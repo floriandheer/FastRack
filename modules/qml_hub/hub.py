@@ -406,8 +406,8 @@ class Hub(HubCommands, QObject):
         """The rows of the Tools list: by category, headed groups last, then priority.
 
         Not the tools that work on one project: those need its folder, and are in the Selected Project panel. Nor those of
-        the Data Manager: they are at the bottom of the sidebar (dock.py)."""
-        return self.tool_rows(*[c for c in self.session.categories if c != "DATA"])
+        Business and the Data Manager: they are at the bottom of the sidebar (dock.py)."""
+        return self.tool_rows(*[c for c in self.session.categories if c not in BELOW])
 
     def tool_rows(self, *categories):
         out = []
@@ -566,7 +566,7 @@ class Hub(HubCommands, QObject):
                 self._tracker.reload()
         else:
             self.refreshAsked.emit(view)
-            done = {"sandbox": "Sandbox refreshed", "business": "Business refreshed", "data": "Data map reloaded"}
+            done = {"sandbox": "Sandbox refreshed", "business": "Business refreshed", "data": "Data Manager refreshed"}
             if view in done:
                 self.update_status(done[view], "success")
 

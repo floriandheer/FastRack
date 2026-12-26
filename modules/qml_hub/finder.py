@@ -294,7 +294,7 @@ class Finder(QObject):
         for key in hub._keys:
             category = PIPELINE_CATEGORIES[key]
             out.append(Entry(PAGE, "Page", category["name"], lambda key=key: hub.select(key, False), icon=category["icon"], color=self._color(key),
-                             text=category["description"], does="go there", panel="content"))
+                             more="dashboard data map" if key == "DATA" else "", text=category["description"], does="go there", panel="content"))
         if "BUSINESS" in hub._keys:
             for key, (name, icon, text) in SECTIONS.items():
                 out.append(Entry(PAGE, "Page", name, lambda key=key: hub.business.go(key), about="Business", icon=icon, color=self._color("BUSINESS"),
