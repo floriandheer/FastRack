@@ -73,7 +73,7 @@ Layer 4: Quick Actions (context-sensitive)
 ├── R = The green button of what is selected
 ├── J = The jobs in the bar at the bottom
 ├── In a tool: Space = choose, Ctrl+A = all or none, / = search the list, F5 = look again, Enter = open the file, Left/Right = export or import, R = its button, Ctrl+D = pop out, Esc = back
-├── Ctrl+N = New project (requires selected category)
+├── Ctrl+N = New project (requires selected category); in the Sandbox a quick project
 ├── G or 0 = Open folder (requires selected category)
 ├── N or . = Open notes (requires selected category)
 ├── / or Ctrl+F = Focus search
@@ -101,7 +101,7 @@ Layer 4: Quick Actions (context-sensitive)
 | **J** | What the jobs in the bar at the bottom are doing. There: **J** the next job, **Left/Right + Enter** its buttons (Stop, Run again…), **Up/Down** scroll, **Esc** close |
 | **F5** | Refresh what's on screen: projects are synced with the folders on disk (nothing is deleted), Sandbox re-reads its folder, Business reloads the open section, the Data Manager re-reads its datasets, the Overview reads every project folder again |
 | **F11** | Toggle fullscreen |
-| **Ctrl+N** | New project (requires selected category) |
+| **Ctrl+N** | New project (requires selected category). In the Sandbox: the field for the name of a quick project, Enter makes it |
 | **Ctrl+,** | Settings. There: **Up/Down** the section, **Tab** into it, **/** search in all of them, **Ctrl+Z** undo the last change, **Esc** back |
 | **Ctrl+L** | Open logs folder |
 | **Ctrl+F** | Focus search field |

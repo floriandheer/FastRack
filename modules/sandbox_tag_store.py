@@ -94,6 +94,15 @@ class SandboxTagStore:
                 self.data["tags"].pop(key, None)
         self._save()
 
+    def moved(self, old: str, new: str) -> None:
+        """A folder is somewhere else now: its tags, and those of what is in it, go along."""
+        old, new, tags = self.normalize(old), self.normalize(new), self.data["tags"]
+        keys = [k for k in tags if k == old or k.startswith(old + os.sep)]
+        for key in keys:
+            tags[new + key[len(old):]] = tags.pop(key)
+        if keys:
+            self._save()
+
     def all_tags(self, by_document: bool = False) -> Dict[str, int]:
         """tag -> number of items carrying it, most-used first isn't sorted
         here; callers sort as needed. With ``by_document`` all versions of
