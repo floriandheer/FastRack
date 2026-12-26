@@ -397,32 +397,33 @@ def test_photo_projects_show_their_cover(env):
     assert env.warnings == []
 
 
-def test_photo_has_its_own_size(env, grid):
+def test_photo_has_its_own_size_of_the_covers(env, grid):
     w, t = env.window, env.tracker
     slider = lambda: next(i for i in items(w.contentItem(), lambda i: i.metaObject().className().startswith("SizeSlider")) if i.isVisible())
     try:
-        for view, key, other, own in (("grid", "card_width", 300, 500), ("list", "list_scale", 100, 115)):
-            t.setSetting("view_mode", view)
-            size = lambda: t.cardWidth if view == "grid" else t.listScale
-            env.hub.select("VISUAL", False)
-            t.setSetting(key, other)
-            env.hub.select("PHOTO", False)
-            t.setSetting(key, own)
-            QTest.qWait(60)
-            assert size() == slider().property("value") == own
-            wide = on_screen(env)[0][2][0].width()
-            env.hub.select("VISUAL", False)
-            QTest.qWait(60)
-            assert size() == slider().property("value") == other
-            assert view == "list" or on_screen(env)[0][2][0].width() < wide
-            env.hub.select("PHOTO", True)           # both open: cards like the others, so their size
-            assert not t.showCovers and size() == other
-            kept = type(t.settings)()               # as after a restart
-            assert (kept.get(key), kept.get(f"photo_{key}")) == (other, own)
-    finally:
-        t.settings.set("photo_list_scale", 100)
-        t.settings.set("list_scale", 100)
+        t.setSetting("card_width", 300)
+        env.hub.select("PHOTO", False)
+        t.setSetting("card_width", 500)
+        QTest.qWait(60)
+        assert t.cardWidth == slider().property("value") == 500
+        wide = on_screen(env)[0][2][0].width()
         env.hub.select("VISUAL", False)
+        QTest.qWait(60)
+        assert t.cardWidth == slider().property("value") == 300 and on_screen(env)[0][2][0].width() < wide
+        env.hub.select("PHOTO", True)           # both open: cards like the others, so their size
+        assert not t.showCovers and t.cardWidth == 300
+        kept = type(t.settings)()               # as after a restart
+        assert (kept.get("card_width"), kept.get("photo_card_width")) == (300, 500)
+        env.hub.select("PHOTO", False)          # its list is like any other
+        t.setSetting("view_mode", "list")
+        t.setSetting("list_scale", 115)
+        env.hub.select("VISUAL", False)
+        QTest.qWait(60)
+        assert t.listScale == slider().property("value") == 115
+    finally:
+        env.hub.select("VISUAL", False)
+        t.setSetting("list_scale", 100)
+        t.settings.set("photo_card_width", 340)
     assert env.warnings == []
 
 

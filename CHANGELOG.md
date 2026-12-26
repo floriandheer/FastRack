@@ -5,6 +5,12 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.23.2] - 2026-12-26
+
+### Changed
+- **The list has one size everywhere again**, also in Photo, where it looks like any other. Only the grid of photo covers keeps a
+  size of its own.
+
 ## [0.23.1] - 2026-12-26
 
 ### Changed

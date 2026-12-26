@@ -104,8 +104,7 @@ class TrackerSettings:
             loaded = read_json(self.settings_path, default=dict, valid=lambda d: isinstance(d, dict))
             # Merge with defaults to handle new settings
             settings = {**self.DEFAULT_SETTINGS, **loaded}
-            for key in ("card_width", "list_scale"):        # Photo's own sizes start as the ones it had
-                settings.setdefault(f"photo_{key}", settings[key])
+            settings.setdefault("photo_card_width", settings["card_width"])     # Photo's own size starts as the one it had
             return settings
         except Exception as e:
             logger.warning(f"Failed to load tracker settings: {e}")
