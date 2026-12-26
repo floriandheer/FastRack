@@ -35,7 +35,7 @@ Rectangle {
         readonly property int room: button.icon ? mark.width + mark.anchors.rightMargin : 0
         anchors { verticalCenter: parent.verticalCenter; left: button.alignLeft ? parent.left : undefined; leftMargin: 12 + room
                   horizontalCenter: button.alignLeft ? undefined : parent.horizontalCenter; horizontalCenterOffset: room / 2 }
-        width: Math.min(implicitWidth, button.width - 12 - room)
+        width: Math.max(0, Math.min(implicitWidth, button.width - 12 - room))
         elide: Text.ElideRight
         textFormat: Text.PlainText
         text: button.text

@@ -452,6 +452,8 @@ def test_the_view_button_is_an_icon_that_switches(env, place):
         for _ in range(2):
             grid = view.gridView
             assert button().property("text") == "" and button().property("icon") == ("list" if grid else "grid")
+            mark = next(i for i in items(button(), lambda i: i.metaObject().className().startswith("Glyph")))
+            assert button().width() == button().height() and abs(mark.x() + mark.width() / 2 - button().width() / 2) <= 0.5
             icons.add(button().property("icon"))
             click(env, button())
             QTest.qWait(60)
