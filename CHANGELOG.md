@@ -13,11 +13,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on the page are copied into a new one, and a folder keeps its own name; the originals stay where they are.
 - The green button of a quick project opens the work file you saved last. *Make it a project...* opens the form of a real project, and moves
   its files into that project's folder, in `From_Sandbox`. *Throw away...* asks first, and moves the folder to the Recycle Bin.
+- **Every category has its own sandbox on the Sandbox page.** From a category, *Sandbox* opens the sandbox of that category, on the
+  project you had selected if that is in it. From the Overview, or with a second press on *Sandbox*, it opens the general one. The strip at the
+  top goes to the others. Projects made with the *Sandbox* box are listed there too, with *Show project* and *Promote...*.
+- *Move to...* takes a quick project from the general sandbox to that of a category, or back. *Make it a project...* doesn't ask for the
+  category when its sandbox says so.
 - One that wasn't touched for a month says so in the list. Nothing is thrown away by itself.
 
 ### Changed
 - **Overview and Sandbox are one switch**, with the look of *Business* and *Data Manager* at the bottom.
 - The Sandbox lists the quick projects first, the one you worked on last at the top. Other files and folders are below them, as before.
+- A folder in the sandbox of a category with only a date and a name is a quick project, and no longer becomes a project by itself in Audio and Photo.
 - The Sandbox reads its folder again when you come back to FastRack from another program.
 
 ## [0.24.0] - 2026-12-26

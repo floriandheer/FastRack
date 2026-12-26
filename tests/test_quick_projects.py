@@ -32,7 +32,7 @@ def test_only_dated_folders_right_in_the_sandbox_are_quick_projects(tmp_path):
     assert not quick.is_quick(root, os.path.join(path, "2026-12-26_Inside"))
 
 
-@pytest.mark.parametrize("typed, name", [("  Poster ", "Poster"), ('a/b: "c"?', "a-b- -c"), ("..", ""), ("x" * 200, "x" * 80), ("Café 3", "Café 3")])
+@pytest.mark.parametrize("typed, name", [("  Poster ", "Poster"), ('a/b: "c"?', "a-b- -c"), ("..", ""), ("x" * 200, "x" * 80), ("Café 3", "Café 3"), ("Poster_Final_2", "Poster Final 2")])
 def test_a_name_a_folder_can_have(typed, name):
     assert quick.clean(typed) == name
 
@@ -66,6 +66,19 @@ def test_into_a_real_project(tmp_path):
     folder, project = fill(tmp_path / "2026-12-26_Poster", "a.af"), fill(tmp_path / "Real")
     moved = Path(quick.move_into(str(folder), str(project)))
     assert moved == project / quick.KEPT_IN and (moved / "a.af").is_file() and not folder.exists()
+
+
+def test_to_another_sandbox_and_never_over_another(tmp_path):
+    folder = fill(tmp_path / "_Sandbox" / "2026-12-20_Poster_Final", "a.af")
+    fill(tmp_path / "Visual" / "_Sandbox" / "2026-12-20_Poster Final", "b.af")
+    moved = Path(quick.move_to(str(folder), str(tmp_path / "Visual" / "_Sandbox")))
+    assert moved.name == "2026-12-20_Poster Final 2" and (moved / "a.af").is_file() and not folder.exists()
+    assert quick.count(str(moved.parent)) == 2 and quick.count(str(tmp_path / "gone")) == 0
+
+
+def test_a_real_project_has_more_than_a_name():
+    assert quick.has_only_a_name("2026-12-26_Poster 2")
+    assert not quick.has_only_a_name("2026-12-26_Acme_Poster") and not quick.has_only_a_name("Poster")
 
 
 def test_a_file_that_is_open_keeps_everything_in_place(tmp_path, monkeypatch):

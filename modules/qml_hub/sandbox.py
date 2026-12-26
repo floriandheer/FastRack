@@ -7,7 +7,7 @@ from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
 import quick_projects as quick
 import sandbox_notes as notes
 import sandbox_versioning as versioning
-from project_paths import composed
+from project_paths import composed, path_key
 from sandbox_listing import GRID_MAX_CARDS, SandboxListing, SandboxViewSettings, kind_style
 from sandbox_tag_store import SandboxTagStore
 from shared_open_path import open_path, reveal_path
@@ -18,7 +18,8 @@ from .panel import button
 from .runtime import RowsModel
 
 logger = get_logger("pipeline")
-QUICK, LOOSE = "QUICK PROJECTS", "FILES AND FOLDERS"       # the headings of the list
+QUICK, REAL, LOOSE = "QUICK PROJECTS", "PROJECTS", "FILES AND FOLDERS"       # the headings of the list
+GENERAL = ""             # the sandbox that is of no category
 
 
 def same(a, b):
@@ -34,9 +35,13 @@ class Sandbox(SandboxListing, QObject):
     _looked = Signal(object)
     _finished = Signal(object)
 
-    def __init__(self, root_path, status, loop):
+    def __init__(self, places, projects, status, loop):
+        """places(): [(category key or GENERAL, name, folder)], the general one first. projects(): {folder: project} of the projects
+        in a sandbox, by path_of()."""
         super().__init__()
-        self.root_path, self._notify, self._loop = root_path, status, loop
+        self._places, self._projects, self._notify, self._loop = places, projects, status, loop
+        self._place, self._real, self._counts = GENERAL, {}, {}
+        self.root_path = root_path = places()[0][2]
         self.tag_store, self.view = SandboxTagStore(), SandboxViewSettings()
         self._rows = RowsModel(("path", "name", "folder", "depth", "open", "version", "tags", "sub", "icon", "tint",
                                 "note", "quick", "about", "doing", "old", "part"), self, id_key="path")
@@ -47,28 +52,32 @@ class Sandbox(SandboxListing, QObject):
         self._found.connect(self._accept)
         self._infos, self._looking, self._look_again = {}, False, False     # {quick project: quick.Info}
         self.asking = False                             # the page isn't there yet: it asks for this when it opens
-        self.ask, self.make_real = None, None           # set by the hub: a question, and the form of a real project
+        # Set by the hub: a question, the form of a real project, to which sandbox, and a project in its category.
+        self.ask = self.make_real = self.ask_where = self.show_project = None
         self._looked.connect(self._know)
         self._finished.connect(lambda then: then())
 
     # ----- rows
 
     def _row(self, path, is_dir, count=1, depth=0, sub="", part=""):
-        info = self._infos.get(path, quick.Info()) if is_dir and quick.is_quick(self.root_path, path) else None
+        project = self._project_of(path) if is_dir and not depth else None
+        info = self._infos.get(path, quick.Info()) if project or is_dir and self._is_quick(path) else None
         icon, tint = kind_style(path, is_dir) if info is None or not info.newest else kind_style(info.work_file or info.newest, False)
         number = versioning.split_version(os.path.basename(path))[1] if not is_dir else 0
-        return {"path": path, "name": os.path.basename(path) if info is None else quick.title(path), "folder": is_dir, "depth": depth,
+        return {"path": path, "name": project.get("project_name") or quick.title(path) if project else os.path.basename(path) if info is None else quick.title(path), "folder": is_dir, "depth": depth,
                 "open": path in self._open, "version": f"v{number:03d}" if count > 1 else "",
                 "tags": ", ".join(self.tag_store.get_tags(path)), "sub": sub, "icon": icon, "tint": tint,
-                "note": not is_dir and notes.has_note(path), "part": part, **self._about(info)}
+                "note": not is_dir and notes.has_note(path), "part": part, **self._about(info, project)}
 
     @staticmethod
-    def _about(info):
-        """What a quick project says besides its name."""
+    def _about(info, project=None):
+        """What a quick project says besides its name, or a real one that is in this sandbox."""
         if info is None:
             return {"quick": False, "about": "", "doing": "", "old": False}
         files = "empty" if not info.files else f"{info.files}{'+' if info.more else ''} file{'' if info.files == 1 else 's'}"
-        old = quick.is_old(info)
+        if project:
+            files = project.get("client_name") or files
+        old = not project and quick.is_old(info)
         return {"quick": True, "old": old, "about": f"{files} \u00b7 {quick.when_text(info.changed)}" if info.changed else "",
                 "doing": "Not touched for a month: throw it away?" if old else os.path.basename(info.work_file)}
 
@@ -86,7 +95,14 @@ class Sandbox(SandboxListing, QObject):
 
     def _quick(self):
         """The quick projects, the one you worked on last first."""
-        found = [p for p in self._entries(self.root_path)[0] if quick.is_quick(self.root_path, p)]
+        return self._last_first(self._is_quick)
+
+    def _in_store(self):
+        """The real projects in this sandbox, in the same order."""
+        return self._last_first(self._project_of)
+
+    def _last_first(self, wanted):
+        found = [p for p in self._entries(self.root_path)[0] if wanted(p)]
         return sorted(found, key=lambda p: (-self._changed(p), quick.title(p).lower()))
 
     def _changed(self, path):
@@ -101,15 +117,16 @@ class Sandbox(SandboxListing, QObject):
     def _tree(self, folder, depth=0, part=LOOSE):
         dirs, files = self._entries(folder)
         for path in dirs:
-            if depth or not quick.is_quick(self.root_path, path):
+            if depth or not (self._is_quick(path) or self._project_of(path)):
                 yield from self._branch(path, depth, part)
         for path, count in files:
             yield self._row(path, False, count, depth, part=part)
 
     def refresh(self, force=False, look=True):
+        self._real = self._projects()
         if self._filter:
             wanted = composed(self._filter).lower()
-            rows = [self._row(p, True) for p in self._quick() if wanted in composed(os.path.basename(p)).lower()
+            rows = [self._row(p, True) for p in self._quick() + self._in_store() if wanted in composed(os.path.basename(p)).lower()
                     or any(wanted in t.lower() for t in self.tag_store.get_tags(p))]
             rows += [self._row(p, False, n, sub="" if same(os.path.dirname(p), self.root_path)
                               else os.path.relpath(os.path.dirname(p), self.root_path)) for p, n in self._matches or []]
@@ -118,11 +135,12 @@ class Sandbox(SandboxListing, QObject):
                 self._dir = self.root_path
             dirs, files = self._entries(self._dir)
             if same(self._dir, self.root_path):
-                first = self._quick()
+                first = self._quick() + self._in_store()
                 dirs = first + [p for p in dirs if p not in first]
             rows = [self._row(p, True) for p in dirs] + [self._row(p, False, n) for p, n in files]
         else:
-            rows = [row for path in self._quick() for row in self._branch(path, 0, QUICK)] + list(self._tree(self.root_path))
+            rows = [row for part, paths in ((QUICK, self._quick()), (REAL, self._in_store())) for path in paths for row in self._branch(path, 0, part)]
+            rows += self._tree(self.root_path)
         self._total = len(rows)
         if self.view.get("view_mode") == "grid":
             rows = rows[:GRID_MAX_CARDS]
@@ -140,23 +158,27 @@ class Sandbox(SandboxListing, QObject):
         if self._looking:
             self._look_again = True
             return
-        paths, self._looking, self._look_again = self._quick(), True, False
+        paths, places, self._looking, self._look_again = self._quick() + self._in_store(), self._places(), True, False
 
         def work():
-            found = {}
+            found, counts = {}, {}
             try:
+                for key, _name, folder in places:
+                    counts[key] = quick.count(folder)
                 for path in paths:
                     found[path] = quick.look(path)
             except Exception:
                 logger.exception("Sandbox: could not read the quick projects")
-            self._looked.emit(found)
+            self._looked.emit((found, counts))
 
         threading.Thread(target=work, daemon=True).start()
 
     @Slot(object)
-    def _know(self, infos):
-        self._looking, old, self._infos = False, self._infos, infos
-        if infos != old:
+    def _know(self, seen):
+        infos, counts = seen
+        self._looking, old, self._infos = False, (self._infos, self._counts), {**self._infos, **infos}
+        self._counts = counts
+        if (self._infos, counts) != old:
             self.refresh(look=False)
         if self._look_again:
             self._look()
@@ -216,7 +238,7 @@ class Sandbox(SandboxListing, QObject):
         """Folder: go into it (grid) or fold it (list). File: open it."""
         if not path:
             return
-        if quick.is_quick(self.root_path, path) and os.path.isdir(path):
+        if os.path.isdir(path) and (self._is_quick(path) or self._project_of(path)):
             self._open_folder(path)
         elif os.path.isdir(path):
             if self.view.get("view_mode") == "grid":
@@ -280,6 +302,71 @@ class Sandbox(SandboxListing, QObject):
     def openRoot(self):
         if not open_path(self.root_path):
             self._notify("Failed to open file browser", "error")
+
+    # ----- the general sandbox and those of the categories
+
+    def _is_quick(self, path):
+        return (quick.is_quick(self.root_path, path) and not self._project_of(path)
+                and (self._place == GENERAL or quick.has_only_a_name(os.path.basename(path))))
+
+    @staticmethod
+    def path_of(path):
+        return path_key(os.path.normcase(os.path.abspath(path)))
+
+    def _project_of(self, path):
+        return self._real.get(self.path_of(path))
+
+    @Slot(str)
+    def setPlace(self, key):
+        """The sandbox of this category, or the general one."""
+        found = next((p for p in self._places() if p[0] == key), None)
+        if found is None or key == self._place and same(found[2], self.root_path):
+            return
+        self._place, self.root_path = key, found[2]
+        self._dir = self.root_path
+        self.select("")
+        self._search() if self._filter else self.refresh(force=True)
+
+    def show_in(self, key, project=None):
+        """From a page: that sandbox, on this project if it is in there."""
+        self.setPlace(key)
+        self._real = self._projects()
+        path = next((p for p in self._in_store() if self._project_of(p)["id"] == project["id"]), "") if project else ""
+        if path:
+            self.select(path)
+
+    def _move_to(self, path):
+        key = self.ask_where(path, self._place, self._infos.get(path) or quick.look(path))
+        place = next((p for p in self._places() if p[0] == key), None)
+        if place is None or key == self._place:
+            return
+        name, start = quick.title(path), self._place
+
+        def done(result):
+            moved, why = result
+            if not moved:
+                self._notify(f"{name} is still where it was: {why}", "error")
+                self.refresh()
+                return
+            self.tag_store.moved(path, moved)
+            self._infos.pop(path, None)
+            self._open.discard(path)
+            # Unless you went on with something else. Nothing is selected when the list was read just after the move.
+            if self._place == start and (not self._selected or same(self._selected, path)):
+                self.setPlace(key)
+                self._show(moved)
+            else:
+                self.refresh()
+            self._notify(f"{name} is in the {place[1]} sandbox", "success")
+        self._work(lambda: self._try(lambda: quick.move_to(path, place[2])), done)
+
+    @staticmethod
+    def _try(move):
+        """(where it is now, "") or ("", why it isn't)."""
+        try:
+            return move(), ""
+        except OSError as exc:
+            return "", f"{exc.strerror or exc}. Is one of its files open?"
 
     # ----- quick projects
 
@@ -393,13 +480,7 @@ class Sandbox(SandboxListing, QObject):
                 self._notify(f"The project is made, but the files of {name} are still in the Sandbox: {why}", "error")
             self.refresh()
             self.brought.emit()
-
-        def work():
-            try:
-                return quick.move_into(path, project["path"]), ""
-            except OSError as exc:
-                return "", f"{exc.strerror or exc}. Is one of them open?"
-        self._work(work, done)
+        self._work(lambda: self._try(lambda: quick.move_into(path, project["path"])), done)
 
     def _forget(self, path):
         if self.tag_store.get_tags(path):
@@ -467,7 +548,9 @@ class Sandbox(SandboxListing, QObject):
         if path:
             if command == "green":
                 command = self.details["green"]["command"]
-            {"open": lambda: self.activate(path), "continue": self._continue, "real": lambda: self.make_real(path, self._infos.get(path) or quick.look(path)),
+            {"open": lambda: self.activate(path), "continue": self._continue, "real": lambda: self.make_real(path, self._place, self._infos.get(path) or quick.look(path)),
+             "move": lambda: self._move_to(path), "show": lambda: self.show_project(self._project_of(path)["id"], ""),
+             "promote": lambda: self.show_project(self._project_of(path)["id"], "promote"),
              "away": lambda: self._throw_away(path), "folder": lambda: self.reveal(path),
              "version": self.versionUp, "copy": lambda: self.copy_text(path)}[command]()
 
@@ -479,14 +562,21 @@ class Sandbox(SandboxListing, QObject):
             else:
                 self._notify(f"Failed to open {info.work_file}", "error")
 
-    def _quick_buttons(self, path):
+    def _buttons_of(self, path):
+        """Of a quick project, or of a real one in this sandbox."""
         work = self._infos.get(path, quick.Info()).work_file
         folder = button("open", "Open folder", "\U0001f4c2", "Open its folder (Enter)")
         first = button("continue", f"Continue {os.path.basename(work)}", "\u25b6", f"The work file saved last: {work}") if work else folder
+        copy, head = button("copy", "Copy path", "\U0001f4cb", "", apart=True), [first] + ([folder] if work else [])
+        if self._project_of(path):
+            rest = [button("show", "Show project", "\u27a1", "With its client and steps, in its category", apart=True),
+                    button("promote", "Promote\u2026", "\U0001f4e6", "From the sandbox to the active projects")]
+            return {"green": first, "usual": [{**b, "icon": "", "apart": False} for b in head[1:] + rest], "more": [*head, *rest, copy]}
+        move = button("move", "Move to\u2026", "\u27a1", "The sandbox of a category, or the general one")
         real = button("real", "Make it a project\u2026", "\u2795", "With a client and steps, in a category. Its files go along", apart=True)
         away = button("away", "Throw away\u2026", "\U0001f5d1\ufe0f", f"Its folder goes to the {BIN}")
-        return {"green": first, "usual": [{**b, "icon": "", "apart": False} for b in ([folder] if work else []) + [real, away]],
-                "more": [first] + ([folder] if work else []) + [real, away, button("copy", "Copy path", "\U0001f4cb", "", apart=True)]}
+        return {"green": first, "usual": [{**b, "icon": "", "apart": False} for b in head[1:] + [real, move, away]],
+                "more": [*head, real, move, away, copy]}
 
     @staticmethod
     def _buttons(is_dir, following):
@@ -507,10 +597,11 @@ class Sandbox(SandboxListing, QObject):
         versions = versioning.list_versions(path) if os.path.isfile(path) else []
         target, following = self._target, f"v{versions[0].number + 1 if versions else 2:03d}"
         is_dir = os.path.isdir(path)
-        small = is_dir and quick.is_quick(self.root_path, path)
-        about = self._about(self._infos.get(path, quick.Info()))["about"] if small else ""
-        return {**(self._quick_buttons(path) if small else self._buttons(is_dir, following)), "path": path, "folder": is_dir,
-                "name": quick.title(path) if small else os.path.basename(path), "about": about, "quick": small,
+        project = self._project_of(path)
+        small = is_dir and bool(project or self._is_quick(path))
+        about = self._about(self._infos.get(path, quick.Info()), project)["about"] if small else ""
+        return {**(self._buttons_of(path) if small else self._buttons(is_dir, following)), "path": path, "folder": is_dir,
+                "name": (project or {}).get("project_name") or quick.title(path) if small else os.path.basename(path), "about": about, "quick": small,
                 "tags": ", ".join(self.tag_store.get_tags(path)),
                 "versions": [{"path": v.path, "label": v.label + ("  (latest)" if v.is_latest else ""),
                               "when": v.modified.strftime("%Y-%m-%d %H:%M"), "size": self._fmt_size(v.size),
@@ -528,7 +619,7 @@ class Sandbox(SandboxListing, QObject):
     def crumbs(self):
         out, here = [], self._dir
         while not same(here, self.root_path):
-            out.insert(0, {"name": quick.title(here) if quick.is_quick(self.root_path, here) else os.path.basename(here), "path": here})
+            out.insert(0, {"name": quick.title(here) if self._is_quick(here) else os.path.basename(here), "path": here})
             here = os.path.dirname(here)
         return [{"name": "Sandbox", "path": self.root_path}] + out
 
@@ -544,7 +635,10 @@ class Sandbox(SandboxListing, QObject):
     selected = Property(str, lambda s: s._selected, notify=selectionChanged)
     filtering = Property(bool, lambda s: bool(s._filter), notify=changed)
     missing = Property(bool, lambda s: not os.path.isdir(s.root_path), notify=changed)
-    root = Property(str, lambda s: s.root_path, constant=True)
+    root = Property(str, lambda s: s.root_path, notify=changed)
+    place = Property(str, lambda s: s._place, notify=changed)
+    placeName = Property(str, lambda s: "" if s._place == GENERAL else next((p[1] for p in s._places() if p[0] == s._place), ""), notify=changed)
+    places = Property("QVariantList", lambda s: [{"key": k, "name": n, "count": s._counts.get(k, 0)} for k, n, _folder in s._places()], notify=changed)
     gridView = Property(bool, lambda s: s.view.get("view_mode") == "grid", notify=changed)
     gridScale = Property(int, lambda s: int(s.view.get("grid_scale")), notify=changed)
     listScale = Property(int, lambda s: int(s.view.get("list_scale")), notify=changed)

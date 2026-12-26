@@ -17,13 +17,16 @@ TODAY = f"{datetime.now():%Y-%m-%d}"
 def box(env, monkeypatch):
     from qml_hub import sandbox
     env.hub.select("SANDBOX", False)
+    env.hub.sandbox.setPlace("")
     env.hub.sandbox.setView("view_mode", "list")
     monkeypatch.setattr(sandbox, "open_path", lambda path: env.opened.append(str(path)) or True)
     yield env.hub.sandbox
     until(lambda: not env.hub.sandbox._looking)
     env.hub.sandbox._open.clear()
-    for path in (env.work / "_Sandbox").iterdir():
-        shutil.rmtree(path) if path.is_dir() else path.unlink()
+    env.hub.sandbox.setPlace("")
+    for folder in ("_Sandbox", "Visual/_Sandbox", "Audio/_Sandbox"):
+        for path in (env.work / folder).iterdir() if (env.work / folder).is_dir() else ():
+            shutil.rmtree(path) if path.is_dir() else path.unlink()
     env.hub.sandbox.setView("view_mode", "list")
     env.hub.select("VISUAL", False)
     assert env.warnings == []
@@ -61,7 +64,7 @@ def test_the_green_button_goes_on_with_the_work_file(env, box):
     folder = quick_one(env, box)
     assert row(box, "Poster")["part"] == "QUICK PROJECTS" and row(box, "Poster")["doing"] == "Poster_Foto.af"
     assert box.details["green"]["text"] == "Continue Poster_Foto.af"
-    assert [b["text"] for b in box.details["usual"]] == ["Open folder", "Make it a project\u2026", "Throw away\u2026"]
+    assert [b["text"] for b in box.details["usual"]] == ["Open folder", "Make it a project\u2026", "Move to\u2026", "Throw away\u2026"]
     box.do("green")
     assert env.opened == [str(folder / "Poster_Foto.af")]
     box.fold(str(folder), True)
@@ -168,3 +171,91 @@ def test_the_filter_finds_them(env, box):
     box.setFilter("poster")
     until(lambda: [r["name"] for r in box.rows.rows][:1] == ["Poster"])
     box.setFilter("")
+
+
+# ----- the sandbox of a category
+
+def test_from_a_category_to_its_own_sandbox(env, box):
+    for here, place in (("VISUAL", "VISUAL"), ("AUDIO", "AUDIO"), ("OVERVIEW", ""), ("DATA", "")):
+        env.hub.select(here, False)
+        env.hub.select("SANDBOX", False)
+        assert box.place == place, here
+    env.hub.select("VISUAL", False)
+    env.hub.select("SANDBOX", False)
+    assert box.create("Try out", [])
+    assert Path(box.selected).parent == env.work / "Visual" / "_Sandbox"
+    env.hub.openCategoryFolder()
+    assert env.opened[-1] == str(env.work / "Visual" / "_Sandbox")
+    env.hub.select("SANDBOX", False)            # a press on it again: the general one
+    assert box.place == ""
+    until(lambda: {p["key"]: p["count"] for p in box.places}["VISUAL"] == 1)
+    QTest.qWait(50)
+    click(env, named(env, "segment-VISUAL"))
+    assert box.place == "VISUAL" and [r["name"] for r in box.rows.rows] == ["Try out"]
+
+
+def test_move_to_the_sandbox_of_a_category_and_make_it_real_from_there(env, box):
+    folder = quick_one(env, box)
+    box.saveTags("gift")
+    asked = []
+    env.hub._forms.auto = lambda spec: asked.append(spec) or ("save", spec["values"])
+    try:
+        box.do("move")
+        there = env.work / "Visual" / "_Sandbox" / folder.name
+        until(lambda: box.place == "VISUAL" and box.selected == str(there))
+        assert not folder.exists() and (there / "Poster_Foto.af").is_file() and box.details["tags"] == "gift"
+        assert "GENERAL" not in [c["value"] for c in asked[0]["fields"][0]["choices"]], "it is there already"
+        box.do("real")
+        assert len(asked) == 1, "its sandbox says which category"
+    finally:
+        env.hub._forms.auto = None
+    assert env.hub.creation.active and env.hub.creation.values["project"] == "Poster"
+
+
+def test_a_move_is_followed_when_the_list_is_read_halfway(env, box, monkeypatch):
+    import quick_projects
+    folder, real, moved = quick_one(env, box), quick_projects.move_to, []
+
+    def slow(*a):
+        moved.append(real(*a))
+        time.sleep(0.2)
+        return moved[0]
+    monkeypatch.setattr(quick_projects, "move_to", slow)
+    env.hub._forms.auto = lambda spec: ("save", spec["values"])
+    try:
+        box.do("move")
+    finally:
+        env.hub._forms.auto = None
+    until(lambda: moved)
+    box.refresh()
+    assert box.selected == "" and not folder.exists()
+    until(lambda: box.place == "VISUAL" and box.selected == moved[0])
+
+
+def test_moving_that_fails_leaves_it_there(env, box, monkeypatch):
+    import quick_projects
+    folder = quick_one(env, box)
+
+    def refuse(*_a):
+        raise PermissionError(13, "in use")
+    monkeypatch.setattr(quick_projects.os, "rename", refuse)
+    env.hub._forms.auto = lambda spec: ("save", spec["values"])
+    try:
+        box.do("move")
+    finally:
+        env.hub._forms.auto = None
+    until(lambda: "still where it was" in env.hub.lastLine)
+    assert folder.is_dir() and box.place == "" and box.selected == str(folder)
+
+
+def test_a_real_project_in_a_sandbox(env, box):
+    project = make(env, name="Try", sandbox=True)
+    env.hub.select("SANDBOX", False)
+    assert box.place == "VISUAL" and Path(box.selected).name == Path(project["path"]).name       # it was selected
+    assert row(box, "Try")["part"] == "PROJECTS"
+    assert "away" not in [b["command"] for b in box.details["more"]] and box.details["name"] == "Try"
+    env.answers.next = [0, 0]
+    box.do("promote")
+    moved = env.tracker.db.get_project_by_id(project["id"])
+    assert "_Sandbox" not in moved["path"] and Path(moved["path"]).is_dir() and env.hub.view == "projects"
+    env.tracker.db.remove_synced_projects([project["id"]])

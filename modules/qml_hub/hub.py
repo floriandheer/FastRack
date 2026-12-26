@@ -98,10 +98,12 @@ class Hub(HubCommands, QObject):
         self._recents.at_hand = lambda pid: pid in self._overview._site_ids()
         self._overview.boardChanged.connect(self._recents.refresh)
         self._tracker.open_invoice_manager = lambda: self._business.front() or self.select("BUSINESS", False)
-        self._sandbox = Sandbox(join_native_path(self.settings.get_work_drive(), "_Sandbox"), self.update_status, self.root)
+        self._keys = []                     # before _load_sidebar()
+        self._sandbox = Sandbox(self._sandboxes, self._sandbox_projects, self.update_status, self.root)
         self._sandbox.copy_text = self.copy
         self._forms = Forms(self)
         self._sandbox.ask, self._sandbox.make_real = self._dialogs.ask, self._make_real
+        self._sandbox.ask_where, self._sandbox.show_project = self._ask_sandbox, self._from_sandbox
         self._creation.broughtAlong.connect(self._sandbox.bring)
         self._sandbox.brought.connect(self._tracker.refresh_progress)
         self._data_map = DataMap(self.root, self._forms, self.update_status, self.run_script, self._launch_data_app,
@@ -288,6 +290,9 @@ class Hub(HubCommands, QObject):
         self._frames.leave()
         if key == HOME:
             self._overview.category = ALL       # home shows every project
+        if key == "SANDBOX" and key in self._keys:      # from a category: its own sandbox, from anywhere else the general one
+            here = self.primary if self.view == "projects" else ""
+            self._sandbox.show_in(here, self.session.project if here else None)
         if key in self._keys:
             self.session.toggle_category(key, additive and HOME not in (key, self.primary))
 
@@ -457,6 +462,9 @@ class Hub(HubCommands, QObject):
 
     @Slot()
     def openCategoryFolder(self):
+        if self.view == "sandbox":
+            self.open_folder(self._sandbox.root_path)
+            return
         statuses = self._tracker._get_active_statuses()
         path = PIPELINE_CATEGORIES[self.primary].get("folder_path")
         if not path:
@@ -618,17 +626,50 @@ class Hub(HubCommands, QObject):
             self.select("SANDBOX", False)
         self._sandbox.new_quick()
 
-    def _make_real(self, path, info):
-        """A quick project becomes a real one: which category, and then its form."""
+    def _sandboxes(self):
+        """The general sandbox and that of every category on the sidebar: (key, name, folder)."""
+        return [("", "General", join_native_path(self.settings.get_work_drive(), "_Sandbox"))] + [
+            (k, PIPELINE_CATEGORIES[k]["name"], join_native_path(self.settings.get_work_path(CREATIVE_CATEGORIES[k]["category_key"]), "_Sandbox"))
+            for k in self._keys if k in CREATIVE_CATEGORIES]
+
+    def _sandbox_projects(self):
+        return {Sandbox.path_of(path): p for p in self._tracker.db.data["projects"]
+                if p.get("status") == "active" and (p.get("metadata") or {}).get("is_sandbox")
+                for path in map(str, self._tracker._folder_candidates(p)) if path}
+
+    def _likely(self, info, keys):
+        own = quick_projects.category_of(info)
+        return next((k for k in keys if CREATIVE_CATEGORIES[k]["category_key"] == own), keys[0])
+
+    def _ask_sandbox(self, path, now, info):
+        """Which sandbox a quick project goes to, or None."""
+        places = [(key, name) for key, name, _folder in self._sandboxes() if key != now]
+        keys = [key for key, _name in places if key]
+        if not places:
+            return None
+        action, values = self._forms.ask({
+            "title": f"Move {quick_projects.title(path)}", "sub": "It stays a quick project, without client or steps.", "save": "Move",
+            "fields": [{"name": "place", "label": "To the sandbox of", "kind": "pick", "choices": choices((k or "GENERAL", n) for k, n in places)}],
+            "values": {"place": (self._likely(info, keys) if keys and not now else "GENERAL")}})
+        key = values.get("place") if action == "save" else None
+        return "" if key == "GENERAL" else key
+
+    def _from_sandbox(self, pid, command):
+        """A real project that is in a sandbox: shown in its category, where the command is done."""
+        self.showProject(pid)
+        if command:
+            self._tracker.do(command)
+
+    def _make_real(self, path, place, info):
+        """A quick project becomes a real one: which category, if its sandbox doesn't say so, and then its form."""
         keys = [k for k in self._keys if k in CREATIVE_CATEGORIES]
         if not keys:
             return
-        likely = quick_projects.category_of(info)
         name = quick_projects.title(path)
-        action, values = self._forms.ask({
+        action, values = ("save", {"category": place}) if place in keys else self._forms.ask({
             "title": f"Make {name} a project", "sub": "Next comes the form of a new project. Its files go along when that is made.", "save": "Next",
             "fields": [{"name": "category", "label": "Category", "kind": "pick", "choices": choices((k, PIPELINE_CATEGORIES[k]["name"]) for k in keys)}],
-            "values": {"category": next((k for k in keys if CREATIVE_CATEGORIES[k]["category_key"] == likely), keys[0])}})
+            "values": {"category": self._likely(info, keys)}})
         if action == "save" and values.get("category") in keys:
             self.new_project(values["category"])
             if self._creation.ready:

@@ -1,7 +1,8 @@
 """Quick projects: small things that need a folder, and no client, category or steps. Without widgets.
 
-One is a folder right in the Sandbox whose name starts with a date, "2026-12-26_Poster". The name is all there is to it: nothing is
-kept in the project store, so one looks the same on every computer that has the folder.
+One is a folder right in a sandbox whose name starts with a date, "2026-12-26_Poster". The name is all there is to it: nothing is
+kept in the project store, so one looks the same on every computer that has the folder. It can be in the general sandbox or in that of a
+category, where real projects can be too (the Sandbox box in the form of a new project).
 """
 import errno
 import os
@@ -38,6 +39,11 @@ def is_quick(root: str, path: str) -> bool:
     return same and _date(os.path.basename(path)) is not None
 
 
+def has_only_a_name(folder_name: str) -> bool:
+    """A real project has more parts: its kind, client or place. That is how the sandbox of a category tells them apart."""
+    return _date(folder_name) is not None and "_" not in NAME.match(folder_name).group(2)
+
+
 def _date(folder_name: str) -> Optional[datetime]:
     found = NAME.match(folder_name)
     try:
@@ -57,8 +63,8 @@ def title(path: str) -> str:
 
 
 def clean(name: str) -> str:
-    """The name as a folder can have it."""
-    return NOT_IN_NAMES.sub("-", name).strip(" .-")[:80].rstrip(" .")
+    """The name as a folder can have it, without the _ that stands between the parts of a real project's name."""
+    return re.sub(r"[_\s]+", " ", NOT_IN_NAMES.sub("-", name)).strip(" .-")[:80].rstrip(" .")
 
 
 def folder_for(root: str, name: str, today: Optional[datetime] = None) -> str:
@@ -72,6 +78,15 @@ def free(path: str) -> str:
     while os.path.lexists(out):
         out, number = f"{stem} {number}{extension}", number + 1
     return out
+
+
+def count(sandbox: str) -> int:
+    """How many projects are in it, quick or real."""
+    try:
+        with os.scandir(sandbox) as found:
+            return sum(_date(e.name) is not None and e.is_dir(follow_symlinks=False) for e in found)
+    except OSError:
+        return 0
 
 
 def look(path: str) -> Info:
@@ -150,7 +165,16 @@ def _holds(source: str, folder: str) -> bool:
 
 def move_into(path: str, project_folder: str) -> str:
     """The quick project becomes a folder of a real project. Returns where it is. Raises OSError, and it is still where it was."""
-    target = free(os.path.join(project_folder, KEPT_IN))
+    return _move(path, free(os.path.join(project_folder, KEPT_IN)))
+
+
+def move_to(path: str, sandbox: str) -> str:
+    """To another sandbox, with the same date. Returns where it is. Raises OSError, and it is still where it was."""
+    os.makedirs(sandbox, exist_ok=True)
+    return _move(path, free(os.path.join(sandbox, f"{os.path.basename(path)[:10]}_{clean(title(path))}")))
+
+
+def _move(path: str, target: str) -> str:
     try:
         os.rename(path, target)
     except OSError as exc:

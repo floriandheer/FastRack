@@ -79,11 +79,21 @@ RowLayout {
                          value: page.box.gridView ? page.box.gridScale : page.box.listScale; onMoved: page.box.setView(page.box.gridView ? "grid_scale" : "list_scale", Math.round(value)) }
                 ViewButton { hub: page.hub; gridView: page.box.gridView; onClicked: page.toggleView() }
             }
+            Segments {
+                objectName: "sandboxPlace"
+                visible: options.length > 1
+                // With little room, the categories with nothing in their sandbox are left out.
+                options: page.box.places.filter(p => main.width >= 700 || p.count || !p.key || p.key === page.box.place)
+                                        .map(p => [p.key || "GENERAL", p.name + (p.count ? "  " + p.count : ""), p.key ? "The sandbox of " + p.name : "The sandbox that is of no category"])
+                value: page.box.place || "GENERAL"
+                onPicked: key => { page.touched(); page.box.setPlace(key === "GENERAL" ? "" : key) }
+                onHinted: t => page.hub.set_hint(t)
+            }
             Field {
                 id: newName
                 objectName: "newQuick"
                 Layout.fillWidth: true; implicitHeight: 40; leftPadding: 42; rightPadding: 90
-                placeholderText: page.waiting.length ? "Name for " + (page.waiting.length === 1 ? "this file" : "these " + page.waiting.length + " files") : "Name a new quick project, or drop files here"
+                placeholderText: page.waiting.length ? "Name for " + (page.waiting.length === 1 ? "this file" : "these " + page.waiting.length + " files") : "Name a new quick project" + (page.box.placeName ? " in " + page.box.placeName : "") + ", or drop files here"
                 onAccepted: page.make()
                 Keys.onEscapePressed: { clear(); page.waiting = []; page.touched() }
                 Keys.onDownPressed: page.touched()
@@ -102,7 +112,7 @@ RowLayout {
             Item {
                 Layout.fillWidth: true; Layout.fillHeight: true
                 Text { visible: page.box.rows.count === 0; y: 30; anchors.horizontalCenter: parent.horizontalCenter; color: Theme.muted; font.pixelSize: 13
-                       text: page.box.missing ? "Folder not found: " + page.box.root : page.box.filtering ? "No matches" : "This folder is empty" }
+                       text: page.box.missing ? page.box.place ? "Nothing in the sandbox of " + page.box.placeName + " yet" : "Folder not found: " + page.box.root : page.box.filtering ? "No matches" : "This folder is empty" }
                 GridView {
                     id: grid
                     readonly property real card: 120 * page.box.gridScale / 100
