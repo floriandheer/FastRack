@@ -9,7 +9,7 @@ from invoice_manager import contacts_resolver
 from pipeline_categories import category_color, category_emoji
 from shared_creator_registry import get_creator_info, get_subtype_display_name, get_subtypes_for_category
 from shared_folder_structure_creator import TEMPLATES_DIR, GenericFolderStructureCreator, _load_extension
-from shared_photo_import import find_card_dcim, load_delete_from_card
+from shared_photo_import import find_card_dcim, load_delete_from_card, save_delete_from_card
 from shared_logging import get_logger
 
 from .runtime import Var
@@ -90,6 +90,7 @@ class HeadlessCreator(GenericFolderStructureCreator):
             ext.client_var, ext.location_var, ext.activity_var = self.client_name_var, Var(), Var()
             ext.import_var, ext.import_path_var = Var(value=card is not None), Var(value=card or photo_extension.DEFAULT_SD_PATH)
             ext.delete_var = Var(value=load_delete_from_card())
+            ext.after_structure_created = lambda _folder: None       # not here: Creation starts the import in the bar
             self.project_name_var = None     # as in the Tk form: the extension validates everything
         elif self.is_physical:
             for name in ("personal", "order", "product", "project", "preproduction", "library"):
@@ -100,6 +101,14 @@ class HeadlessCreator(GenericFolderStructureCreator):
             ext.library_check = _Check()
             self._type_before = ""
             self.personal_var = ext.personal_var
+
+    def card_order(self):
+        """Photo: what "Import from card" has to do for the new project, or None. It looks on the card itself: that can take a while."""
+        ext = self.extension
+        if not ext.import_var.get():
+            return None
+        save_delete_from_card(ext.delete_var.get())
+        return {"source": ext.import_path_var.get().strip(), "files": None, "delete": ext.delete_var.get()}
 
     def choose_type(self, name, on=True):
         """Physical: who or what it is for. Personal can be unticked, and gives back what was chosen before it."""
@@ -199,6 +208,7 @@ class Creation(QObject):
 
     def _created(self, data):
         if self._tracker.register_created(data):
+            card = self._form.card_order() if self._form.is_photo else None
             settings = self._tracker.settings
             settings.set(self.LAST_KIND, {**(settings.get(self.LAST_KIND) or {}), self._category: self._subtype})
             bring = self._bring
@@ -206,6 +216,8 @@ class Creation(QObject):
             self.created.emit(data)
             if bring:
                 self.broughtAlong.emit(bring, data)
+            if card:
+                self._tracker.frames.run(("PHOTO", None, "import_from_card"), self._tracker.selected_project, card)
 
     def bring(self, path, name):
         """The form that is open is for this quick project of the Sandbox."""

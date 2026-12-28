@@ -5,7 +5,7 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.25.0] - 2026-12-26
+## [0.27.0] - 2026-12-28
 
 ### Added
 - **Quick projects in the Sandbox**, for small and temporary things. Give one a name (Ctrl+N in the Sandbox, or *New quick project* in
@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Sandbox lists the quick projects first, the one you worked on last at the top. Other files and folders are below them, as before.
 - A folder in the sandbox of a category with only a date and a name is a quick project, and no longer becomes a project by itself in Audio and Photo.
 - The Sandbox reads its folder again when you come back to FastRack from another program.
+
+## [0.26.0] - 2026-12-28
+
+### Changed
+- **A new photo project imports its card in the bar at the bottom.** *Create* closes the form at once and the project is there, while
+  the import goes on in the bar: how far it is, *Stop*, and how it ended. You can work on something else in the meantime. Before, the
+  form stayed open until every picture was copied. Closing FastRack while it runs asks first.
 
 ## [0.24.0] - 2026-12-26
 

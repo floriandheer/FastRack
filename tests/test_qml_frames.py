@@ -134,6 +134,41 @@ def test_deleting_from_the_card_is_remembered_and_only_after_the_copy(env, card,
     save_delete_from_card(False)
 
 
+def test_a_new_project_imports_its_card_in_the_bar(env, card):
+    from shared_photo_import import load_delete_from_card
+    env.hub.select("VISUAL", False)
+    project = make(env, "PHOTO", location="Fresh", activity="walk", importCard=True, importPath=str(card), deleteCard=False)
+    folder = Path(project["path"])
+    assert "Fresh" in folder.name and not env.hub.creation.active and not list(folder.rglob("*.JPG"))      # the form is closed already
+    [program] = Program.started
+    [job] = env.hub.jobs.running
+    assert job.project == project["id"] and job.title == "Import from card" and not load_delete_from_card()
+    env.hub.select("VISUAL", False)                                     # on with something else
+    program.say(done=1, total=3, text="")
+    assert job.running and job.words == "1 of 3"
+    env.tracker.runAction(project["id"], "import_from_card")            # its page shows the same job
+    assert env.hub.frames.current.running and len(Program.started) == 1
+    code, told, err = script(program)
+    assert code == 0 and told["result"] == "2 shots imported (3 files)" and not told["attention"], err
+    assert (folder / "DSC_1.JPG").exists() and len(list((folder / "RAW").glob("*.NEF"))) == 2
+    program.say(result=told["result"], attention=False)
+    program.finish()
+    assert job.state_ == "done" and env.answers.asked == [] and env.warnings == []
+
+
+def test_a_new_project_with_an_empty_card_a_missing_one_or_none(env, card, tmp_path):
+    (tmp_path / "empty").mkdir()
+    make(env, "PHOTO", location="Empty", activity="walk", importCard=True, importPath=str(tmp_path / "empty"))
+    code, told, _err = script(Program.started[-1])
+    assert code == 0 and "There are no pictures" in told["result"] and told["attention"]
+    for path, says in ((str(tmp_path / "gone"), "There is no card at"), ("", "No camera card found")):
+        make(env, "PHOTO", location=f"Missing {len(path)}", activity="walk", importCard=True, importPath=path)
+        code, told, _err = script(Program.started[-1])
+        assert code == 1 and told["problem"].startswith(says)
+    make(env, "PHOTO", location="Without", activity="walk", importCard=False, importPath=str(card))
+    assert len(Program.started) == 3 and env.answers.asked == []
+
+
 def test_raw_files_go_to_the_recycle_bin(env, tmp_path, monkeypatch):
     project = make(env, "PHOTO", location="Sorted", activity="walk")
     files(project["path"], A_dot_jpg=1, RAW__A_dot_NEF=5, RAW__B_dot_NEF=6, RAW__C_dot_NEF=7)
