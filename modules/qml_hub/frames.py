@@ -86,6 +86,15 @@ class Found:
     facts: dict = field(default_factory=dict)
 
 
+def key_of(ref, project):
+    """Of its page and its job: one per tool, or per tool and project."""
+    return f"{project['id']}/{ref[2]}" if project else "/".join(filter(None, ref))
+
+
+def color_of(ref):
+    return category_color(PIPELINE_CATEGORIES[ref[0]]["category_key"])
+
+
 class Frame(QObject):
     changed = Signal()
     sheeted = Signal()                  # sheet_() may be different
@@ -109,7 +118,7 @@ class Frame(QObject):
         super().__init__(frames)
         self._frames, self.ref, self.script = frames, ref, script
         self.project, self.folder = project, folder
-        self.key = f"{project['id']}/{ref[2]}" if project else "/".join(filter(None, ref))
+        self.key = key_of(ref, project)
         self.values = self.begin()
         self.found, self.busy, self.popped_, self._at_it = Found(), True, False, False
         self._off, self._known, self._turn, self._said, self._turned = set(), set(), 0, ("", ""), 0.0
@@ -331,12 +340,8 @@ class Frame(QObject):
     def launch(self, order):
         """Starts the script with this order. For press() too, when a smaller button is a job."""
         self._turned, self._said = time.monotonic(), ("", "")
-        command = [console_python(), self.script["path"], *([self.folder] if self.project else []), *shared_job.write_order(**order)]
-        self.job = self._frames.jobs.start(self.key, self.script["name"], command, about=self.about_, icon=self.script["icon"], color=self.color_,
-                                           project=self.project["id"] if self.project else "", again=self._frames.opener(self.ref, self.project))
+        self.job = self._frames.run(self.ref, self.project, order)
         self.job.changed.connect(self.changed)
-        if self.project:
-            project_focus.note_activity(self.project, f"Ran {self.script['name']}")
         self.changed.emit()
 
     def ended(self, job):
@@ -371,7 +376,7 @@ class Frame(QObject):
 
     @property
     def color_(self):
-        return category_color(PIPELINE_CATEGORIES[self.ref[0]]["category_key"])
+        return color_of(self.ref)
 
     @property
     def button(self):
@@ -436,11 +441,22 @@ class Frames(QObject):
     def opener(self, ref, project):
         return lambda: self.open(ref, project)
 
+    def run(self, ref, project, order):
+        """Starts the script of this tool as a job, with this order. Its page doesn't have to be open."""
+        from ui_pipeline_categories import resolve_tool_ref
+        script = resolve_tool_ref(ref)[3]
+        command = [console_python(), script["path"], *([self._folder_of(project)] if project else []), *shared_job.write_order(**order)]
+        job = self.jobs.start(key_of(ref, project), script["name"], command, about=(project.get("project_name") or "") if project else "",
+                              icon=script["icon"], color=color_of(ref), project=project["id"] if project else "", again=self.opener(ref, project))
+        if project:
+            project_focus.note_activity(project, f"Ran {script['name']}")
+        return job
+
     def open(self, ref, project=None):
         """The page of this tool, for this project if it works on one. An open one comes to the front."""
         from ui_pipeline_categories import resolve_tool_ref
         script = resolve_tool_ref(ref)[3]
-        key = f"{project['id']}/{ref[2]}" if project else "/".join(filter(None, ref))
+        key = key_of(ref, project)
         if self.settings:
             self.close(self.settings)
         there = next((f for f in self.open_ones if f.key == key), None)
