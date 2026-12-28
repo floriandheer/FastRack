@@ -274,7 +274,7 @@ Steps
 - The grid and the timeline are ListViews of lines, each with its own model; `tracker._draw` fills the one that shows and empties
   the other. Keep their `model` fixed: given another one, a view that reuses its items brings old lines back unchanged.
 - Pages load by `hub.view` in Main.qml's `extra` Loader (Business, Sandbox, Data).
-- Differences from Tk, on purpose: a renamed project stays selected; the photo card import shows its progress on the status line.
+- Differences from Tk, on purpose: a renamed project stays selected; the card import of a new Photo project is a job in the bar (`Frames.run`), so the form closes at once.
 - `tkqt.load(name)` imports a window module with the stand-ins; `WINDOWS` lists which. `test_layout_matches_tk` compares its
   pack/grid with real Tk. Never start the WooCommerce monitor in tests (`live=False`), except in `test_qml_live.py`: that can only
   reach its own shop on this computer, on a temporary profile, with `FASTRACK_SECRETS=memory`.

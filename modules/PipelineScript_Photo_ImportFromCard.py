@@ -124,13 +124,20 @@ class ImportFromCardDialog:
 
 
 def run_order(project_dir, wanted):
-    """Without a window: what was chosen on its page in FastRack. What is in the project by now is skipped."""
+    """Without a window: what was chosen on its page in FastRack, or everything on the card (files is None) for a new project.
+    What is in the project by now is skipped."""
     shared_job.on_stop(seconds=120)         # after the file it is on: that can be a long video
     if not os.path.isdir(wanted["source"]):
-        shared_job.problem("The card is gone. Put it in again, then import once more.")
+        shared_job.problem(f"There is no card at {wanted['source']}. Put it in, then import once more." if wanted["source"]
+                           else "No camera card found. Put it in, then import once more.")
         return 1
-    plan, chosen = plan_import(wanted["source"], project_dir), set(wanted["files"])
-    plan.copies = [(src, dest) for src, dest in plan.copies if src in chosen]
+    plan = plan_import(wanted["source"], project_dir)
+    if wanted["files"] is not None:
+        chosen = set(wanted["files"])
+        plan.copies = [(src, dest) for src, dest in plan.copies if src in chosen]
+    elif not plan.copies and not plan.in_project:
+        shared_job.result(f"There are no pictures in {wanted['source']}", attention=True)
+        return 0
     shots = len(group_shots(src for src, _dest in plan.copies))
     logger.info(f"Importing {len(plan.copies)} file(s) from {plan.source} into {project_dir}"
                 f"{' (deleting from card)' if wanted['delete'] else ''}")

@@ -8,7 +8,6 @@ import time
 from PySide6.QtCore import Property, QCoreApplication, QObject, Qt, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 
-import folder_structure_extensions.photo as photo_extension
 import pipeline_layout
 from category_settings import has_settings as has_category_settings
 from hub_commands import HubCommands
@@ -16,7 +15,6 @@ from pipeline_categories import CATEGORIES, apply_label_overrides
 from rack_settings import get_rack_settings, join_native_path
 from shared_logging import get_logger
 from shared_open_path import open_path
-from shared_photo_import import run_import
 from shared_tool_command import tool_command
 from ui_config_manager import ConfigManager
 from workstation_apps import app_folders as workstation_app_folders, load_apps as load_workstation_apps
@@ -111,7 +109,6 @@ class Hub(HubCommands, QObject):
         self._back = None                   # where showProject came from: (category, the board's filter)
         self._load_sidebar()
         self.session.add_listener(self._session_changed)
-        photo_extension.import_with_progress_window = self._import_photos
 
         saved = self.session.categories
         self.session._categories = [k for k in saved if k in self._keys and k != HOME] or [
@@ -627,26 +624,6 @@ class Hub(HubCommands, QObject):
         if self._back is not None and self._back[0] in self._keys:
             category, self._overview.category = self._back
             self.session.set_categories([category])
-
-    def _import_photos(self, _parent, plan, delete_from_card=False):
-        """The card import of a new Photo project: on a thread, with its progress on the status line."""
-        from PySide6.QtCore import QEventLoop
-        out, loop = {}, QEventLoop()
-
-        def work():
-            try:
-                out["result"] = run_import(plan, lambda i, n, name: self.root.after(
-                    0, lambda: self.set_hint(f"Importing from card  {i}/{n}  {name}")), delete_from_card)
-            except Exception as exc:
-                out["error"] = exc
-            self.root.after(0, loop.quit)
-
-        threading.Thread(target=work, daemon=True).start()
-        loop.exec()
-        self.set_hint("")
-        if "error" in out:
-            raise out["error"]
-        return out["result"]
 
     # ----- properties
 
