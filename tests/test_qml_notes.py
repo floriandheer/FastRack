@@ -109,6 +109,36 @@ def test_the_buttons_and_the_boxes_to_tick(env):
     until(lambda: named(env, "note-task").property("on"))
 
 
+def press_at(env, x, y):
+    QTest.mouseClick(env.window, Qt.LeftButton, Qt.NoModifier, QPoint(int(x), int(y)))
+    QTest.qWait(30)
+
+
+def test_a_click_next_to_the_box_leaves_it(env):
+    project = make(env, name="Left")
+    box, note = ready(env), env.window.findChild(QObject, "projectNote")
+    corner = note.mapToScene(note.boundingRect().topLeft())
+    search = env.window.findChild(QObject, "search")
+    at = search.mapToScene(search.boundingRect().center())
+    places = {"the panel": (corner.x() + 100, corner.y() - 40), "the page": (corner.x() - 300, corner.y()),
+              "the header": (250, 24), "the bar at the bottom": (700, env.window.height() - 5), "a field": (at.x(), at.y())}
+    for name, (x, y) in places.items():
+        key(env, Qt.Key_N)
+        assert box.property("activeFocus"), name
+        write(env, "x")
+        press_at(env, x, y)
+        assert not box.property("activeFocus"), name
+        assert file_of(project).read_text().strip() == box.property("text"), name       # and it is saved
+    assert search.property("activeFocus")                       # what was clicked gets the keys
+    QTest.keyClick(env.window, Qt.Key_Escape)
+    key(env, Qt.Key_N)
+    click(env, named(env, "note-bold"))                         # its own buttons don't
+    assert box.property("activeFocus")
+    middle = box.mapToScene(box.boundingRect().center())
+    press_at(env, middle.x(), middle.y())
+    assert box.property("activeFocus")
+
+
 def test_a_sandbox_file_has_the_same_box(env):
     file = env.work / "_Sandbox" / "idea.txt"
     file.write_text("one")
@@ -120,6 +150,8 @@ def test_a_sandbox_file_has_the_same_box(env):
     write(env, "later")
     QTest.keyClick(env.window, Qt.Key_S, Qt.ControlModifier)
     assert (file.parent / "idea.note.txt").read_text() == "later\n" and box.property("activeFocus")
+    press_at(env, 700, 500)
+    assert not box.property("activeFocus")
     env.hub.sandbox.select("")
 
 

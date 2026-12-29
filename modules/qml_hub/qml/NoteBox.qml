@@ -72,6 +72,17 @@ Item {
     Connections { target: box.hub.notes; function onFlush() { box.flush() } }
     Timer { id: timer; objectName: "noteTimer"; interval: 1500; onTriggered: box.flush() }
 
+    // A click anywhere else in the window leaves the box. It only looks on: what was clicked still gets the click, and a field the keys.
+    Item {
+        parent: { let top = box; while (top.parent) top = top.parent; return top }
+        width: parent.width; height: parent.height; z: 1000
+        visible: area.activeFocus
+        PointHandler {
+            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+            onActiveChanged: if (active && !box.contains(box.mapFromItem(null, point.scenePosition))) box.escaped()
+        }
+    }
+
     Heading { id: title; y: 0; height: 26; topPadding: 0; verticalAlignment: Text.AlignVCenter; text: box.heading }
     Row {
         anchors.right: parent.right

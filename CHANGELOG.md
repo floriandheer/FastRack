@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **Notes for each project, at the bottom of its panel.** Type there and it saves by itself, as `Project_Notes.txt` in the project's
   own folder (in `_LIBRARY` when it has one), so the note moves along to the archive and any program can open it. **N** goes to the
-  box, Esc leaves it. Notes you gave with *New project* show there too.
+  box, Esc or a click next to it leaves it. Notes you gave with *New project* show there too.
 - **Fat, cursive, struck out, headings, lists and boxes to tick**, with buttons above the box, or Ctrl+B, Ctrl+I and Ctrl+Shift+X. The
   file keeps them as Markdown (`**fat**`); FastRack shows the signs only on the line you are in, as Obsidian does.
 - The note of a file in the Sandbox has the same box, in the same place.
