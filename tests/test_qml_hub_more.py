@@ -235,14 +235,15 @@ def named(env, name):
 
 
 def test_overview_and_sandbox_on_top(env):
-    """They are about every category, so they are side by side above the tiles of the categories."""
+    """They are about every category, so they are one switch above the tiles of the categories."""
     hub, w = env.hub, env.window
     assert [[i["key"] for i in s["items"]] for s in hub.sidebar][0] == ["OVERVIEW", "SANDBOX"] == hub._keys[:2]
     hub.select("VISUAL", False)
     QTest.qWait(40)
     top = [named(env, "tile_" + k) for k in ("OVERVIEW", "SANDBOX", "VISUAL")]
     at = [t.mapToScene(QPointF(0, 0)) for t in top]
-    assert at[0].y() == at[1].y() < at[2].y() and at[0].x() == at[2].x() < at[1].x()
+    assert at[0].y() == at[1].y() < at[2].y() and at[0].x() < at[2].x() + 8 < at[1].x()
+    assert top[0].parentItem() == top[1].parentItem() != top[2].parentItem()
     click(env, top[0])
     assert hub.view == "overview" and top[0].property("on") and w.property("panel") == "categories"
     under = hub._keys[2:4]
@@ -300,7 +301,7 @@ def test_overview_removed_in_settings(env, monkeypatch):
         env.hub.select("SANDBOX", False)
         QTest.qWait(40)
         assert "OVERVIEW" not in env.hub._keys and named(env, "tile_OVERVIEW") is None
-        assert named(env, "tile_SANDBOX").width() > 2 * named(env, "tile_VISUAL").width()     # the row to itself
+        assert named(env, "tile_SANDBOX").width() == 2 * named(env, "tile_VISUAL").width()     # the row to itself
     finally:
         env.hub._load_sidebar()
         env.hub.select("VISUAL", False)
@@ -537,7 +538,7 @@ def test_sidebar_tiles_and_the_places_beside_the_title(env, monkeypatch):
     from ui_pipeline_categories import PIPELINE_CATEGORIES
     env.hub.select("PHOTO", False)
     QTest.qWait(60)
-    tiles = [named(env, "tile_" + k) for k in ("VISUAL", "SANDBOX", "WEB")]
+    tiles = [named(env, "tile_" + k) for k in ("VISUAL", "WEB")]
     assert {(t.width(), t.height()) for t in tiles} == {(130, 58)}
     assert named(env, "tools") is None              # Photo has none, so no empty box
     shown = lambda name: named(env, name)

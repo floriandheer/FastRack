@@ -65,6 +65,7 @@ What it does without drawing anything:
 | --- | --- |
 | Starting tools and data apps, a category's folder and notes, startup checks, which project Business gets | [hub_commands.py](../modules/hub_commands.py) |
 | Datasets, places and lists of the data map, scanning the pipeline folder | [data_map_commands.py](../modules/data_map_commands.py) |
+| Quick projects: their name, what the list says, copying in, making one real | [quick_projects.py](../modules/quick_projects.py) |
 | Searching the Sandbox, the icon of each kind of file, its view settings | [sandbox_listing.py](../modules/sandbox_listing.py) |
 
 **Settings**: the page is [settings.py](../modules/qml_hub/settings.py) (saving, undo, search) and

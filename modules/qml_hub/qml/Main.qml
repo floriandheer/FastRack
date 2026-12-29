@@ -42,7 +42,7 @@ ApplicationWindow {
       : (hub.backLabel ? "Backspace: back to " + hub.backLabel + "  \u00b7  " : "") + green + (
         hub.view === "projects" ? "Arrows + Enter: select and open  \u00b7  Shift+Enter: more  \u00b7  F: star  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual
         : hub.view === "overview" ? "Arrows: project and category  \u00b7  Enter: its folder  \u00b7  Shift+Enter: more  \u00b7  F: star  \u00b7  " + usual
-        : hub.view === "sandbox" ? "Arrows + Enter: select and open  \u00b7  Shift+Enter: more  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual
+        : hub.view === "sandbox" ? "Ctrl+N: quick project  \u00b7  Arrows + Enter: select and open  \u00b7  Shift+Enter: more  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual
         : hub.view === "data" ? "Arrows + Enter: select and edit  \u00b7  Shift+Enter: more  \u00b7  " + usual
         : hub.business.apart ? "Enter: show Business  \u00b7  Ctrl+D: put it back here  \u00b7  " + usual
         : "Left / Right: section  \u00b7  Down: into it, Esc: back  \u00b7  / : search  \u00b7  Ctrl+D: pop out  \u00b7  Ctrl+K: find anything  \u00b7  Q: fold the sidebar  \u00b7  F1: help")

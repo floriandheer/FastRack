@@ -4,6 +4,7 @@ import re
 from typing import Dict, List, Optional
 
 import project_identity
+import quick_projects
 import web_archive
 from project_folder_names import ProjectFolderParser
 from project_paths import composed, path_key, platform_path
@@ -167,6 +168,8 @@ class ProjectImporter(ProjectFolderParser):
                             parsed = cls._parse_folder_name(composed(item.name), category.replace("Web_Projects", "Web"))
                         if not parsed and marker is None:
                             continue
+                        if is_sandbox_dir and marker is None and quick_projects.has_only_a_name(item.name):
+                            continue            # a quick project: the Sandbox shows it
                         stored_path = str(item)
                         stored_base = str(base_dir)
                         # Active projects are stored with the work drive path

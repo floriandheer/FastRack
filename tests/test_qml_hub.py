@@ -432,6 +432,7 @@ def test_sandbox_versions_tags_and_notes(env):
     (folder / "deep" / "sketch.txt").write_text("two")
     env.hub.select("SANDBOX", False)
     box = env.hub.sandbox
+    box.setPlace("")
     box.setView("view_mode", "list")
     box.reload()
     assert [Path(r["path"]).name for r in box.rows.rows][:2] == ["deep", "idea.txt"]

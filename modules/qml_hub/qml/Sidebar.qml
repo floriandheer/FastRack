@@ -48,16 +48,28 @@ Item {
                     width: side.width
                     spacing: 8
                     Heading { visible: !!text; text: section.modelData.title.toUpperCase(); topPadding: 0 }
+                    SwitchBar {     // Overview and Sandbox: one switch, as Business and the Data Manager at the bottom
+                        id: first
+                        visible: section.modelData.key === "top"
+                        width: parent.width; low: dock.low
+                        tiles: visible ? section.modelData.items : []
+                        chosen: bar.hub.primaryKey
+                        readonly property bool here: visible && bar.panel === "categories" && tiles.some(t => t.key === chosen)
+                        onHereChanged: if (here) bar.contentY = 0
+                        onHinted: tile => bar.hub.set_hint(tile && tile.shortcut ? "Shortcut: " + tile.shortcut : "")
+                        onPressed: (key, right) => { all.entered("categories"); bar.hub.select(key, false); if (right && bar.hub.hasSettings) bar.hub.openSettings(key) }
+                    }
                     Flow {
+                        visible: section.modelData.key !== "top"
                         width: parent.width
                         spacing: 8
                         Repeater {
-                            model: section.modelData.items
+                            model: section.modelData.key === "top" ? [] : section.modelData.items
                             Rectangle {
                                 id: tile
                                 required property var modelData
                                 objectName: "tile_" + modelData.key
-                                readonly property bool banner: modelData.banner || modelData.slim && section.modelData.items.length === 1
+                                readonly property bool banner: modelData.banner
                                 readonly property bool on: bar.hub.selected.includes(modelData.key)
                                 readonly property bool here: on && bar.panel === "categories"
                                 onHereChanged: if (here) bar.show(mapToItem(bar.contentItem, 0, 0).y, height, 50)

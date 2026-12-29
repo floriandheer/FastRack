@@ -283,3 +283,12 @@ def test_moving_out_of_personal_leaves_a_project_personal(work):
     assert sync(work.db) == {"added": 0, "moved": 1, "removed": 0}
     walk = by_name(work.db, "Walk")
     assert walk["client_name"] == "Personal" and walk["metadata"]["is_personal"]
+
+
+def test_a_quick_project_in_a_sandbox_is_not_imported(work):
+    """Audio and Photo would take any name after a date for a project."""
+    for category in ("Audio", "Photo", "Visual"):
+        (work.active / category / "_Sandbox" / "2026-12-26_Poster").mkdir(parents=True)
+    (work.active / "Audio" / "_Sandbox" / "2026-12-26_PR_Track").mkdir()
+    folders, _roots = project_commands.ProjectImporter.collect_folders()
+    assert [Path(f["path"]).name for f in folders if "_Sandbox" in f["path"]] == ["2026-12-26_PR_Track"]
