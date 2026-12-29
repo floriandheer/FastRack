@@ -155,5 +155,21 @@ def test_a_sandbox_file_has_the_same_box(env):
     env.hub.sandbox.select("")
 
 
+def test_a_sandbox_note_goes_along_with_its_quick_project(env):
+    folder = env.work / "_Sandbox" / "2026-12-29_Trip"
+    folder.mkdir()
+    (folder / "plan.txt").write_text("one")
+    env.hub.select("SANDBOX", False)
+    box = env.hub.sandbox
+    box.reload()
+    box.select(str(folder / "plan.txt"))
+    ready(env, "sandboxNote")
+    key(env, Qt.Key_N)
+    write(env, "bring a coat")
+    box.do("copy")                              # any button saves first, so that a move takes the note along
+    assert (folder / "plan.note.txt").read_text() == "bring a coat\n"
+    box.select("")
+
+
 def test_nothing_was_said_by_qt(env):
     assert env.warnings == []

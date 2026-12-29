@@ -32,9 +32,9 @@ Column {
         FlatButton { id: moreButton; objectName: "more"; visible: box.more; width: box.usual.length ? box.half : box.width; text: "More  \u25be"; hint: "Everything you can do with it. A right-click on it in the list opens this too (Shift+Enter)"
                      onHinted: t => box.hinted(t); onClicked: box.moreAsked(moreButton) }
     }
-    Row {
+    Flow {
         visible: box.usual.length > 1
-        spacing: box.spacing
+        width: parent.width; spacing: box.spacing
         Repeater {
             model: box.usual.slice(1)
             PanelAction { required property var modelData; row: modelData; width: box.usual.length > 2 ? box.half : box.width }

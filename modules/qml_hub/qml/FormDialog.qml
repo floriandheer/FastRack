@@ -158,9 +158,9 @@ Popup {
             spacing: 8
             FlatButton { visible: !!form.spec.delete; text: form.spec.delete || ""; ink: Theme.error; onClicked: form.done("delete") }
             Item { Layout.fillWidth: true }
-            Text { text: Theme.keys("Ctrl+Enter: save  \u00b7  Esc: cancel"); color: Theme.dim; font.pixelSize: 11 }
+            Text { text: Theme.keys("Ctrl+Enter: " + (form.spec.save || "save").toLowerCase() + "  \u00b7  Esc: cancel"); color: Theme.dim; font.pixelSize: 11 }
             FlatButton { text: "Cancel"; onClicked: form.done("") }
-            FlatButton { text: "Save"; base: Theme.green; onClicked: form.done("save") }
+            FlatButton { text: form.spec.save || "Save"; base: Theme.green; onClicked: form.done("save") }
         }
     }
 }

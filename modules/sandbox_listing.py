@@ -29,7 +29,8 @@ KIND_STYLES = {
 }
 EXT_KINDS = {
     "image": {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".psd",
-              ".svg", ".exr", ".hdr", ".raw", ".cr2", ".nef", ".arw", ".ai", ".xcf"},
+              ".svg", ".exr", ".hdr", ".raw", ".cr2", ".nef", ".arw", ".ai", ".xcf",
+              ".heic", ".af", ".afdesign", ".afphoto", ".afpub"},
     "video": {".mp4", ".mov", ".avi", ".mkv", ".webm", ".wmv", ".prproj"},
     "audio": {".wav", ".mp3", ".flac", ".aif", ".aiff", ".ogg", ".m4a", ".als", ".flp"},
     "3d": {".blend", ".fbx", ".obj", ".stl", ".ma", ".mb", ".c4d", ".max", ".usd", ".usdz",
