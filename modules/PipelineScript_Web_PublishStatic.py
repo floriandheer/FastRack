@@ -36,6 +36,7 @@ from shared_wordpress import is_wordpress_folder
 from rack_settings import get_rack_settings, join_native_path
 from shared_appdata import get_appdata_path
 from shared_color_button import make_button
+import shared_notes
 import website_family
 from website_family import STALE_TOLERANCE_SECONDS, newest_export_file, newest_source_change
 
@@ -402,6 +403,8 @@ class WinSCPManager:
         # synchronize remote -delete makes the remote match the local,
         # removing any extra files on the server for a fresh upload
         masks = (["brainii/"] if exclude_wiki else []) + website_family.keep_masks(keep, local_dir, remote_path)
+        if shared_notes.has_project_note(local_dir):        # the site is the project folder itself: your notes aren't for online
+            masks.append(shared_notes.PROJECT_NOTES_STEM + "*.txt")
         excludes = f' -filemask="|{";".join(masks)}"' if masks else ""
         if by_size_too:
             lines.append(f'synchronize remote -delete -criteria=size "{local_dir}" "{remote_path}"{excludes}')

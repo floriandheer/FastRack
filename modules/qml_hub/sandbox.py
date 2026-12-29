@@ -8,6 +8,7 @@ from PySide6.QtCore import Property, QObject, QStandardPaths, QUrl, Signal, Slot
 import quick_projects as quick
 import sandbox_notes as notes
 import sandbox_versioning as versioning
+import shared_notes
 from project_paths import composed, path_key
 from sandbox_listing import GRID_MAX_CARDS, SandboxListing, SandboxViewSettings, kind_style
 from sandbox_tag_store import SandboxTagStore
@@ -49,6 +50,7 @@ class Sandbox(SandboxListing, QObject):
         self._dir, self._open, self._filter, self._matches = root_path, set(), "", None
         self._total, self._token, self._job, self._selected = 0, 0, None, ""
         self.copy_text = lambda _text: None     # set by the hub
+        self.flush_notes = lambda: None         # this too: saves the note that is being typed
         self._target = ""       # the version whose note is open
         self._found.connect(self._accept)
         self._infos, self._looking, self._look_again = {}, False, False     # {quick project: quick.Info}
@@ -541,23 +543,32 @@ class Sandbox(SandboxListing, QObject):
         self._target = version_path
         self.selectionChanged.emit()
 
-    @Slot(str, str)
-    def saveNote(self, version_path, text):
-        if not version_path or notes.read_note(version_path).rstrip("\n") == text.rstrip("\n"):
-            return
+    @Slot(str, str, result=bool)
+    @Slot(str, str, str, result=bool)
+    def saveNote(self, version_path, text, base=None):
+        """False: it could not be saved."""
+        if not version_path:
+            return False
+        had = notes.has_note(version_path)
         try:
-            exists = notes.write_note(version_path, text)
+            aside = shared_notes.save(notes.note_path(version_path), text, base)
         except OSError as exc:
-            self._notify(f"Could not save note: {exc}", "error")
-            return
-        self.refresh()
-        self._notify(f"Note {'saved' if exists else 'removed'} for {os.path.basename(version_path)}")
+            self._notify(f"Could not save the note of {os.path.basename(version_path)}: {exc}", "error")
+            return False
+        if aside:
+            self._notify(f"This note was changed somewhere else too. That version is kept as {aside.name}", "warning")
+        if had != notes.has_note(version_path):
+            self.refresh()              # its sign in the list
+        else:
+            self.selectionChanged.emit()
+        return True
 
     @Slot(str)
     @Slot(str, bool)
     def do(self, command, _other=False):
         """A button of the panel, by name (see panel.py)."""
         path = self._selected
+        self.flush_notes()          # it may move the folder
         if path:
             if command == "green":
                 command = self.details["green"]["command"]
@@ -621,7 +632,8 @@ class Sandbox(SandboxListing, QObject):
                               "note": notes.has_note(v.path), "current": same(v.path, target)} for v in versions],
                 "target": target,
                 "noteTitle": f"Note for v{versioning.split_version(os.path.basename(target))[1]:03d}" if target else "",
-                "note": notes.read_note(target) if target else ""}
+                "note": notes.read_note(target) if target else "",
+                "noteFile": notes.note_path(target) if target and notes.has_note(target) else ""}
 
     @Property("QVariantList", notify=selectionChanged)
     def knownTags(self):

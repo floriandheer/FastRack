@@ -18,7 +18,7 @@ windows, which are still the old ones in the new colours.
 3. **One panel for what is selected,** on the right: the green button, two or three usual actions in fixed places, progress, facts.
    A website that is never finished says what is online in place of progress.
    Projects, datasets, sandbox files and invoices have the same one. Everything else is under *More*, which is
-   also the right-click menu.
+   also the right-click menu. Its note stays in view at the bottom.
 4. **One frame for every tool** (`ToolFrame.qml`, every tool with something to choose has it). At the top the name it has in the Tools list, then its settings folded into one line, then the
    list or the result, and the green button at the bottom right: red when it
    deletes, Stop while it runs. Smaller grey buttons beside it are for what goes before it (*Look what changes*). A long list has a
@@ -45,7 +45,7 @@ A click selects, a double-click or Enter opens, a right-click shows the rest, Es
 | Enter | open or run what is selected | Ctrl+I | full record |
 | Shift+Enter | the other thing, as a right-click does: *More* in a list | Ctrl+D | pop out, and back |
 | Ctrl+Enter | the green button of a form, also while typing | Ctrl+, | Settings; Ctrl+Z there: undo |
-| Esc, Backspace | close; back to where you came from | F, G, N | star, folder, notes |
+| Esc, Backspace | close; back to where you came from | F, G, N | star, folder, write a note |
 | Space, Ctrl+A | choose one in a tool's list, all or none | | |
 | / | search in this page | J | the jobs in the bar |
 | F5 | refresh | F1 | help |
@@ -92,7 +92,7 @@ A click selects, a double-click or Enter opens, a right-click shows the rest, Es
   corners of 5, cards and forms have corners of 8. Only logs have letters of equal width.
 - Icons are flat and in one colour (`Glyph.qml`). No coloured emoji, and none in the text of a button.
 - A window is made of the parts that exist: `FlatButton`, `Field`, `Pick`, `Check`, `Segments`, `FormDialog`, `Question`, `NavPanel`,
-  `InfoPanel` (the panel for what is selected), `MoreMenu`.
+  `InfoPanel` (the panel for what is selected), `MoreMenu`, `NoteBox` (notes, with fat, cursive and lists).
   A part that is missing is made once, next to these.
 
 ## Before a window is done

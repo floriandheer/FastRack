@@ -5,6 +5,22 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.0] - 2026-12-29
+
+### Added
+- **Notes for each project, at the bottom of its panel.** Type there and it saves by itself, as `Project_Notes.txt` in the project's
+  own folder (in `_LIBRARY` when it has one), so the note moves along to the archive and any program can open it. **N** goes to the
+  box, Esc or a click next to it leaves it. Notes you gave with *New project* show there too.
+- **Fat, cursive, struck out, headings, lists and boxes to tick**, with buttons above the box, or Ctrl+B, Ctrl+I and Ctrl+Shift+X. The
+  file keeps them as Markdown (`**fat**`); FastRack shows the signs only on the line you are in, as Obsidian does.
+- The note of a file in the Sandbox has the same box, in the same place.
+- When a note was changed on the other computer in the meantime, that version is kept beside it.
+
+### Changed
+- *Add to notes…*, which wrote a line in the notes of the category, is gone: *Write a note* goes to the project's own. The notes of a
+  category open with **.** or the button beside its title. The files are as they were.
+- Your notes are never published with a site, and don't make Publish build it again.
+
 ## [0.27.0] - 2026-12-28
 
 ### Added

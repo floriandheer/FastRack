@@ -83,6 +83,11 @@ ApplicationWindow {
         else if (panel === "content" && shift && side) side.openMore(false)
         else if (panel === "content" && page && !working) page.activate()
     }
+    function writeNote() {
+        if (!side || !side.footHeight) return
+        if (!sideOpen) hub.tracker.setSetting("details_collapsed", false)
+        side.writeNote()
+    }
     function openDeck(pid) {
         const project = hub.tracker.deck(pid)
         if (!project.pid) return
@@ -110,6 +115,7 @@ ApplicationWindow {
     JobPanel { id: jobPanel; objectName: "jobPanel"; hub: root.hub; above: root.footer.height; onClosedAgain: Qt.callLater(root.home) }
     Connections { target: root.hub.jobs; function onShowAsked() { jobPanel.toggle() } }
     FindBox { id: findBox; hub: root.hub; onChosen: panel => { if (panel) root.enter(panel) } }
+    Connections { target: root.hub.notes; function onAsked() { Qt.callLater(root.writeNote) } }
     Connections { target: root.hub.tracker; function onDeckRequested(pid) { root.openDeck(pid) } }
     Component { id: toolWindowType; ToolWindow {} }
     Connections {
@@ -175,7 +181,8 @@ ApplicationWindow {
                 case Qt.Key_R: if (root.working) { if (!event.isAutoRepeat) hub.frames.current.go() } else if (root.side && root.side.source && !event.isAutoRepeat) root.side.source.do("green"); break
                 case Qt.Key_Menu: if (root.side && root.side.openMore) root.side.openMore(false); break
                 case Qt.Key_G: case Qt.Key_0: hub.view === "overview" ? hub.tracker.do("open") : hub.openCategoryFolder(); break
-                case Qt.Key_N: case Qt.Key_Period: hub.openNotes(); break
+                case Qt.Key_N: if (root.side && root.side.chosen && root.side.footHeight) root.writeNote(); else hub.openNotes(); break
+                case Qt.Key_Period: hub.openNotes(); break
                 case Qt.Key_J: if (hub.jobs.count) jobPanel.open(); break
                 case Qt.Key_Backspace: root.back(); break
                 case Qt.Key_Slash: if (root.page && root.page.search) root.page.search(); break

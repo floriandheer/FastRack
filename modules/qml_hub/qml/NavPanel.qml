@@ -1,10 +1,12 @@
 import QtQuick
 import QtQuick.Controls
 
-// The panel on the right: a scrolling column whose buttons the keyboard can walk through.
+// The panel on the right: a scrolling column whose buttons the keyboard can walk through. `foot` stays in view under it.
 Rectangle {
     id: panel
     default property alias content: column.data
+    property alias foot: under.data
+    property int footHeight: 0
     property bool open: true
     property bool active: false
     property int panelWidth: 330
@@ -61,10 +63,13 @@ Rectangle {
     Rectangle { z: 2; width: 3; height: parent.height; color: Theme.accent; visible: panel.active }
     Flickable {
         id: flick
-        width: panel.panelWidth; height: parent.height
+        width: panel.panelWidth; height: parent.height - under.height
+        clip: true
         contentHeight: column.height + 40
         boundsBehavior: Flickable.StopAtBounds
         ScrollBar.vertical: ScrollBar {}
         Column { id: column; x: 18; y: 18; width: panel.panelWidth - 36; spacing: 10 }
     }
+    Rectangle { visible: under.visible; y: under.y; width: panel.panelWidth; height: 1; color: Theme.line }
+    Item { id: under; visible: panel.footHeight > 0; y: parent.height - height; width: panel.panelWidth; height: panel.footHeight }
 }

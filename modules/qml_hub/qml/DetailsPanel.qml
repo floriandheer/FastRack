@@ -7,6 +7,18 @@ InfoPanel {
     source: tracker
     heading: "SELECTED PROJECT"; nothing: "No project selected"
     chosen: !!p.pid
+    footHeight: chosen ? Math.max(170, Math.min(320, height * 0.36)) : 0
+    foot: NoteBox {
+        id: note
+        objectName: "projectNote"
+        anchors { fill: parent; margins: 18; topMargin: 12 }
+        hub: panel.hub
+        target: panel.p.pid || ""; ready: !!panel.p.noteReady; note: panel.p.note || ""; where: panel.p.noteFile || ""
+        invite: panel.p.noteTrouble || "Write a note. It is kept in the project's folder."
+        keep: (pid, text, base) => panel.tracker.saveNote(pid, text, base)
+        onEscaped: panel.keysFree()
+    }
+    function writeNote() { note.write() }
     about: [p.client, p.category].filter(x => x).join(" \u00b7 ")
     canStar: true; starred: !!p.starred
     // With several selected, only what works on all of them.
@@ -38,6 +50,4 @@ InfoPanel {
                    text: modelData; color: index % 2 ? Theme.fg : Theme.dim; font.pixelSize: 13 }
         }
     }
-    Heading { visible: !!panel.p.notes; text: "NOTES" }
-    Text { visible: !!panel.p.notes; width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: panel.p.notes || ""; color: Theme.muted; font.pixelSize: 13 }
 }

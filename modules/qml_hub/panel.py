@@ -7,9 +7,12 @@ Every page with a panel gives InfoPanel.qml the same three things in its `detail
 A click calls do(command) of the page's controller; other=True is the other thing, as a right-click does.
 """
 import os
+import time
 from dataclasses import dataclass
+from typing import Optional
 
 import project_commands
+import shared_notes
 from pipeline_categories import archive_category
 from project_continue import newest_work_file
 from project_paths import existing_folder
@@ -33,13 +36,27 @@ def button(command, text, icon="", hint="", *, other="", apart=False, several=Fa
 @dataclass(frozen=True)
 class PanelDetails(project_commands.ProjectDetails):
     work_file: str = ""
+    note: Optional[str] = None      # None: no file yet
+    note_file: str = ""
+    note_trouble: str = ""
+    read_at: float = 0.0
 
 
 def read(project, paths):
     """On a thread: what the panel needs from the project's folder."""
+    read_at, folder = time.monotonic(), existing_folder(paths)
     details = project_commands._read_project_details(project, paths)
     creative = project.get("status") == "active" and archive_category(project.get("project_type", "")) in CREATIVE
-    return PanelDetails(**vars(details), work_file=newest_work_file(existing_folder(paths)) if creative else "")
+    note, trouble, path = None, "", shared_notes.project_note_path(folder or "")
+    if not folder or not os.path.isdir(folder):
+        trouble = "Its folder isn't there, so neither is its note."
+    else:
+        try:
+            note = shared_notes.read(path)
+        except OSError as exc:
+            trouble = f"The note could not be read: {exc.strerror or exc}"
+    return PanelDetails(**vars(details), work_file=newest_work_file(folder) if creative else "",
+                        note=note, note_file=str(path), note_trouble=trouble, read_at=read_at)
 
 
 def is_ready(project, state):

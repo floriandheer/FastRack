@@ -15,6 +15,8 @@ Rectangle {
     property color iconInk: label.color
     property int size: 13
     property bool bold: false
+    property bool italic: false
+    property bool strikeout: false
     property bool navigable: true
     property bool animated: true
     signal clicked()
@@ -40,7 +42,7 @@ Rectangle {
         textFormat: Text.PlainText
         text: button.text
         color: button.on && Theme.light ? Theme.on(Theme.primary) : button.ink
-        font { pixelSize: button.size; bold: button.bold }
+        font { pixelSize: button.size; bold: button.bold; italic: button.italic; strikeout: button.strikeout }
     }
     MouseArea {
         id: area
