@@ -1,8 +1,9 @@
 """The Sandbox: quick projects (quick_projects.py) and loose files under <work drive>/_Sandbox, with tags, versions and notes."""
 import os
 import threading
+from tkinter import filedialog
 
-from PySide6.QtCore import Property, QObject, QUrl, Signal, Slot
+from PySide6.QtCore import Property, QObject, QStandardPaths, QUrl, Signal, Slot
 
 import quick_projects as quick
 import sandbox_notes as notes
@@ -52,6 +53,7 @@ class Sandbox(SandboxListing, QObject):
         self._found.connect(self._accept)
         self._infos, self._looking, self._look_again = {}, False, False     # {quick project: quick.Info}
         self.asking = False                             # the page isn't there yet: it asks for this when it opens
+        self._picked_in = ""                            # where the last folder was chosen
         # Set by the hub: a question, the form of a real project, to which sandbox, and a project in its category.
         self.ask = self.make_real = self.ask_where = self.show_project = None
         self._looked.connect(self._know)
@@ -437,6 +439,17 @@ class Sandbox(SandboxListing, QObject):
     def dropped(self, urls):
         """The files and folders among what was dropped."""
         return [p for p in (QUrl(u).toLocalFile() for u in urls) if p and os.path.exists(p)]
+
+    @Slot(result=str)
+    def pickFolder(self):
+        """A folder chosen in the window of the system, or nothing. It opens where the last one was, the first time on the desktop."""
+        start = self._picked_in or QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DesktopLocation)
+        folder = filedialog.askdirectory(title="Choose a folder to copy into the Sandbox", initialdir=start if os.path.isdir(start) else "")
+        if not folder:
+            return ""
+        folder = os.path.normpath(folder)
+        self._picked_in = os.path.dirname(folder)
+        return folder
 
     @Slot("QVariantList", result=str)
     def nameFor(self, files):

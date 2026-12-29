@@ -100,6 +100,30 @@ def test_dropped_files_wait_for_a_name_and_are_copied(env, box, tmp_path):
     until(lambda: row(box, "Poster")["about"].startswith("2 files"))
 
 
+def test_the_plus_copies_a_folder_you_choose(env, box, tmp_path, monkeypatch):
+    from tkinter import filedialog
+    desk = tmp_path / "Poster"
+    desk.mkdir()
+    (desk / "a.af").write_text("a")
+    asked, answers = [], ["", str(desk), str(desk), str(desk)]
+    monkeypatch.setattr(filedialog, "askdirectory", lambda **options: asked.append(options["initialdir"]) or answers.pop(0))
+    plus, field, sandbox = named(env, "pickFolder"), named(env, "newQuick"), env.work / "_Sandbox"
+    click(env, plus)
+    assert len(asked) == 1 and not box.rows.rows, "closed without a choice"
+    click(env, plus)
+    until(lambda: (sandbox / f"{TODAY}_Poster" / "a.af").is_file())
+    field.setProperty("text", "Other")
+    click(env, plus)                                      # the name that was typed
+    until(lambda: (sandbox / f"{TODAY}_Other" / "a.af").is_file())
+    assert asked[2] == str(tmp_path) and field.property("text") == "" and (desk / "a.af").is_file()
+    env.window.property("page").setProperty("waiting", [str(desk / "a.af")])
+    click(env, plus)                                      # next to files that wait for a name
+    until(lambda: field.property("activeFocus"))
+    assert "2 files" in field.property("placeholderText")
+    env.window.property("page").setProperty("waiting", [])
+    until(lambda: not box._looking)
+
+
 def test_throw_away_asks_first(env, box, monkeypatch):
     from qml_hub import sandbox
     gone = []

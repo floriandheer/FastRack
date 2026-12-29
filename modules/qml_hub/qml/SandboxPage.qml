@@ -30,12 +30,21 @@ RowLayout {
     // A new quick project: its name here, or files dropped anywhere on the page.
     property var waiting: []                    // what was dropped and still needs a name
     function askName() { newName.forceActiveFocus(); newName.selectAll() }
-    function take(urls) {
-        const files = box.dropped(urls)
+    function take(urls) { bring(box.dropped(urls)) }
+    function bring(files) {
         if (!files.length) return
         const name = box.nameFor(files)
         if (name) box.create(name, files)
         else { waiting = files; askName() }
+    }
+    // The plus: a folder you choose, as if it was dropped. A name that is typed already goes first, and so does what still waits for one.
+    function pick() {
+        const folder = box.pickFolder()
+        if (!folder) return
+        if (!waiting.length && !newName.text.trim()) { bring([folder]); return }
+        waiting = waiting.concat([folder])
+        if (newName.text.trim()) make()
+        else askName()
     }
     function make() { if (!box.create(newName.text, waiting)) return; waiting = []; newName.clear(); filter.clear(); touched() }
     Connections { target: page.box; function onNameAsked() { if (page.box.wasAsked()) Qt.callLater(page.askName) } }
@@ -97,7 +106,8 @@ RowLayout {
                 onAccepted: page.make()
                 Keys.onEscapePressed: { clear(); page.waiting = []; page.touched() }
                 Keys.onDownPressed: page.touched()
-                Glyph { x: 13; anchors.verticalCenter: parent.verticalCenter; text: "\u2795"; size: 14; color: Theme.muted }
+                FlatButton { objectName: "pickFolder"; x: 5; anchors.verticalCenter: parent.verticalCenter; width: 30; icon: "\u2795"; size: 14
+                             hint: "Choose a folder to copy into a new quick project"; onClicked: page.pick(); onHinted: t => page.hub.set_hint(t) }
                 Text { anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
                        text: page.waiting.length ? page.waiting.length + (page.waiting.length === 1 ? " file" : " files") : newName.activeFocus ? "Enter" : Theme.keys("Ctrl+N"); color: Theme.dim; font.pixelSize: 12 }
             }

@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Quick projects in the Sandbox**, for small and temporary things. Give one a name (Ctrl+N in the Sandbox, or *New quick project* in
   Ctrl+K) and press Enter: that makes a folder with today's date in `_Sandbox`. It has no client, category or steps. Files dropped
   on the page are copied into a new one, and a folder keeps its own name; the originals stay where they are.
+  The plus in front of the name does the same with a folder you choose in a window.
 - The green button of a quick project opens the work file you saved last. *Make it a project...* opens the form of a real project, and moves
   its files into that project's folder, in `From_Sandbox`. *Throw away...* asks first, and moves the folder to the Recycle Bin.
 - **Every category has its own sandbox on the Sandbox page.** From a category, *Sandbox* opens the sandbox of that category, on the
