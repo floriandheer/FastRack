@@ -5,6 +5,12 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.1] - 2026-12-29
+
+### Changed
+- **The button beside *Open in Darktable* in a photo project's panel is now *Open export***, instead of *Edit in Affinity*, which stays
+  under *More*. It opens the first picture of the project's `_export` folder in IrfanView. On a Mac, where there is no IrfanView, the button is still *Edit in Affinity*.
+
 ## [0.28.0] - 2026-12-29
 
 ### Added
