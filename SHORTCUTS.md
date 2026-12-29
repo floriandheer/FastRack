@@ -75,7 +75,8 @@ Layer 4: Quick Actions (context-sensitive)
 ├── In a tool: Space = choose, Ctrl+A = all or none, / = search the list, F5 = look again, Enter = open the file, Left/Right = export or import, R = its button, Ctrl+D = pop out, Esc = back
 ├── Ctrl+N = New project (requires selected category)
 ├── G or 0 = Open folder (requires selected category)
-├── N or . = Open notes (requires selected category)
+├── N = Write in the project's note
+├── . = Open the category's notes (requires selected category)
 ├── / or Ctrl+F = Focus search
 ├── Ctrl+D = Pop out: the project's tools in a small window (requires selected project)
 │            In Business: Business in its own window, and back
@@ -202,7 +203,8 @@ Data Manager, which have no such filters.
 |------|--------|
 | **Ctrl+N** | Create new project |
 | **G** or **0** | Open category folder in Explorer |
-| **N** or **.** | Open category notes file |
+| **N** | Write in the note of the selected project or sandbox file. In it: Ctrl+B fat, Ctrl+I cursive, Ctrl+Shift+X struck out, Ctrl+S save now, Esc back |
+| **.** | Open category notes file |
 | **/** | Focus search in project tracker |
 
 ---

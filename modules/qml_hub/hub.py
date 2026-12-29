@@ -202,6 +202,7 @@ class Hub(HubCommands, QObject):
     def closing(self):
         """The main window closes: close the others too, and quit."""
         self._stay_behind(False)
+        self._tracker.notes.flush.emit()
         self._frames.leave()            # Settings keeps what was being filled in
         self._dialogs.cancel_all()
         self._tracker.save_now()
@@ -677,6 +678,7 @@ class Hub(HubCommands, QObject):
     mac = Property(bool, lambda s: system.MAC, constant=True)
     dialogs = Property(QObject, lambda s: s._dialogs, constant=True)
     tracker = Property(QObject, lambda s: s._tracker, constant=True)
+    notes = Property(QObject, lambda s: s._tracker.notes, constant=True)
     creation = Property(QObject, lambda s: s._creation, constant=True)
     jobs = Property(QObject, lambda s: s._jobs, constant=True)
     frames = Property(QObject, lambda s: s._frames, constant=True)

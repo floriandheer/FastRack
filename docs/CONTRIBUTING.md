@@ -63,6 +63,7 @@ What it does without drawing anything:
 
 | What you want to change | Where to start |
 | --- | --- |
+| Notes of a project or a sandbox file: the file and its marks, the box | [shared_notes.py](../modules/shared_notes.py), [qml_hub/notes.py](../modules/qml_hub/notes.py), `NoteBox.qml` |
 | Starting tools and data apps, a category's folder and notes, startup checks, which project Business gets | [hub_commands.py](../modules/hub_commands.py) |
 | Datasets, places and lists of the data map, scanning the pipeline folder | [data_map_commands.py](../modules/data_map_commands.py) |
 | Searching the Sandbox, the icon of each kind of file, its view settings | [sandbox_listing.py](../modules/sandbox_listing.py) |

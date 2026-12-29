@@ -387,7 +387,7 @@ class ProjectRecordWindow(tk.Toplevel):
         self.tracker._update_status(f"Copied: {path}")
 
     def _notes(self, project):
-        notes = (project.get("notes") or "").strip()
+        notes = self.tracker.project_note(project).strip()
         if not notes:
             return
         frame = self._section("Notes")

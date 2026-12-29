@@ -7,6 +7,7 @@ import os
 import threading
 import time
 import webbrowser
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
@@ -14,6 +15,7 @@ from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
 import project_focus
 import project_listing
 import project_workflow
+import shared_notes
 import shared_receipt_printer as receipt_printer
 from invoice_manager.order_project_linker import get_website_url, resolve_or_migrate_project_details
 from pipeline_categories import archive_category, category_color, category_display_name, category_emoji, project_type_info
@@ -30,6 +32,7 @@ from ui_session_state import CHANGE_SCOPES
 
 from . import cards, covers, panel, tkqt
 from .frames import has_frame
+from .notes import Notes
 from .panel import button
 from .runtime import RowsModel, Var
 from .sites import Sites
@@ -83,6 +86,8 @@ class Tracker(ProjectCommands, QObject):
         self.sites.changed.connect(self.detailsChanged)
         self.pick_on_overview = None                # set by the hub
         self._record_windows, self._receipt = {}, None
+        self.notes = Notes(self._update_status, self)
+        self._notes_saved = {}                      # when a note was last saved here, and the text, by project
         self._statusbar = status
         self.selected_project, self.selected_ids, self._anchor = None, [], None
         self.listing = True                         # the list is in front. Elsewhere it doesn't say what is selected
@@ -431,6 +436,9 @@ class Tracker(ProjectCommands, QObject):
 
     def _accept_details(self, snapshot, details):
         if self.selected_project and snapshot["id"] == self.selected_project["id"]:
+            when, text, path = self._notes_saved.get(snapshot["id"], (0, "", ""))
+            if when >= details.read_at:                 # saved while its folder was being read
+                details = replace(details, note=text, note_file=path)
             self._detail_data, self._workflow = details, details.workflow
             self.detailsChanged.emit()
             if self._go_on == snapshot["id"]:
@@ -453,7 +461,7 @@ class Tracker(ProjectCommands, QObject):
         return {
             "pid": p["id"], "name": p.get("project_name") or "-", "client": p.get("client_name") or "",
             "category": category_display_name(archive_category(p.get("project_type", "")) or ""),
-            "facts": [{"label": k, "value": str(v)} for k, v in facts if v], "notes": p.get("notes") or "",
+            "facts": [{"label": k, "value": str(v)} for k, v in facts if v], **self._note_details(p, data),
             "web": web, "website": (data.website if data else "") or "", "starred": project_focus.is_starred(p),
             "active": active, "archived": p.get("status") == "archived",
             "sandbox": project_focus.is_sandbox(p), "order": bool(order),
@@ -462,6 +470,40 @@ class Tracker(ProjectCommands, QObject):
             "ready": panel.is_ready(p, state), "site": self.sites.about(p),
             "done": state.done_count if state else 0, "required": state.required_count if state else 0,
             "green": green or button("", "Reading the folder\u2026"), "usual": self._usual(p, data, green), "more": self._more(p, state, data)}
+
+    @staticmethod
+    def _note_details(project, data):
+        """What NoteBox.qml needs. A project without a file shows what was filled in when it was made."""
+        if data is None or data.note_trouble:
+            return {"noteReady": False, "note": "", "noteFile": "", "noteTrouble": data.note_trouble if data else ""}
+        return {"noteReady": True, "note": (project.get("notes") or "") if data.note is None else data.note,
+                "noteFile": data.note_file if data.note is not None else "", "noteTrouble": ""}
+
+    @Slot(str, str, str, result=bool)
+    def saveNote(self, pid, text, base):
+        """What was typed, into the project's own folder. False: it could not be saved."""
+        project = self.db.get_project_by_id(pid)
+        if project is None:
+            return False
+        folder, name = self._resolve_project_folder(project), project.get("project_name") or "the project"
+        if not os.path.isdir(folder or ""):
+            self._update_status(f"Could not save the note of {name}: its folder isn't there", "error")
+            return False
+        path = shared_notes.project_note_path(folder)
+        try:
+            # An emptied note keeps its file when the project was made with notes: those would come back.
+            aside = shared_notes.save(path, text, base, keep_empty=bool((project.get("notes") or "").strip()))
+        except OSError as exc:
+            self._update_status(f"Could not save the note of {name}: {exc}", "error")
+            return False
+        if aside:
+            self._update_status(f"The note of {name} was changed somewhere else too. That version is kept as {aside.name}", "warning")
+        kept = text.rstrip() if path.is_file() else None
+        self._notes_saved[pid] = (time.monotonic(), kept, str(path))
+        if self._detail_data is not None and self.selected_project and self.selected_project["id"] == pid:
+            self._detail_data = replace(self._detail_data, note=kept, note_file=str(path))
+            self.detailsChanged.emit()
+        return True
 
     def action_rows(self, project, actions, *, state=True):
         """The tools that work on this project. state: say which are running, where there is room for it."""
@@ -510,7 +552,7 @@ class Tracker(ProjectCommands, QObject):
             order and button("order", "Order details", "\U0001f6d2", "The order it came from"),
             (order or data and data.can_invoice) and button("invoice", "Invoice\u2026", "\U0001f9fe", "The invoice for it"),
             button("rename", "Rename\u2026", "\u270f", "Give it another name", apart=True),
-            button("log", "Add to notes\u2026", "\U0001f4dd", "A line about it in its category's notes"),
+            button("note", "Write a note", "\U0001f4dd", "In the box under this panel (N)"),
             active and project_focus.is_sandbox(project) and button("promote", "Promote\u2026", box, "From the sandbox to the active projects"),
             active and button("archive", "Archive\u2026", box, "Move it to the archive"),
             project.get("status") == "archived" and button("restore", "Restore\u2026", box, "Back from the archive")) if row]
@@ -523,6 +565,7 @@ class Tracker(ProjectCommands, QObject):
         if project is None:
             self._update_status("Select a project first")
             return
+        self.notes.flush.emit()                 # it may move the folder
         if command == "green":
             self.next()
             return
@@ -539,7 +582,7 @@ class Tracker(ProjectCommands, QObject):
             return
         commands = {
             "open": self._open_folder, "rename": self._rename_project, "archive": self._archive_project,
-            "restore": self._unarchive_project, "promote": self._promote_project, "log": self._log_to_category_notes,
+            "restore": self._unarchive_project, "promote": self._promote_project, "note": self.notes.asked.emit,
             "website": self._open_website, "editWebsite": self._edit_website_url, "document": self._open_project_details,
             "order": self._open_order_details, "invoice": self._invoice_clicked, "nextStep": self._next_step,
             "record": self.open_project_record, "print": self._print_project_details,
@@ -677,6 +720,7 @@ class Tracker(ProjectCommands, QObject):
         project, data = self.db.get_project_by_id(pid), self._decks.get(pid)
         if project is None:
             return
+        self.notes.flush.emit()
         if command.startswith("tool:"):
             (self.openAction if other else self.runAction)(pid, command[5:])
         elif command == "open":
@@ -732,13 +776,14 @@ class Tracker(ProjectCommands, QObject):
                 text = Path(path).read_text(encoding="utf-8", errors="replace")
         except Exception as exc:
             logger.warning(f"Could not read project details for printing: {exc}")
+        note = self.project_note(project)
         active, stored = self._project_paths(project)
         facts = [(label, shown.get(label, "")) for label in ("Type", "Date", "Status", "Order", "Location")]
         facts += [("Website", get_website_url(project)), ("Path", active or stored)]
         if self._receipt is not None and self._receipt.winfo_exists():
             self._receipt.destroy()             # one at a time, and this one is up to date
         self._receipt = tkqt.load("ui_receipt_preview").ReceiptPrintDialog(
-            tkqt.desk(), lambda columns: receipt_printer.project_receipt(project, text, columns, facts),
+            tkqt.desk(), lambda columns: receipt_printer.project_receipt({**project, "notes": note}, text, columns, facts),
             title=f"Print - {project.get('project_name', 'Project')}")
 
     def reload(self):

@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 
 from pipeline_categories import archive_category
 from project_listing import is_personal
+from shared_notes import is_project_note
 
 ONGOING_KEY, PARENT_KEY = "ongoing", "parent_site"
 
@@ -126,6 +127,8 @@ def newest_source_change(dev_dir: str, exclude_dir: str = "") -> Tuple[float, st
             and os.path.normcase(os.path.abspath(os.path.join(dirpath, d))) != exclude
         ]
         for name in files:
+            if is_project_note(name):           # what you write in FastRack isn't the site
+                continue
             path = os.path.join(dirpath, name)
             try:
                 mtime = os.path.getmtime(path)

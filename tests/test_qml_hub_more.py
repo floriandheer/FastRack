@@ -81,16 +81,6 @@ def test_archive_and_next_step_from_the_overview(env):
     assert all(r["pid"] != pid for r in board.rows.rows)
 
 
-def test_note_goes_to_the_category_log(env, tmp_path, monkeypatch):
-    import project_commands
-    monkeypatch.setattr(project_commands, "SCRIPT_DIR", tmp_path)
-    make(env, name="Noted")
-    monkeypatch.setattr(env.hub.dialogs, "auto", lambda kind, *a: "tried it" if kind == "text" else 0)
-    env.tracker.do("log")
-    text = (tmp_path / "notes" / "visual_notes.txt").read_text(encoding="utf-8")
-    assert "tried it" in text and "Noted" in text
-
-
 def test_deck_window(env):
     from PySide6.QtGui import QGuiApplication
     make(env, name="Decked")
@@ -277,7 +267,7 @@ def test_the_sandbox_gives_the_keys_back(env):
         return next(iter(items(env.window.contentItem(), lambda i: str(i.property(name)).startswith(value))))
     search = field("placeholderText", "Filter by name")
     for item, k in ((search, Qt.Key_Escape), (search, Qt.Key_Return), (search, Qt.Key_Down),
-                    (field("placeholderText", "comma-separated"), Qt.Key_Escape), (field("target", str(note)), Qt.Key_Escape)):
+                    (field("placeholderText", "comma-separated"), Qt.Key_Escape), (env.window.findChild(QObject, "sandboxNote").findChild(QObject, "noteArea"), Qt.Key_Escape)):
         item.forceActiveFocus()
         assert env.window.activeFocusItem() is not keys
         key(env, k)

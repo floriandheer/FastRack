@@ -12,7 +12,6 @@ import threading
 import tkinter as tk
 import webbrowser
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from tkinter import messagebox, simpledialog
 from typing import Dict, List, Optional
@@ -22,6 +21,7 @@ import project_importer
 import project_listing
 import project_operations as operations
 import project_workflow
+import shared_notes
 from invoice_manager.order_project_linker import (
     ensure_project_details, get_website_url, project_details_exists,
     resolve_or_fetch_invoice, resolve_or_fetch_order_details, set_website_url,
@@ -36,8 +36,6 @@ from shared_wordpress import is_wordpress_project
 from ui_pipeline_categories import PIPELINE_CATEGORIES
 
 logger = get_logger("project_tracker")
-
-SCRIPT_DIR = Path(__file__).resolve().parent.parent     # FastRack's own folder: the category notes are in it
 
 
 # Predicate registry for the `applies_when` script field (see
@@ -855,47 +853,14 @@ class ProjectCommands:
             )
             self._update_status("Promote failed")
 
-    def _log_to_category_notes(self):
-        """Append a timestamped, project-tagged line to the category notes
-        scratchpad (notes/<category>_notes.txt). Per-project notes in the DB
-        remain canonical; this is for cheap running-log entries on the
-        category, e.g. "tried X on ProjectY today"."""
-        if not self.selected_project:
-            return
-
-        project_type = self.selected_project.get("project_type", "")
-        archive_cat = archive_category_for(project_type) or "Global"
-        notes_dir = SCRIPT_DIR / "notes"
-        notes_dir.mkdir(parents=True, exist_ok=True)
-        note_path = notes_dir / f"{archive_cat.lower()}_notes.txt"
-
-        client = self.selected_project.get("client_name", "?")
-        project_name = self.selected_project.get("project_name", "?")
-        prompt = (
-            f"Append a note to {note_path.name}\n"
-            f"Project: {client} / {project_name}"
-        )
-        text = simpledialog.askstring("Log to category notes", prompt, parent=self.root)
-        if text is None:
-            return
-        text = text.strip()
-        if not text:
-            return
-
-        ts = datetime.now().strftime("%Y-%m-%d %H:%M")
-        header = f"# Notes for {archive_cat}\n\n"
-        line = f"[{ts}] {client} / {project_name} — {text}\n"
+    def project_note(self, project: Dict) -> str:
+        """Its note: the file in its folder, or what was filled in when it was made."""
         try:
-            new_file = not note_path.exists()
-            with open(note_path, "a", encoding="utf-8") as f:
-                if new_file:
-                    f.write(header)
-                f.write(line)
-            self._update_status(f"Logged to {note_path.name}")
-            logger.info(f"Appended to {note_path}: {line.rstrip()}")
-        except Exception as e:
-            logger.error(f"Failed to log to {note_path}: {e}")
-            messagebox.showerror("Log failed", f"Could not write note:\n{e}")
+            text = shared_notes.read(shared_notes.project_note_path(self._resolve_project_folder(project)))
+        except OSError as e:
+            logger.warning(f"Could not read the note of {project.get('id')}: {e}")
+            text = None
+        return (project.get("notes") or "") if text is None else text
 
     # ----- its website, documents, order and invoice
 

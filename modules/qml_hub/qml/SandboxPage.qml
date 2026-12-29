@@ -31,22 +31,10 @@ RowLayout {
     function more(point) { if (point) panel.pointer = point; panel.openMore(!!point) }
     function refresh() { box.reload() }
     function toggleView() { box.setView("view_mode", box.gridView ? "list" : "grid") }
-    function flushNote() { if (note.target) box.saveNote(note.target, note.text) }
-    Connections { target: page.box; function onSelectionChanged() { page.sync(); page.loadNote() } function onChanged() { page.sync() } }
-    // The editor keeps what is being typed until another version is opened.
-    function loadNote() {
-        const target = p.target || ""
-        if (target === note.target) return
-        const old = note.target, text = note.text
-        note.target = target
-        note.text = p.note || ""
-        if (old) box.saveNote(old, text)
-    }
-    Component.onCompleted: { sync(); loadNote() }
-    Component.onDestruction: flushNote()
+    Connections { target: page.box; function onSelectionChanged() { page.sync() } function onChanged() { page.sync() } }
+    Component.onCompleted: sync()
     Shortcut { sequence: "Alt+Up"; onActivated: page.box.up() }
     Shortcut { sequence: "Ctrl+E"; onActivated: page.box.reveal(page.box.selected) }
-    Shortcut { sequence: "Ctrl+S"; onActivated: page.flushNote() }
 
     ColumnLayout {
         Layout.fillWidth: true
@@ -165,6 +153,19 @@ RowLayout {
         hub: page.hub; source: page.box
         heading: "SELECTED ITEM"; nothing: "Select a file or folder to see its details."
         chosen: !!page.p.path
+        footHeight: page.p.target ? Math.max(170, Math.min(320, height * 0.36)) : 0
+        foot: NoteBox {
+            id: note
+            objectName: "sandboxNote"
+            anchors { fill: parent; margins: 18; topMargin: 12 }
+            hub: page.hub
+            heading: (page.p.noteTitle || "Note").toUpperCase()
+            target: page.p.target || ""; note: page.p.note || ""; where: page.p.noteFile || ""
+            invite: "Write a note. It is kept next to the file."
+            keep: (path, text, base) => page.box.saveNote(path, text, base)
+            onEscaped: page.touched()
+        }
+        function writeNote() { note.write() }
         onKeysFree: page.touched()
         PathRow { label: ""; path: page.p.path || ""; onClicked: page.box.reveal(path); onRightClicked: page.hub.copy(path) }
         Heading { text: "TAGS" }
@@ -200,15 +201,6 @@ RowLayout {
                     MouseArea { id: verArea; anchors.fill: parent; hoverEnabled: true; onClicked: page.box.openNote(ver.modelData.path); onDoubleClicked: page.box.activate(ver.modelData.path) }
                 }
             }
-            Heading { text: (page.p.noteTitle || "Note").toUpperCase() }
-            ScrollView {
-                width: parent.width; height: 140
-                background: Rectangle { color: Theme.field; radius: 5; border.color: note.activeFocus ? Theme.accent : Theme.line }
-                TextArea { id: note; property string target: ""; color: Theme.fg; wrapMode: Text.Wrap; font.pixelSize: 13
-                           onActiveFocusChanged: if (!activeFocus) page.flushNote()
-                           Keys.onEscapePressed: page.touched() }
-            }
-            Text { text: Theme.keys("Saved when you click away, or with Ctrl+S"); color: Theme.dim; font.pixelSize: 11 }
         }
     }
 }

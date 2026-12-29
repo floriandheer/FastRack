@@ -31,7 +31,7 @@ Row {
     Place { objectName: "folderButton"; visible: places.hub.folderLabel !== ""; icon: "\ud83d\udcc2"; ink: Theme.accent; text: places.hub.folderLabel
             hint: "Open this category's folder  \u00b7  G or 0"; onClicked: places.hub.openCategoryFolder() }
     Place { objectName: "notesButton"; icon: "\ud83d\udcdd"; ink: Theme.star; text: places.hub.notesLabel
-            hint: "Open this category's notes  \u00b7  N or ."; onClicked: places.hub.openNotes() }
+            hint: "Open this category's notes  \u00b7  ."; onClicked: places.hub.openNotes() }
     Place { objectName: "settingsButton"; visible: places.hub.hasSettings; icon: "\u2699"; ink: Theme.muted; text: places.hub.settingsLabel
             hint: "This category's settings"; onClicked: places.hub.openSettings(places.hub.primaryKey) }
 }
