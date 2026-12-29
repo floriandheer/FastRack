@@ -5,6 +5,12 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.2] - 2026-12-30
+
+### Changed
+- ***Open export* in a photo project opens XnView MP** instead of IrfanView, on Windows and on a Mac, where the button now is too. *Edit in
+  Affinity* is under *More* on both. XnView MP is in the list of Workstation Apps.
+
 ## [0.28.1] - 2026-12-29
 
 ### Changed

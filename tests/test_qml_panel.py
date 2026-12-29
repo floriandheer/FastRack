@@ -185,15 +185,15 @@ def test_a_website_has_dev_server_and_publish(env):
     assert {"tool:vitepress_dev", "tool:publish_static", "tool:vitepress_build"} <= {b["command"] for b in details["more"]}
 
 
-def test_a_photo_project_opens_its_export_in_irfanview(env):
-    """Edit in Affinity stays under More, and takes the place on a Mac, which has no IrfanView."""
+def test_a_photo_project_opens_its_export(env):
+    """Edit in Affinity stays under More."""
     from types import SimpleNamespace
     from pipeline_categories import CATEGORIES
     specs = CATEGORIES["Photo"]["category_scripts"]
-    usual = lambda platform: [b["text"] for b in env.tracker._usual({"id": 1, "project_type": "Photo"}, SimpleNamespace(actions=[
-        ("PHOTO", s["key"], None, s) for s in specs if platform in s.get("platforms", [platform])]), None)]
-    assert usual("win32") == ["Open folder", "Open in Darktable", "Open export"]
-    assert usual("darwin") == ["Open folder", "Open in Darktable", "Edit in Affinity"]
+    for platform in ("win32", "darwin"):
+        tools = SimpleNamespace(actions=[("PHOTO", s["key"], None, s) for s in specs if platform in s.get("platforms", [platform])])
+        assert [b["text"] for b in env.tracker._usual({"id": 1, "project_type": "Photo"}, tools, None)] == [
+            "Open folder", "Open in Darktable", "Open export"]
 
 
 def test_datasets(env, monkeypatch):

@@ -26,7 +26,7 @@ import pipeline_categories      # noqa: E402
 SCREENS = [{"name": n, "x": x, "y": 0, "width": w, "height": h, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": d}
            for n, x, w, h, d in (("left", 0, 1920, 1080, 1), ("right", 1920, 1280, 720, 1.5))]
 NO_WINDOW = {"Web_DevServer", "Write_OpenObsidian", "Write_QuickWrite", "Data_OpenSyncthing"}   # they start something else
-ASKS = {"Photo_EditInAffinity", "Photo_OpenExportIrfanView", "Photo_OpenRootDarktable", "Physical_PublishToWebshop",
+ASKS = {"Photo_EditInAffinity", "Photo_OpenExport", "Photo_OpenRootDarktable", "Physical_PublishToWebshop",
         "Web_Backups"}                      # without a program or a folder they only say so
 OWN_WINDOW = {"Business_InvoiceManager"}    # part of the hub itself: test_qml_windows.py
 SPECS = [spec for cat in pipeline_categories.CATEGORIES.values()
