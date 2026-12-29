@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 pytest.importorskip("PySide6")
-from PySide6.QtCore import Q_ARG, QPoint, QPointF, Qt
+from PySide6.QtCore import QObject, Q_ARG, QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 
 from test_qml_hub import ROOT, activate, clean, env, key, make, tap, until  # noqa: F401 (fixtures)
