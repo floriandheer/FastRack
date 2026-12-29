@@ -572,11 +572,10 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "job": True,
             },
             {
-                "key": "open_export_irfanview",
-                "platforms": ["win32"],
-                "name": "Open export in IrfanView",
-                "module": "PipelineScript_Photo_OpenExportIrfanView",
-                "description": "Open the first picture of the project's _export folder in IrfanView",
+                "key": "open_export",
+                "name": "Open export in XnView MP",
+                "module": "PipelineScript_Photo_OpenExport",
+                "description": "Open the first picture of the project's _export folder in XnView MP",
                 "icon": "🖼️",
                 "context": "project",
                 "job": True,
@@ -1028,6 +1027,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
 # ([CATEGORY, SUBTYPE or None, key]).
 MOVED_TOOLS = {
     ("DATA", None, "poweramp_sync"): ("AUDIO", "DJ", "poweramp_sync"),
+    ("PHOTO", None, "open_export_irfanview"): ("PHOTO", None, "open_export"),
 }
 
 

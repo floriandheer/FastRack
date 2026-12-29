@@ -22,10 +22,10 @@ SERVER = "vitepress_dev"
 # The tools you use most. The first two that fit the project show, always in the same place: Dev Server
 # also when it is the green button. Build isn't here: Publish builds the site itself when something changed.
 USUAL = {"Web": (SERVER, "publish_static", "devbackup_wordpress"),
-         "Photo": ("open_root_darktable", "open_export_irfanview", "edit_in_affinity"),      # a Mac has no IrfanView
+         "Photo": ("open_root_darktable", "open_export"),
          "Audio": ("import_recording_here", "publish_hyphenv"),
          "Physical": ("publish_photos_to_webshop",)}
-SHORT = {"open_export_irfanview": "Open export"}             # names too long for half the panel; the hint says the rest
+SHORT = {"open_export": "Open export"}             # names too long for half the panel; the hint says the rest
 NO_TOOL = ("confirm", "open_folder")                        # steps that only tick a box or open a folder
 
 

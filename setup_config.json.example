@@ -417,6 +417,21 @@
       ]
     },
     {
+      "name": "XnView MP",
+      "category": "Photo",
+      "install_method": "winget",
+      "winget_id": "XnSoft.XnViewMP",
+      "exe": "xnviewmp",
+      "why": "Image viewer; Open export in a photo project uses it (free for private use)",
+      "url": "https://www.xnview.com/en/xnviewmp/",
+      "brew_id": "xnviewmp",
+      "brew_cask": true,
+      "detect_paths": [
+        "%ProgramFiles%\\XnViewMP",
+        "/Applications/XnViewMP.app"
+      ]
+    },
+    {
       "name": "IrfanView PlugIns",
       "category": "General",
       "install_method": "winget",

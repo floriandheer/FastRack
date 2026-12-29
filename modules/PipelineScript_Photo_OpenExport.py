@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-PipelineScript_Photo_OpenExportIrfanView.py
+PipelineScript_Photo_OpenExport.py
 Author: Florian Dheer
 Description: Open the first picture of a photo project's _export folder in
-IrfanView (the rest of the folder can then be browsed with the arrow keys).
+XnView MP (the rest of the folder can then be browsed with the arrow keys),
+on Windows and on a Mac.
 Headless - no window of its own; problems (no _export folder, no pictures,
-IrfanView not installed) are reported in a message box.
+XnView MP not installed) are reported in a message box.
 
 Usage:
-    PipelineScript_Photo_OpenExportIrfanView.py <project_folder>
+    PipelineScript_Photo_OpenExport.py <project_folder>
 """
 
 import re
@@ -33,14 +34,16 @@ IMAGE_EXTENSIONS = {
 
 # Not on PATH after a normal install, so resolve_exe_path falls through to
 # these folders and then to the registry uninstall entry.
-IRFANVIEW = App(
-    name="IrfanView",
-    exe="i_view64",
+XNVIEW = App(
+    name="XnView MP",
+    exe="xnviewmp",
     detect_paths=[
-        r"%ProgramFiles%\IrfanView",
-        r"%ProgramFiles(x86)%\IrfanView",
+        r"%ProgramFiles%\XnViewMP",
+        r"%ProgramFiles(x86)%\XnViewMP",
+        r"%LOCALAPPDATA%\Programs\XnViewMP",
     ],
 )
+MAC_APP = "XnViewMP"
 
 
 def _find_export_folder(project_folder: str) -> Optional[Path]:
@@ -76,11 +79,26 @@ def _first_image(folder: Path) -> Optional[Path]:
     return min(images, key=lambda e: _natural_key(e.name), default=None)
 
 
+def open_in_xnview(picture: Path) -> bool:
+    """Show `picture` in XnView MP. False: XnView MP isn't installed."""
+    if sys.platform == "darwin":
+        # `open` finds the app wherever it is and hands the picture to one that is running already.
+        done = subprocess.run(["open", "-a", MAC_APP, str(picture)], capture_output=True, text=True)
+        if done.returncode:
+            logger.error(f"open -a {MAC_APP}: {done.stderr.strip()}")
+        return done.returncode == 0
+    exe = resolve_exe_path(XNVIEW)
+    if not exe:
+        return False
+    subprocess.Popen([exe, str(picture)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True
+
+
 def main():
     setup_shared_logging("photo_open_export")
 
     if len(sys.argv) < 2:
-        logger.error("Usage: PipelineScript_Photo_OpenExportIrfanView.py <project_folder>")
+        logger.error("Usage: PipelineScript_Photo_OpenExport.py <project_folder>")
         sys.exit(1)
 
     project_folder = sys.argv[1]
@@ -96,23 +114,17 @@ def main():
         show_message("Open _export", f"The {EXPORT_FOLDER_NAME} folder has no pictures:\n{export_folder}", error=False)
         return
 
-    exe = resolve_exe_path(IRFANVIEW)
-    if not exe:
-        logger.error("IrfanView executable not found")
-        show_message(
-            "Open _export",
-            "IrfanView was not found.\n\nInstall it from the Workstation Apps tab in Settings "
-            "(or winget install IrfanSkiljan.IrfanView).",
-        )
-        sys.exit(1)
-
     try:
-        subprocess.Popen([exe, str(first_image)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        logger.info(f"Opened {first_image} in IrfanView ({exe})")
+        opened = open_in_xnview(first_image)
     except OSError as e:
-        logger.error(f"Failed to launch IrfanView: {e}")
-        show_message("Open _export", f"Could not start IrfanView:\n{e}")
+        logger.error(f"Failed to launch XnView MP: {e}")
+        show_message("Open _export", f"Could not start XnView MP:\n{e}")
         sys.exit(1)
+    if not opened:
+        logger.error("XnView MP not found")
+        show_message("Open _export", "XnView MP was not found.\n\nInstall it from https://www.xnview.com/en/xnviewmp/ and try again.")
+        sys.exit(1)
+    logger.info(f"Opened {first_image} in XnView MP")
 
 
 if __name__ == "__main__":

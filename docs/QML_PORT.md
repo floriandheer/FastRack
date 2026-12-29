@@ -183,7 +183,7 @@ One panel (phase 2 of [UI.md](UI.md), 0.10.0; invoices get it in phase 4)
       on a temporary profile)
 Tools (phase 3 of [UI.md](UI.md), from 0.12.0 on)
 - [x] the frame: inside the hub, popped out, its job, Stop, coming back to it (`test_qml_frames.py`)
-- [x] Photo: Import from card, RAW Cleanup; Darktable, IrfanView and Affinity as jobs (`test_qml_frames.py`, `test_trash.py`)
+- [x] Photo: Import from card, RAW Cleanup; Darktable, XnView MP and Affinity as jobs (`test_qml_frames.py`, `test_trash.py`)
 - [x] Traktor and PowerAmp, with how many songs it removes and a question when that is a lot (`test_qml_music.py`)
 - [x] Print Notes and Receipts, with the paper beside the list (`test_qml_paper.py`)
 - [x] Import Recording, MusicBee Cleanup, Resolume Sync, Add Text to Image Metadata (`test_qml_more_tools.py`)
@@ -205,7 +205,7 @@ Not checked yet
       its own
 - [ ] phase 2 by eye on Windows and on a Mac: *Continue* with the real programs, More on two screens, light and dark mode. It was built
       and tested on Linux, on made-up projects
-- [ ] the Photo tools with a real card, the real Recycle Bin and Trash, and the real Darktable, IrfanView and Affinity
+- [ ] the Photo tools with a real card, the real Recycle Bin and Trash, and the real Darktable, XnView MP and Affinity
 - [ ] phase 1 on a Mac: a job and its Stop, ⌘K, a second `python3 fastrack_hub.py` while FastRack is open
 
 ## On the Mac
