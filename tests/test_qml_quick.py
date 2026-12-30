@@ -200,7 +200,8 @@ def test_the_filter_finds_them(env, box):
 # ----- the sandbox of a category
 
 def test_from_a_category_to_its_own_sandbox(env, box):
-    for here, place in (("VISUAL", "VISUAL"), ("AUDIO", "AUDIO"), ("OVERVIEW", ""), ("DATA", "")):
+    # From a page of no category: the one you were in before that, as your project comes along.
+    for here, place in (("VISUAL", "VISUAL"), ("OVERVIEW", "VISUAL"), ("AUDIO", "AUDIO"), ("DATA", "AUDIO")):
         env.hub.select(here, False)
         env.hub.select("SANDBOX", False)
         assert box.place == place, here

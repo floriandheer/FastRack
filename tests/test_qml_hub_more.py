@@ -262,6 +262,7 @@ def test_the_sandbox_gives_the_keys_back(env):
     keys = env.window.activeFocusItem()
     env.hub.select("SANDBOX", False)
     box = env.hub.sandbox
+    box.setPlace("")
     box.setView("view_mode", "list")
     box.reload()
     box.select(str(note))

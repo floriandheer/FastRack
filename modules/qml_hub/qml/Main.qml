@@ -39,7 +39,8 @@ ApplicationWindow {
     readonly property string keysHere: jobPanel.opened ? "Left / Right + Enter: its buttons  \u00b7  Up / Down: scroll" + (hub.jobs.count > 1 ? "  \u00b7  J: the next job" : "") + "  \u00b7  Esc: close"
       : creating ? "Ctrl+Enter: create  \u00b7  " + (hub.creation.subtypes.length > 1 ? "Ctrl+1 to " + hub.creation.subtypes.length + ": the kind  \u00b7  " : "") + "Esc: back"
       : working ? (toolPage.item ? toolPage.item.keysHere + "  \u00b7  " : "") + "Ctrl+K: find anything  \u00b7  F1: help"
-      : (hub.backLabel ? "Backspace: back to " + hub.backLabel + "  \u00b7  " : "") + green + (
+      : (hub.backLabel ? "Backspace: back to " + hub.backLabel + "  \u00b7  " : "")
+        + (hub.passingWith && panel === "categories" ? "Still with " + hub.passingWith + "  \u00b7  D: go into " + hub.title + "  \u00b7  " : "") + green + (
         hub.view === "projects" ? "Arrows + Enter: select and open  \u00b7  Shift+Enter: more  \u00b7  F: star  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual
         : hub.view === "overview" ? "Arrows: project and category  \u00b7  Enter: its folder  \u00b7  Shift+Enter: more  \u00b7  F: star  \u00b7  " + usual
         : hub.view === "sandbox" ? "Ctrl+N: quick project  \u00b7  Arrows + Enter: select and open  \u00b7  Shift+Enter: more  \u00b7  T: list or grid  \u00b7  / : search  \u00b7  " + usual
@@ -64,6 +65,7 @@ ApplicationWindow {
         if (name === "side" && (!side || !side.items().length)) return
         if (name === "side" && !sideOpen) hub.tracker.setSetting("details_collapsed", false)
         if (name === "tools" && !listed) return
+        if (name !== "categories") hub.land()       // you go into it: until then you only pass it
         panel = name
         if (name === "categories" || name === "tools") lastLeft = name
         if (name === "tools") hub.placeList.fold(false)
@@ -85,6 +87,7 @@ ApplicationWindow {
     }
     function writeNote() {
         if (!side || !side.footHeight) return
+        hub.land()
         if (!sideOpen) hub.tracker.setSetting("details_collapsed", false)
         side.writeNote()
     }
@@ -125,7 +128,7 @@ ApplicationWindow {
             const frame = root.hub.frames.current
             if (frame === toolPage.shown) return
             toolPage.shown = frame
-            if (frame) { toolPage.setSource(frame.file, {hub: root.hub, frame: frame}); root.panel = "content" } else toolPage.setSource("")
+            if (frame) { root.hub.land(); toolPage.setSource(frame.file, {hub: root.hub, frame: frame}); root.panel = "content" } else toolPage.setSource("")
             Qt.callLater(root.home)
         }
     }
@@ -145,11 +148,12 @@ ApplicationWindow {
             const hub = root.hub, shift = !!(event.modifiers & Qt.ShiftModifier)
             const jump = {[Qt.Key_V]: "VISUAL", [Qt.Key_R]: "REALTIME", [Qt.Key_A]: "AUDIO", [Qt.Key_P]: "PHYSICAL",
                           [Qt.Key_H]: "PHOTO", [Qt.Key_W]: "WEB", [Qt.Key_B]: "BUSINESS", [Qt.Key_D]: "DATA",
-                          [Qt.Key_O]: "OVERVIEW"}
+                          [Qt.Key_O]: "OVERVIEW", [Qt.Key_S]: "SANDBOX"}
             event.accepted = true
             if (event.modifiers & (Qt.ControlModifier | Qt.AltModifier)) { event.accepted = false; return }
             if (root.creating) { event.accepted = false; return }
             if (shift && jump[event.key]) { root.go(jump[event.key]); return }
+            if (shift && event.key === Qt.Key_C) { root.panel = "content"; hub.compose(); return }
             // A tool is in front of the page: what would change that unseen waits.
             if (root.working && ![Qt.Key_Up, Qt.Key_Down, Qt.Key_Left, Qt.Key_Right, Qt.Key_Return, Qt.Key_Enter, Qt.Key_W, Qt.Key_A, Qt.Key_S, Qt.Key_D, Qt.Key_Q,
                                   Qt.Key_J, Qt.Key_R, Qt.Key_Escape, Qt.Key_Backspace].includes(event.key)) { event.accepted = false; return }
@@ -311,6 +315,7 @@ ApplicationWindow {
                 onFileChanged: if (file) setSource(file, {hub: root.hub})
                 Component.onCompleted: if (file) setSource(file, {hub: root.hub})
                 Connections { target: extra.item; ignoreUnknownSignals: true; function onLeaving() { root.home() }
+                    function onBack() { root.back() }
                     // In Business this can be a click in a field, which keeps the keys.
                     function onTouched() { if (root.hub.view === "business") root.panel = "content"; else root.enter("content") } }
                 onLoaded: if (item.fallback !== undefined) item.fallback = keys

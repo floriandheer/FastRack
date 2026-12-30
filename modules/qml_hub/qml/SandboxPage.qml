@@ -9,6 +9,7 @@ RowLayout {
     readonly property var p: box.details
     property alias side: panel
     signal touched()
+    signal back()
     spacing: 0
 
     function sync() { grid.currentIndex = list.currentIndex = box.rows.find(box.selected) }
@@ -67,6 +68,8 @@ RowLayout {
             spacing: 12
             RowLayout {
                 spacing: 8
+                FlatButton { objectName: "sandboxBack"; visible: page.hub.backLabel !== ""; text: "\u2039  " + page.hub.backLabel; hint: "Back to " + page.hub.backLabel + " (Backspace)"
+                             onHinted: t => page.hub.set_hint(t); onClicked: { page.hub.set_hint(""); page.back() } }
                 Text { text: "Sandbox"; color: Theme.fg; font { pixelSize: 22; bold: true } }
                 Places { hub: page.hub; compact: page.width < 1000 }
                 Text { Layout.fillWidth: true; elide: Text.ElideRight; text: page.box.countText; color: Theme.muted; font.pixelSize: 13 }

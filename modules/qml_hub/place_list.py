@@ -52,6 +52,10 @@ class PlaceList(QObject):
         else:
             self._page("dashboard")
 
+    def go(self, key):
+        """A page of Business, by a key."""
+        self._page(key)
+
     def _page(self, key):
         if self._hub.business.front():                  # in its own window: the hub stays where it is
             self._hub.business.open(key)

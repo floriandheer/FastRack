@@ -47,6 +47,11 @@ The FastRack keyboard navigation system is designed around these core principles
 - Running something — a tool, a folder, a project, the green button — always takes Enter, R or a click
 - You can explore freely without triggering actions
 
+#### 7. **Your Project Comes Along**
+- The project you selected goes with you to the Sandbox (it opens on that category), to Business and to a new invoice, by mouse or keyboard
+- The arrows on the strip only pass the categories on the way: your project changes when you go into another category (**D**, **Right**, its letter, a click) or do something with a project there. Until then the bar at the bottom says *Still with …*
+- **Backspace** goes back to it
+
 ---
 
 ## Shortcut Layers
@@ -80,7 +85,8 @@ Layer 4: Quick Actions (context-sensitive)
 ├── / or Ctrl+F = Focus search
 ├── Ctrl+D = Pop out: the project's tools in a small window (requires selected project)
 │            In Business: Business in its own window, and back
-├── Backspace = Back to the Overview or Business you came from
+├── Backspace = Back to your project, or to the Overview or Business you came from
+├── Shift+C = Compose: a new invoice for your project
 ├── F = Star / unstar the selected project(s): keeps them on the Overview board
 ├── Q / E = Fold / unfold the list beside the strip / Selected Project panel
 ├── ` = Cycle scope
@@ -108,7 +114,8 @@ Layer 4: Quick Actions (context-sensitive)
 | **Ctrl+F** | Focus search field |
 | **Ctrl+D** | Open the selected project's folder and tools in a small window that stays on top ("Pop out"). In Business: Business in its own window, and back |
 | **Ctrl+I** | Open the full record of the selected project |
-| **Backspace** | After "Show in its category", back to the Overview (or Business) as it was |
+| **Backspace** | From the Sandbox, Business and the Data Manager: back to your project. After "Show in its category": back to the Overview, Business or the Sandbox as it was |
+| **Shift+C** | Compose: a new invoice with the client and name of your project |
 | **F** | Star / unstar the selected project (several when several are selected; all starred ones unstar). On the Overview board: the selected card |
 | **T** | Toggle project tracker between list and grid view |
 | **Q** | Fold / unfold the list beside the strip: the tools of a category, or the pages of Business and the Data Manager. The strip stays. It works the same on every place, and stays as you left it |
@@ -193,6 +200,7 @@ Data Manager, which have no such filters.
 | **Shift+P** | Physical |
 | **Shift+H** | Photo |
 | **Shift+W** | Web |
+| **Shift+S** | Sandbox, on the category of your project. Once more: the general one |
 | **Shift+B** | Business |
 | **Shift+D** | Data Manager |
 | **Shift+O** | Overview (what you are working on, across every category) |

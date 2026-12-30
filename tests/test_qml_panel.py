@@ -227,6 +227,7 @@ def test_sandbox_files(env, monkeypatch):
     file.write_text("x")
     env.hub.select("SANDBOX", False)
     box = env.hub.sandbox
+    box.setPlace("")
     box.setView("view_mode", "list")
     box.reload()
     box.select(str(file))
