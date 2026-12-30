@@ -155,8 +155,10 @@ def test_back_to_the_strip_is_back_to_the_dashboard(env, business, back):
         assert manager._active == "outgoing" and env.window.property("panel") == "tools"
         key(env, back)
         assert manager._active == "dashboard" and env.window.property("panel") == "categories"
+        rows = named(env, "place-dashboard"), named(env, "place-outgoing")
+        assert not any(r.property("on") or r.property("here") for r in rows), "nothing is chosen in the list"
         key(env, Qt.Key_Right)
-        assert env.window.property("tool") == 0
+        assert env.window.property("tool") == 0 and rows[0].property("on") and rows[0].property("here")
     QTest.keyClick(env.window, Qt.Key_Down)         # and right after an arrow
     QTest.keyClick(env.window, back)
     QTest.qWait(90)

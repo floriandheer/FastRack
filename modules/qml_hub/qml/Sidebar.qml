@@ -170,7 +170,8 @@ Item {
                     visible: rows.length > 0
                     x: 0; y: 45; width: parent.width - 6
                     height: Math.min(full, parent.height - y - 8)
-                    title: ""; rows: all.hub.placeList.rows; active: all.hub.placeList.active; current: all.panel === "tools" ? all.tool : -1
+                    title: ""; rows: all.hub.placeList.rows; active: all.panel === "categories" ? "" : all.hub.placeList.active      // on the strip nothing in the list is chosen
+                    current: all.panel === "tools" ? all.tool : -1
                     rowHeight: 34
                     onHinted: text => all.hub.set_hint(text)
                     onPicked: index => { all.toolPicked(index); all.hub.placeList.open(index, false) }
