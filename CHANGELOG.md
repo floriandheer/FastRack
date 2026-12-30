@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   six categories, Business and the Data Manager are icons with their name in one column. The list beside it has the tools of a category, or
   the pages of Business and the Data Manager. Photo, Physical and the Overview have no tools, so there the projects get its room.
 - **Q folds only that list; the strip always stays.** It stays folded when you go to another place and after a restart. With the mouse:
-  a click on the brace between the two, which points at the place you are in, or on that place itself. Where there is no list Q does nothing.
+  a click on the narrow strip between the two, with an arrow that moves along with the place you are in, or on that place itself. Where there is no list Q does nothing.
 - Up and Down move over the strip, Right or S goes into the list, Left, W or Esc back to the strip. The blue bar stays at the far left for both;
   in the list the row you are at has a blue edge.
 - The lists of Business and the Data Manager no longer stay open beside your projects. Business starts with its Dashboard, and *Compose*

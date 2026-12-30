@@ -639,20 +639,20 @@ def test_q_folds_the_list_and_the_strip_stays(env):
     assert places.folded and hub.session.categories == ["AUDIO"]
     click(env, named(env, "place_AUDIO"))
     assert not places.folded
-    brace = lambda: named(env, "foldList")
-    click(env, brace())
-    assert places.folded and brace(), "the brace is still there, to open it again"
-    click(env, brace())
+    fold = lambda: named(env, "foldList")
+    click(env, fold())
+    assert places.folded and fold(), "the arrow is still there, to open it again"
+    click(env, fold())
     assert not places.folded
-    for place in ("AUDIO", "DATA"):                         # it points at the place you are in
+    for place in ("AUDIO", "DATA"):                         # the arrow is beside the place you are in
         w.go(place)
         QTest.qWait(250)
         item = named(env, "place_" + place)
-        assert abs(brace().property("tip") - item.mapToItem(brace(), QPointF(0, item.height() / 2)).y()) <= 3, place
+        assert abs(fold().property("tip") - item.mapToItem(fold(), QPointF(0, item.height() / 2)).y()) <= 3, place
     w.go("PHOTO")
-    assert brace() is None, "nothing to fold"
+    assert fold() is None, "nothing to fold"
     w.go("AUDIO")
-    click(env, brace())
+    click(env, fold())
     click(env, named(env, "place_WEB"))
     assert places.folded and hub.session.categories == ["WEB"]
     w.go("AUDIO")
