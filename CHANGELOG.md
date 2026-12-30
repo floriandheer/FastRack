@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Delete rejected photos** under *More* and in Ctrl+K shows them first, to leave some out. A photo is not chosen there, and left
   alone by the red button, when its other file has two stars or more or when you kept a duplicate of it in Darktable.
 
+- **Open in Darktable clears the photos you deleted.** A rejected photo whose file is gone from the folder leaves Darktable's list. Other
+  missing photos stay, and no file is touched.
+
 ## [0.32.0] - 2026-12-30
 
 ### Added

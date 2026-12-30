@@ -25,6 +25,7 @@ Usage:
     PipelineScript_Photo_OpenRootDarktable.py <project_folder>
 """
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -73,6 +74,34 @@ local root = [==[{root}]==]
 
 local function norm(p)
   return (p:gsub('\\\\', '/'):gsub('/+$', ''):lower())
+end
+
+-- Rejected photos whose files are gone leave the library; no file is touched. The names come from Python: io.open can't
+-- find every path on Windows. Names with other letters than ASCII ones may be spelled in two ways, so those stay.
+local here = {{
+{names}
+}}
+
+local function clear(film)
+  local missing, rejected = {{}}, {{}}
+  for i = 1, #film do
+    local image = film[i]
+    local name = image.filename:lower()
+    local stem = name:gsub('%.[^.]*$', '')
+    if image.rating == -1 then rejected[stem] = true end
+    if not here[name] and not name:find('[\\128-\\255]') then table.insert(missing, {{image, stem}}) end
+  end
+  for _, gone in ipairs(missing) do
+    if rejected[gone[2]] then gone[1]:delete() end
+  end
+end
+
+for i = 1, #dt.films do
+  if norm(dt.films[i].path) == norm(root) then
+    local ok, err = pcall(clear, dt.films[i])
+    if not ok then dt.print_error('fastrack-open-root: ' .. tostring(err)) end
+    break
+  end
 end
 
 -- The import runs in the background and raises post-import-film for the
@@ -148,7 +177,8 @@ def write_lua_script(root: Path, script_path: Path = LUA_SCRIPT_PATH) -> Path:
     """Write the Lua import script for `root` to `script_path` and return it."""
     script_path.parent.mkdir(parents=True, exist_ok=True)
     root_lua = str(root).replace("\\", "/")
-    script_path.write_text(LUA_TEMPLATE.format(root=root_lua), encoding="utf-8")
+    names = "\n".join(f"  [ [==[{name.lower()}]==] ] = true," for name in sorted(os.listdir(root)))
+    script_path.write_text(LUA_TEMPLATE.format(root=root_lua, names=names), encoding="utf-8")
     return script_path
 
 
