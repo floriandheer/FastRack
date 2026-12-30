@@ -21,6 +21,7 @@ ApplicationWindow {
     }
     property var decks: []                      // the open pop-outs: QML removes a window that nothing refers to
     readonly property bool sideOpen: !hub.tracker.detailsCollapsed
+    onSideOpenChanged: if (!sideOpen) { if (panel === "side") enter("content"); else home() }       // also out of its note
     readonly property bool creating: hub.creation.active
     readonly property bool working: hub.frames.current !== null     // a tool is open in place of the page
     readonly property Item page: hub.view === "projects" ? projects : hub.view === "overview" ? overview : extra.item
@@ -173,7 +174,7 @@ ApplicationWindow {
                 case Qt.Key_D: root.enter(root.working ? "content" : root.panel === "content" ? "side" : root.panel === "side" ? "side" : "content"); break
                 case Qt.Key_Escape: if (root.working) hub.frames.current.close(); else if (root.panel === "side") root.enter("content"); else if (root.panel === "tools") root.enter("categories"); else event.accepted = false; break
                 case Qt.Key_Q: hub.placeList.fold(root.listOpen); if (!root.listOpen && root.panel === "tools") root.enter("categories"); break
-                case Qt.Key_E: hub.tracker.setSetting("details_collapsed", root.sideOpen); if (!root.sideOpen && root.panel === "side") root.enter("content"); break
+                case Qt.Key_E: hub.tracker.setSetting("details_collapsed", root.sideOpen); break
                 case Qt.Key_T: if (hub.view === "projects") hub.tracker.setSetting("view_mode", hub.tracker.gridView ? "list" : "grid"); else if (root.page && root.page.toggleView) root.page.toggleView(); break
                 case Qt.Key_F: if (hub.view === "projects" || hub.view === "overview") hub.tracker.star(); break
                 case Qt.Key_R: if (root.working) { if (!event.isAutoRepeat) hub.frames.current.go() } else if (root.side && root.side.source && !event.isAutoRepeat) root.side.source.do("green"); break

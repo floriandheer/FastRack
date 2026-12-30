@@ -612,6 +612,47 @@ def test_the_tools_of_business_are_in_its_list_the_groups_folded(env):
     assert names() == [*pages, "Contacts", "Channels", "Inventory"] and env.warnings == []
 
 
+def test_the_arrow_that_folds_the_panel_on_the_right_stays_in_its_place(env):
+    hub, w = env.hub, env.window
+    project = make(env, name="Folded")
+    hub.tracker.setSetting("details_collapsed", False)
+    strip, side = lambda: named(env, "foldPanel"), lambda: w.property("side")
+
+    def spot():
+        QTest.qWait(250)
+        arrow = named(env, "foldPanelArrow")
+        at = arrow.mapToScene(QPointF(arrow.width() / 2, arrow.height() / 2))
+        return round(at.x()), round(at.y())
+    seen = set()
+    for place in ("AUDIO", "OVERVIEW", "SANDBOX", "DATA"):
+        w.go(place)
+        for _again in range(2):
+            seen.add(spot())
+            assert side().width() == 330, place
+            click(env, strip())
+            assert hub.tracker.detailsCollapsed
+            seen.add(spot())
+            assert side().width() == 18, place
+            click(env, strip())
+            assert not hub.tracker.detailsCollapsed
+    assert len(seen) == 1 and seen.pop()[0] == w.width() - 9
+    w.go("VISUAL")
+    hub.tracker.choose(project["id"], "")
+    w.enter("side")
+    assert w.property("panel") == "side"
+    click(env, strip())
+    assert w.property("panel") == "content"
+    key(env, Qt.Key_E)                                      # the key does the same
+    assert not hub.tracker.detailsCollapsed
+    key(env, Qt.Key_N)                                      # typing in the note, which folds away: the keys work again
+    note = w.findChild(QObject, "projectNote").findChild(QObject, "noteArea")
+    assert note.property("activeFocus")
+    click(env, strip())
+    assert not note.property("activeFocus")
+    key(env, Qt.Key_E)
+    assert not hub.tracker.detailsCollapsed and env.warnings == []
+
+
 def test_q_folds_the_list_and_the_strip_stays(env):
     from qml_hub.place_list import PlaceList
     hub, w, places = env.hub, env.window, env.hub.placeList

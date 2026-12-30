@@ -112,7 +112,7 @@ Layer 4: Quick Actions (context-sensitive)
 | **F** | Star / unstar the selected project (several when several are selected; all starred ones unstar). On the Overview board: the selected card |
 | **T** | Toggle project tracker between list and grid view |
 | **Q** | Fold / unfold the list beside the strip: the tools of a category, or the pages of Business and the Data Manager. The strip stays. It works the same on every place, and stays as you left it |
-| **E** | Collapse / expand the Selected Project panel on the right |
+| **E** | Fold / unfold the panel on the right. With the mouse: a click on the narrow strip at its right edge, which stays in the same place |
 | **Ctrl+1** … **Ctrl+9** | In New project: the kind of project. What you typed stays |
 | **Esc** | Close project creation panel |
 

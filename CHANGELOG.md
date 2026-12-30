@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the pages of Business and the Data Manager. It is there on every place, also where there are no tools, so nothing moves when you go to another.
 - **Q folds only that list; the strip always stays.** It stays folded when you go to another place and after a restart. With the mouse:
   a click on the narrow strip between the two, with an arrow that moves along with the place you are in, or on that place itself.
+- **The panel on the right folds with a click too:** on a narrow strip with an arrow at the right edge of the window, level with
+  *Selected project*. The arrow stays in the same place, open or folded. E still does the same.
 - Up and Down move over the strip, Right or S goes into the list, Left, W or Esc back to the strip. The blue bar stays at the far left for both;
   in the list the row you are at has a blue edge.
 - The lists of Business and the Data Manager no longer stay open beside your projects. Business starts with its Dashboard, and *Compose*
