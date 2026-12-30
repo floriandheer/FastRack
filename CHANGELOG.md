@@ -5,6 +5,17 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.1] - 2026-12-30
+
+### Changed
+- **The two panels that fold are islands of the same kind:** the list at the left and the panel at the right have the same colour, round
+  corners and a bit of room around them, with their arrow on the island itself. The light line beside the list is gone. A folded one is
+  only the narrow bar with its arrow.
+
+### Fixed
+- In a window under about 1300 wide, the Data Manager pushed the panel on the right, with its arrow, out of the window. Its page now
+  gets narrower: some buttons go first, then the columns with the places, which are in the panel too.
+
 ## [0.29.0] - 2026-12-30
 
 ### Changed

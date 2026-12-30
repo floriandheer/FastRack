@@ -454,10 +454,10 @@ def test_photo_has_its_own_size_of_the_covers(env, grid):
         assert (kept.get("card_width"), kept.get("photo_card_width")) == (300, 500)
         env.hub.select("PHOTO", False)          # its list is like any other
         t.setSetting("view_mode", "list")
-        t.setSetting("list_scale", 115)
+        t.setSetting("list_scale", 110)
         env.hub.select("VISUAL", False)
         QTest.qWait(60)
-        assert t.listScale == slider().property("value") == 115
+        assert t.listScale == slider().property("value") == 110
     finally:
         env.hub.select("VISUAL", False)
         t.setSetting("list_scale", 100)

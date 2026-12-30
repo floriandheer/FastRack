@@ -215,7 +215,7 @@ RowLayout {
         foot: NoteBox {
             id: note
             objectName: "sandboxNote"
-            anchors { fill: parent; margins: 12; rightMargin: 6; bottomMargin: 18 }
+            anchors { fill: parent; margins: 12; leftMargin: 14; rightMargin: 4; bottomMargin: 14 }
             hub: page.hub
             heading: (page.p.noteTitle || "Note").toUpperCase()
             target: page.p.target || ""; note: page.p.note || ""; where: page.p.noteFile || ""

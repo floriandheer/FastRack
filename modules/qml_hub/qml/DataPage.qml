@@ -17,18 +17,22 @@ RowLayout {
     function show() { const i = list.model.findIndex(r => r.key === map.selectedKey); if (i >= 0) list.positionViewAtIndex(i, ListView.Contain) }
     function hint(t) { hub.set_hint(t) }
 
+    Item {          // as narrow as the panels leave it, so that these stay in the window
+    id: main
+    Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 100
     ColumnLayout {
-        Layout.fillWidth: true; Layout.fillHeight: true; Layout.margins: 20
+        anchors { fill: parent; margins: 20 }
         spacing: 12
         RowLayout {
             spacing: 6
-            Text { objectName: "dataTitle"; text: "Dashboard"; color: Theme.fg; font { pixelSize: 22; bold: true } }
+            Text { objectName: "dataTitle"; Layout.fillWidth: true; Layout.maximumWidth: implicitWidth; Layout.minimumWidth: main.width >= 320 ? implicitWidth : 60; elide: Text.ElideRight; text: "Dashboard"; color: Theme.fg; font { pixelSize: 22; bold: true } }
             Places { hub: page.hub; compact: page.width < 1000 }
             Text { Layout.fillWidth: true; leftPadding: 8; elide: Text.ElideRight; text: "Where your data lives, and what moves it"; color: Theme.muted; font.pixelSize: 13 }
-            FlatButton { text: "Refresh"; hint: page.map.scanHint; onHinted: t => page.hint(t); onClicked: page.map.rescan() }
-            FlatButton { text: "Groups"; onClicked: page.map.editList("groups", "") }
-            FlatButton { text: "Locations"; onClicked: page.map.editList("locations", "") }
-            FlatButton { text: "Transports"; onClicked: page.map.editList("transports", "") }
+            FlatButton { visible: main.width >= 480; text: "Refresh"; hint: page.map.scanHint; onHinted: t => page.hint(t); onClicked: page.map.rescan() }
+            // With little room: a click on a group, a location or a transport opens the same lists.
+            FlatButton { visible: main.width >= 680; text: "Groups"; onClicked: page.map.editList("groups", "") }
+            FlatButton { visible: main.width >= 680; text: "Locations"; onClicked: page.map.editList("locations", "") }
+            FlatButton { visible: main.width >= 680; text: "Transports"; onClicked: page.map.editList("transports", "") }
             FlatButton { text: "+ Dataset"; onClicked: page.map.newDataset("") }
         }
         Flow {
@@ -40,8 +44,9 @@ RowLayout {
         }
         ListView {
             id: list
-            readonly property int cols: page.map.locations.length
-            readonly property real nameWidth: Math.max(330, width * 0.32)
+            readonly property int all: page.map.locations.length
+            readonly property int cols: width >= 220 + all * 32 ? all : 0      // else only the names: the panel says where it lives
+            readonly property real nameWidth: Math.max(150, Math.min(Math.max(330, width * 0.32), width - 70 - cols * 48))
             readonly property real cellWidth: cols ? (width - nameWidth - 70) / cols : 0
             Layout.fillWidth: true; Layout.fillHeight: true
             clip: true
@@ -53,7 +58,7 @@ RowLayout {
                 z: 2; width: list.width; height: 52; color: Theme.raised
                 Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: "DATASET"; color: Theme.muted; font { pixelSize: 11; bold: true } }
                 Repeater {
-                    model: page.map.locations
+                    model: list.cols ? page.map.locations : []
                     Rectangle {
                         id: head
                         required property var modelData
@@ -79,7 +84,7 @@ RowLayout {
                     Glyph { id: groupMark; x: 6; anchors.verticalCenter: groupName.verticalCenter; text: row.modelData.groupIcon || ""; size: 13 }
                     Text { id: groupName; x: groupMark.text ? 29 : 6; y: 20; text: row.modelData.name || ""; color: Theme.fg; font { pixelSize: 12; bold: true }
                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: page.map.editList("groups", row.modelData.group) } }
-                    Text { anchors { left: groupName.right; leftMargin: 12; baseline: groupName.baseline } text: row.modelData.sub || ""; color: Theme.muted; font.pixelSize: 11 }
+                    Text { anchors { left: groupName.right; leftMargin: 12; right: parent.right; rightMargin: 48; baseline: groupName.baseline } elide: Text.ElideRight; text: row.modelData.sub || ""; color: Theme.muted; font.pixelSize: 11 }
                     FlatButton { anchors { right: parent.right; rightMargin: 10 } y: 14; height: 26; text: "+"; hint: "Add a dataset to this group"; onHinted: t => page.hint(t); onClicked: page.map.newDataset(row.modelData.group) }
                     Text { visible: !!row.modelData.empty; x: 12; y: 50; text: "Nothing in this group yet"; color: Theme.muted; font.pixelSize: 12 }
                 }
@@ -102,7 +107,7 @@ RowLayout {
                                 MouseArea { id: chipArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onEntered: page.hint(chip.modelData.hint); onExited: page.hint(""); onClicked: page.map.open(chip.modelData.path) } } }
                     }
                     Repeater {
-                        model: row.modelData.cells || []
+                        model: list.cols && row.modelData.cells || []
                         Rectangle {
                             id: cell
                             required property var modelData
@@ -128,6 +133,7 @@ RowLayout {
                       Text { text: role.modelData.label; color: Theme.muted; font.pixelSize: 12 }
                       HoverHandler { onHoveredChanged: page.hint(hovered ? role.modelData.hint : "") } } }
         }
+    }
     }
 
     InfoPanel {

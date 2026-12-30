@@ -17,7 +17,7 @@ Item {
     readonly property bool folded: hub.placeList.folded
     signal entered(string name)
     signal toolPicked(int index)
-    width: railWidth + foldWidth + listWidth
+    implicitWidth: railWidth + Theme.gap + foldWidth + (folded ? 0 : listWidth)
 
     // A click on the place you are in folds the list away, and back. On the Overview and in the Sandbox it means something else already.
     function press(key, right, shift) {
@@ -124,126 +124,133 @@ Item {
         Rectangle { objectName: "leftBar"; width: 3; height: parent.height; color: Theme.accent; visible: all.panel === "categories" || all.panel === "tools" }
     }
 
-    // A narrow strip that folds the list out and in with a click, anywhere on it. Its arrow is beside the place you are in and
-    // moves along with it.
+    // The list is an island beside the strip, like the panel on the right. Its narrow edge folds it out and in; the arrow there is
+    // beside the place you are in and moves along with it.
     Rectangle {
-        id: fold
-        objectName: "foldList"
-        x: all.railWidth; width: all.foldWidth; height: parent.height
-        color: foldArea.containsMouse ? Theme.hover : "transparent"
-        readonly property color ink: foldArea.containsMouse ? Theme.accent : Theme.muted
-        property real tip: Math.max(20, Math.min(height - 20, rail.middle))
-        Behavior on tip { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
-        Text { objectName: "foldArrow"; anchors.horizontalCenter: parent.horizontalCenter; y: fold.tip - height / 2 - 1; text: all.folded ? "\u203a" : "\u2039"; color: fold.ink; font { pixelSize: 18; bold: true } }
-        MouseArea { id: foldArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                    onEntered: all.hub.set_hint((all.folded ? "Show" : "Fold away") + " this list  \u00b7  Q"); onExited: all.hub.set_hint("")
-                    onClicked: { if (all.panel === "tools") all.entered("categories"); all.hub.placeList.fold(!all.folded) } }
-    }
-
-    Item {
-        id: list
-        objectName: "placeList"
-        x: all.railWidth + all.foldWidth
-        width: all.listWidth; height: parent.height
-        visible: !all.folded
-        opacity: visible ? 1 : 0
-        Behavior on opacity { enabled: list.visible; NumberAnimation { duration: 200 } }
-        Text { x: 8; y: 16; width: parent.width - 16; elide: Text.ElideRight; text: all.hub.listTitle; textFormat: Text.PlainText; color: Theme.fg; font { pixelSize: 18; bold: true } }
-
-        Text {
-            objectName: "noTools"
-            visible: all.hub.tools.length + pages.rows.length === 0
-            x: 8; y: 56; width: parent.width - 20; wrapMode: Text.WordWrap
-            text: "No tools here. What you can do with a project is in the panel on the right."; color: Theme.muted; font.pixelSize: 13
-        }
-
-        PlacesBox {
-            id: pages
-            bare: true
-            visible: rows.length > 0
-            x: 0; y: 52; width: parent.width - 6
-            height: Math.min(full, parent.height - y - 8)
-            title: ""; rows: all.hub.placeList.rows; active: all.hub.placeList.active; current: all.panel === "tools" ? all.tool : -1
-            rowHeight: 34
+        id: island
+        objectName: "listIsland"
+        x: all.railWidth + Theme.gap; y: Theme.gap
+        width: all.foldWidth + (all.folded ? 0 : all.listWidth); height: parent.height - 2 * y
+        Behavior on width { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        radius: Theme.round
+        color: Theme.raised
+        FoldStrip {
+            id: fold
+            objectName: "foldList"
+            height: parent.height
+            open: !all.folded; atLeft: true; what: "this list  \u00b7  Q"
+            at: Math.max(20, Math.min(height - 20, rail.middle - island.y))
+            Behavior on at { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             onHinted: text => all.hub.set_hint(text)
-            onPicked: index => { all.toolPicked(index); all.hub.placeList.open(index, false) }
+            onClicked: { if (all.panel === "tools") all.entered("categories"); all.hub.placeList.fold(!all.folded) }
         }
+        Item {
+            x: all.foldWidth
+            width: Math.max(0, parent.width - x); height: parent.height
+            clip: true
+            Item {
+                id: list
+                objectName: "placeList"
+                width: all.listWidth; height: parent.height
+                visible: !all.folded || parent.width > 0
+                Text { x: 8; y: 9; width: parent.width - 16; elide: Text.ElideRight; text: all.hub.listTitle; textFormat: Text.PlainText; color: Theme.fg; font { pixelSize: 18; bold: true } }
 
-        Flickable {
-            id: flick
-            visible: all.hub.tools.length > 0
-            x: 0; y: 52; width: parent.width - 6; height: parent.height - y - 8
-            contentHeight: toolRows.height
-            clip: contentHeight > height
-            interactive: clip
-            boundsBehavior: Flickable.StopAtBounds
-            ScrollBar.vertical: ScrollBar { policy: flick.clip ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff; width: 8 }
-            readonly property int at: all.panel === "tools" ? all.tool : -1
-            onAtChanged: reveal()
-            onHeightChanged: reveal()
-            function reveal() {
-                const row = tools.itemAt(at)
-                if (row) contentY = Math.max(0, Math.min(contentHeight - height, Math.max(row.y + row.height - height, Math.min(contentY, row.y))))
-            }
-            Column {
-                id: toolRows
-                objectName: "tools"
-                width: parent.width
-            Repeater {
-                id: tools
-                model: all.hub.tools
-                Column {
-                    id: entry
-                    required property var modelData
-                    required property int index
-                    readonly property bool here: all.panel === "tools" && all.tool === index
-                    width: toolRows.width
-                    Text { visible: text !== ""; text: entry.modelData.header; color: Theme.muted; font.pixelSize: 12; topPadding: 6; bottomPadding: 4 }
-                    Rectangle {
-                        width: toolRows.width; height: 36; radius: 5
-                        color: entry.here || toolArea.containsMouse ? Theme.hover : "transparent"
-                        border { width: entry.here ? 2 : 0; color: Theme.accent }
-                        Glyph { x: 8; anchors.verticalCenter: parent.verticalCenter; text: entry.modelData.icon; color: Theme.tint(entry.modelData.color); size: 16 }
-                        Text { x: 34; width: parent.width - 38 - (entry.modelData.gear ? 28 : 0) - (entry.modelData.mode ? 36 : 0); anchors.verticalCenter: parent.verticalCenter; text: entry.modelData.name; color: Theme.fg; font.pixelSize: 13; elide: Text.ElideRight }
-                        MouseArea {
-                            id: toolArea
-                            anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                            onEntered: all.hub.set_hint(entry.modelData.hint)
-                            onExited: all.hub.set_hint("")
-                            onClicked: { all.toolPicked(entry.index); all.hub.runTool(entry.index, false) }
-                        }
-                        Rectangle {
-                            id: sw
-                            visible: entry.modelData.mode !== ""
-                            anchors { right: parent.right; rightMargin: 32; verticalCenter: parent.verticalCenter }
-                            width: 32; height: 32; radius: 4; color: Theme.card
-                            border { width: 1; color: Theme.line }
-                            SequentialAnimation { id: flash; PropertyAction { target: sw.border; property: "color"; value: Theme.error } PauseAnimation { duration: 350 } PropertyAction { target: sw.border; property: "color"; value: Theme.line } }
-                            Repeater {
-                                model: [["export", "out", Theme.good], ["import", "in", Theme.error]]
+                Text {
+                    objectName: "noTools"
+                    visible: all.hub.tools.length + pages.rows.length === 0
+                    x: 8; y: 56; width: parent.width - 20; wrapMode: Text.WordWrap
+                    text: "No tools here. What you can do with a project is in the panel on the right."; color: Theme.muted; font.pixelSize: 13
+                }
+
+                PlacesBox {
+                    id: pages
+                    bare: true
+                    visible: rows.length > 0
+                    x: 0; y: 45; width: parent.width - 6
+                    height: Math.min(full, parent.height - y - 8)
+                    title: ""; rows: all.hub.placeList.rows; active: all.hub.placeList.active; current: all.panel === "tools" ? all.tool : -1
+                    rowHeight: 34
+                    onHinted: text => all.hub.set_hint(text)
+                    onPicked: index => { all.toolPicked(index); all.hub.placeList.open(index, false) }
+                }
+
+                Flickable {
+                    id: flick
+                    visible: all.hub.tools.length > 0
+                    x: 0; y: 45; width: parent.width - 6; height: parent.height - y - 8
+                    contentHeight: toolRows.height
+                    clip: contentHeight > height
+                    interactive: clip
+                    boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar { policy: flick.clip ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff; width: 8 }
+                    readonly property int at: all.panel === "tools" ? all.tool : -1
+                    onAtChanged: reveal()
+                    onHeightChanged: reveal()
+                    function reveal() {
+                        const row = tools.itemAt(at)
+                        if (row) contentY = Math.max(0, Math.min(contentHeight - height, Math.max(row.y + row.height - height, Math.min(contentY, row.y))))
+                    }
+                    Column {
+                        id: toolRows
+                        objectName: "tools"
+                        width: parent.width
+                    Repeater {
+                        id: tools
+                        model: all.hub.tools
+                        Column {
+                            id: entry
+                            required property var modelData
+                            required property int index
+                            readonly property bool here: all.panel === "tools" && all.tool === index
+                            width: toolRows.width
+                            Text { visible: text !== ""; text: entry.modelData.header; color: Theme.muted; font.pixelSize: 12; topPadding: 6; bottomPadding: 4 }
+                            Rectangle {
+                                width: toolRows.width; height: 36; radius: 5
+                                color: entry.here || toolArea.containsMouse ? Theme.hover : "transparent"
+                                border { width: entry.here ? 2 : 0; color: Theme.accent }
+                                Glyph { x: 8; anchors.verticalCenter: parent.verticalCenter; text: entry.modelData.icon; color: Theme.tint(entry.modelData.color); size: 16 }
+                                Text { x: 34; width: parent.width - 38 - (entry.modelData.gear ? 28 : 0) - (entry.modelData.mode ? 36 : 0); anchors.verticalCenter: parent.verticalCenter; text: entry.modelData.name; color: Theme.fg; font.pixelSize: 13; elide: Text.ElideRight }
+                                MouseArea {
+                                    id: toolArea
+                                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onEntered: all.hub.set_hint(entry.modelData.hint)
+                                    onExited: all.hub.set_hint("")
+                                    onClicked: { all.toolPicked(entry.index); all.hub.runTool(entry.index, false) }
+                                }
                                 Rectangle {
-                                    id: half
-                                    required property var modelData
-                                    required property int index
-                                    readonly property bool on: entry.modelData.mode === modelData[0]
-                                    x: 1; y: 1 + index * 15; width: 30; height: 15; radius: 3
-                                    color: on ? modelData[2] : "transparent"
-                                    Text { anchors.centerIn: parent; text: half.modelData[1]; color: half.on ? Theme.bg : entry.modelData.locked ? Theme.off : Theme.fg; font { pixelSize: 11; bold: half.on } }
-                                    MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (entry.modelData.locked) flash.restart(); else all.hub.setMode(entry.index, half.modelData[0]) }
+                                    id: sw
+                                    visible: entry.modelData.mode !== ""
+                                    anchors { right: parent.right; rightMargin: 32; verticalCenter: parent.verticalCenter }
+                                    width: 32; height: 32; radius: 4; color: Theme.card
+                                    border { width: 1; color: Theme.line }
+                                    SequentialAnimation { id: flash; PropertyAction { target: sw.border; property: "color"; value: Theme.error } PauseAnimation { duration: 350 } PropertyAction { target: sw.border; property: "color"; value: Theme.line } }
+                                    Repeater {
+                                        model: [["export", "out", Theme.good], ["import", "in", Theme.error]]
+                                        Rectangle {
+                                            id: half
+                                            required property var modelData
+                                            required property int index
+                                            readonly property bool on: entry.modelData.mode === modelData[0]
+                                            x: 1; y: 1 + index * 15; width: 30; height: 15; radius: 3
+                                            color: on ? modelData[2] : "transparent"
+                                            Text { anchors.centerIn: parent; text: half.modelData[1]; color: half.on ? Theme.bg : entry.modelData.locked ? Theme.off : Theme.fg; font { pixelSize: 11; bold: half.on } }
+                                            MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: if (entry.modelData.locked) flash.restart(); else all.hub.setMode(entry.index, half.modelData[0]) }
+                                        }
+                                    }
+                                }
+                                Glyph {
+                                    visible: entry.modelData.gear
+                                    anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
+                                    text: "\ud83d\uddd7"; color: gearArea.containsMouse ? Theme.accent : Theme.muted; size: 16
+                                    MouseArea { id: gearArea; anchors { fill: parent; margins: -6 } hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                                onEntered: all.hub.set_hint("Open this tool's window (Shift+Enter)"); onExited: all.hub.set_hint("")
+                                                onClicked: { all.toolPicked(entry.index); all.hub.runTool(entry.index, true) } }
                                 }
                             }
                         }
-                        Glyph {
-                            visible: entry.modelData.gear
-                            anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter }
-                            text: "\ud83d\uddd7"; color: gearArea.containsMouse ? Theme.accent : Theme.muted; size: 16
-                            MouseArea { id: gearArea; anchors { fill: parent; margins: -6 } hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                                        onEntered: all.hub.set_hint("Open this tool's window (Shift+Enter)"); onExited: all.hub.set_hint("")
-                                        onClicked: { all.toolPicked(entry.index); all.hub.runTool(entry.index, true) } }
-                        }
+                    }
                     }
                 }
-            }
             }
         }
     }

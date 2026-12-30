@@ -292,20 +292,14 @@ ApplicationWindow {
         anchors.fill: parent
         spacing: 0
 
-        Rectangle {
-            Layout.fillHeight: true
-            Layout.preferredWidth: bar.railWidth + bar.foldWidth + (root.listOpen ? bar.listWidth : 0)
-            clip: true
-            color: Theme.bg
-            Sidebar { id: bar; height: parent.height; hub: root.hub; panel: root.panel; tool: root.tool; onEntered: name => root.enter(name); onToolPicked: i => root.tool = i
-                      busy: root.working || root.creating; narrow: root.width < 1000 }
-        }
-        Rectangle { Layout.fillHeight: true; Layout.preferredWidth: 1; color: Theme.line }
+        // Over the page, which has its new width at once while the island beside it still shrinks.
+        Sidebar { id: bar; z: 1; Layout.fillHeight: true; hub: root.hub; panel: root.panel; tool: root.tool; onEntered: name => root.enter(name); onToolPicked: i => root.tool = i
+                  busy: root.working || root.creating; narrow: root.width < 1000 }
 
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Rectangle { z: 3; width: 3; height: parent.height; color: Theme.accent; visible: root.panel === "content" && !root.creating }
+            Rectangle { z: 3; x: Theme.gap; y: Theme.gap; width: 3; height: parent.height - 2 * y; radius: 1.5; color: Theme.accent; visible: root.panel === "content" && !root.creating }
             Rectangle { z: 2; anchors.fill: parent; color: Theme.bg; visible: root.working; MouseArea { anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.AllButtons; onWheel: event => event.accepted = true } }
             OverviewPage { id: overview; anchors { fill: parent; margins: 20 } visible: root.hub.view === "overview"; hub: root.hub; onTouched: root.enter("content"); onMoreAsked: at => { details.pointer = at; details.openMore(true) } }
             ProjectsPage { id: projects; anchors { fill: parent; margins: 20 } visible: root.hub.view === "projects" && !root.creating; hub: root.hub; onTouched: root.enter("content"); onBack: root.back(); onMoreAsked: at => { details.pointer = at; details.openMore(true) } }

@@ -51,7 +51,7 @@ How everything has to look and work is in [UI.md](UI.md).
 - Beside the strip is one list with what belongs to the place you are in: the tools of a category (`Hub.tools`), or the pages and tools of
   Business and the Data Manager (`place_list.py`). Those two are made the same way: *Dashboard* first, then the other pages and the tools. A headed
   group of tools (`tools_header`: Channels, Inventory) is one row that folds open. A place without either says so there: only you
-  fold the list, a change of place never does. No animation when it folds: that would lay out the project grid again at every step. Q and the narrow strip between the two, with its arrow, fold the list (`sidebar_folded`), never the strip.
+  fold the list, a change of place never does. The list and the panel on the right are islands of the same kind (`FoldStrip.qml`, `Theme.gap`, `Theme.round`). No animation when it folds: that would lay out the project grid again at every step. Q and the narrow strip between the two, with its arrow, fold the list (`sidebar_folded`), never the strip.
 - A click on Business or the Data Manager opens its Dashboard; a click on the place you are in folds its list, unless a tool or a form is open there.
 - A category's folder, notes and settings are buttons beside the title of its page (`Places.qml`), on every page that has them.
 - There is one Selected Project panel (`DetailsPanel.qml`), also for the Overview. The tracker has the one selected project:
