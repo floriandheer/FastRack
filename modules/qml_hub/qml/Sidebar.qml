@@ -1,5 +1,6 @@
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Shapes
 
 // Where you can go: one strip with every place, first the Overview and the Sandbox, then the categories, then Business and the Data Manager.
 // Beside it a list with what belongs to the place you are in: its tools, or the pages of Business and the Data Manager. Main.qml shows
@@ -12,21 +13,24 @@ Item {
     property bool busy                          // a tool or the form of a new project is open: a click on the place itself goes back to it
     readonly property int railWidth: 74
     property bool narrow                        // a small window: the page needs the room
-    readonly property int listWidth: narrow ? 226 : 252
+    readonly property int braceWidth: 18
+    readonly property int listWidth: narrow ? 210 : 244
+    readonly property bool listed: hub.tools.length + hub.placeList.rows.length > 0
+    readonly property bool folded: hub.placeList.folded
     signal entered(string name)
     signal toolPicked(int index)
-    width: railWidth + listWidth
+    width: railWidth + braceWidth + listWidth
 
     // A click on the place you are in folds its list away, and back.
     function press(key, right, shift) {
         entered("categories")
-        const listed = key === "BUSINESS" || key === "DATA", folds = hub.tools.length + hub.placeList.rows.length > 0
+        const paged = key === "BUSINESS" || key === "DATA"
         if (right) {
-            if (!listed) hub.select(key, false)
+            if (!paged) hub.select(key, false)
             hub.placeList.openSettings(key)
-        } else if (hub.primaryKey === key && hub.selected.length === 1 && !busy && !shift && folds && (key !== "SANDBOX" || hub.placeList.folded))
+        } else if (hub.primaryKey === key && hub.selected.length === 1 && !busy && !shift && listed && (key !== "SANDBOX" || hub.placeList.folded))
             hub.placeList.fold(!hub.placeList.folded)
-        else if (listed) hub.placeList.press(key)
+        else if (paged) hub.placeList.press(key)
         else hub.select(key, shift)
     }
 
@@ -41,6 +45,16 @@ Item {
             // As high as fits. In a low window only the icons are left, and the bar at the bottom says the name.
             readonly property int side: Math.max(30, Math.min(52, Math.floor((height - 16 - 13 * (sections.length - 1)) / Math.max(1, count)) - 4))
             readonly property bool named: side >= 42
+            // The middle of the place you are in, in the sidebar: the brace points at it.
+            readonly property real middle: {
+                let y = 8 - contentY
+                for (const section of sections) {
+                    const at = section.items.findIndex(i => i.key === all.hub.primaryKey)
+                    if (at >= 0) return y + at * (side + 4) + side / 2
+                    y += section.items.length * (side + 4) + 13
+                }
+                return y
+            }
             anchors.fill: parent
             contentHeight: places.height + 16
             clip: contentHeight > height
@@ -110,31 +124,54 @@ Item {
         }
         // The keyboard is at the left: on the strip, or in the list, where the row itself has a blue edge.
         Rectangle { objectName: "leftBar"; width: 3; height: parent.height; color: Theme.accent; visible: all.panel === "categories" || all.panel === "tools" }
-        Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.line; visible: list.visible }
+    }
+
+    // A narrow strip that folds the list out and in with a click. Its brace points at the place you are in: around the whole list, or
+    // when that is folded away only as high as the place.
+    Rectangle {
+        id: fold
+        objectName: "foldList"
+        visible: all.listed
+        x: all.railWidth; width: all.braceWidth; height: parent.height
+        color: foldArea.containsMouse ? Theme.hover : "transparent"
+        readonly property color ink: foldArea.containsMouse ? Theme.accent : Theme.muted
+        property real tip: Math.max(20, Math.min(height - 20, rail.middle))
+        readonly property real first: all.folded ? tip - 18 : 8
+        readonly property real last: all.folded ? tip + 18 : height - 8
+        Behavior on tip { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+        Shape {
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+            ShapePath {
+                strokeColor: fold.ink; strokeWidth: 1.5; fillColor: "transparent"; capStyle: ShapePath.RoundCap
+                startX: 11; startY: fold.first
+                PathQuad { x: 7; y: fold.first + 5; controlX: 7; controlY: fold.first }
+                PathLine { x: 7; y: fold.tip - 5 }
+                PathQuad { x: 2; y: fold.tip; controlX: 7; controlY: fold.tip }
+                PathQuad { x: 7; y: fold.tip + 5; controlX: 7; controlY: fold.tip }
+                PathLine { x: 7; y: fold.last - 5 }
+                PathQuad { x: 11; y: fold.last; controlX: 7; controlY: fold.last }
+            }
+        }
+        Text { x: 10; y: fold.tip - height / 2 - 1; text: all.folded ? "\u203a" : "\u2039"; color: fold.ink; font { pixelSize: 18; bold: true } }
+        MouseArea { id: foldArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onEntered: all.hub.set_hint((all.folded ? "Show" : "Fold away") + " the list of " + all.hub.listTitle + "  \u00b7  Q"); onExited: all.hub.set_hint("")
+                    onClicked: { if (all.panel === "tools") all.entered("categories"); all.hub.placeList.fold(!all.folded) } }
     }
 
     Item {
         id: list
         objectName: "placeList"
-        x: all.railWidth
+        x: all.railWidth + all.braceWidth
         width: all.listWidth; height: parent.height
-        visible: all.hub.tools.length + pages.rows.length > 0 && !all.hub.placeList.folded
-        Text { x: 14; y: 16; width: parent.width - 58; elide: Text.ElideRight; text: all.hub.listTitle; textFormat: Text.PlainText; color: Theme.fg; font { pixelSize: 18; bold: true } }
-        Rectangle {
-            objectName: "foldList"
-            anchors { right: parent.right; rightMargin: 10 } y: 13
-            width: 28; height: 28; radius: 5
-            color: foldArea.containsMouse ? Theme.hover : "transparent"
-            Text { anchors.centerIn: parent; text: "\u2039"; color: Theme.muted; font.pixelSize: 18 }
-            MouseArea { id: foldArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                        onEntered: all.hub.set_hint("Fold this list away  \u00b7  Q"); onExited: all.hub.set_hint(""); onClicked: { all.entered("categories"); all.hub.placeList.fold(true) } }
-        }
+        visible: all.listed && !all.folded
+        Text { x: 8; y: 16; width: parent.width - 16; elide: Text.ElideRight; text: all.hub.listTitle; textFormat: Text.PlainText; color: Theme.fg; font { pixelSize: 18; bold: true } }
 
         PlacesBox {
             id: pages
             bare: true
             visible: rows.length > 0
-            x: 6; y: 52; width: parent.width - 12
+            x: 0; y: 52; width: parent.width - 6
             height: Math.min(full, parent.height - y - 8)
             title: ""; rows: all.hub.placeList.rows; active: all.hub.placeList.active; current: all.panel === "tools" ? all.tool : -1
             rowHeight: 34
@@ -145,7 +182,7 @@ Item {
         Flickable {
             id: flick
             visible: all.hub.tools.length > 0
-            x: 6; y: 52; width: parent.width - 12; height: parent.height - y - 8
+            x: 0; y: 52; width: parent.width - 6; height: parent.height - y - 8
             contentHeight: toolRows.height
             clip: contentHeight > height
             interactive: clip

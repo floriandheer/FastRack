@@ -292,7 +292,7 @@ ApplicationWindow {
 
         Rectangle {
             Layout.fillHeight: true
-            Layout.preferredWidth: bar.railWidth + (root.listOpen ? bar.listWidth : 0)
+            Layout.preferredWidth: bar.railWidth + (bar.listed ? bar.braceWidth : 0) + (root.listOpen ? bar.listWidth : 0)
             clip: true
             color: Theme.bg
             Sidebar { id: bar; height: parent.height; hub: root.hub; panel: root.panel; tool: root.tool; onEntered: name => root.enter(name); onToolPicked: i => root.tool = i
