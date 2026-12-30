@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the pages of Business and the Data Manager. Photo, Physical and the Overview have no tools, so there the projects get its room.
 - **Q folds only that list; the strip always stays.** It stays folded when you go to another place and after a restart. With the mouse:
   the arrow at the top of the list, or a click on the place you are in. Where there is no list Q does nothing.
-- Up and Down move over the strip, Right or S goes into the list, Left, W or Esc back to the strip.
+- Up and Down move over the strip, Right or S goes into the list, Left, W or Esc back to the strip. The blue bar stays at the far left for both;
+  in the list the row you are at has a blue edge.
 - The lists of Business and the Data Manager no longer stay open beside your projects. Business starts with its Dashboard, and *Compose*
   still starts with the selected project.
 - In a low window the strip shows only the icons. The bar at the bottom says the name of the one under the mouse.

@@ -660,8 +660,10 @@ def test_the_keys_go_from_the_strip_into_the_list(env):
     at = lambda: (w.property("panel"), w.property("tool"))
     w.go("AUDIO")
     w.setProperty("tool", 0)
+    bar = lambda: named(env, "leftBar").mapToScene(QPointF(0, 0)).x()
+    assert bar() == 0
     key(env, Qt.Key_Right)
-    assert at() == ("tools", 0)
+    assert at() == ("tools", 0) and bar() == 0, "the blue bar stays at the far left"
     for _ in range(20):
         key(env, Qt.Key_Down)
     assert at() == ("tools", len(hub.tools) - 1)

@@ -108,7 +108,8 @@ Item {
                 }
             }
         }
-        Rectangle { width: 3; height: parent.height; color: Theme.accent; visible: all.panel === "categories" }
+        // The keyboard is at the left: on the strip, or in the list, where the row itself has a blue edge.
+        Rectangle { objectName: "leftBar"; width: 3; height: parent.height; color: Theme.accent; visible: all.panel === "categories" || all.panel === "tools" }
         Rectangle { anchors.right: parent.right; width: 1; height: parent.height; color: Theme.line; visible: list.visible }
     }
 
@@ -118,7 +119,6 @@ Item {
         x: all.railWidth
         width: all.listWidth; height: parent.height
         visible: all.hub.tools.length + pages.rows.length > 0 && !all.hub.placeList.folded
-        Rectangle { width: 3; height: parent.height; color: Theme.accent; visible: all.panel === "tools" }
         Text { x: 14; y: 16; width: parent.width - 58; elide: Text.ElideRight; text: all.hub.listTitle; textFormat: Text.PlainText; color: Theme.fg; font { pixelSize: 18; bold: true } }
         Rectangle {
             objectName: "foldList"
