@@ -21,7 +21,8 @@ ApplicationWindow {
     }
     property var decks: []                      // the open pop-outs: QML removes a window that nothing refers to
     readonly property bool sideOpen: !hub.tracker.detailsCollapsed
-    onSideOpenChanged: if (!sideOpen) { if (panel === "side") enter("content"); else home() }       // also out of its note
+    onListOpenChanged: projects.glide()
+    onSideOpenChanged: { projects.glide(); if (sideOpen) return; if (panel === "side") enter("content"); else home() }       // also out of its note
     readonly property bool creating: hub.creation.active
     readonly property bool working: hub.frames.current !== null     // a tool is open in place of the page
     readonly property Item page: hub.view === "projects" ? projects : hub.view === "overview" ? overview : extra.item

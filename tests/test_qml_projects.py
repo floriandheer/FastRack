@@ -397,6 +397,44 @@ def test_photo_projects_show_their_cover(env):
     assert env.warnings == []
 
 
+def test_covers_stay_while_a_side_panel_folds(env):
+    w, t = env.window, env.tracker
+    projects = [make(env, "PHOTO", location=f"Place {n}", activity="Fold", client="Acme", importCard=False) for n in range(12)]
+    for project in projects:
+        photo(Path(project["path"]) / "shot.jpg")
+    size = w.width(), w.height()
+    ours = {p["id"] for p in projects}
+    try:
+        w.resize(1400, 900)
+        env.hub.select("PHOTO", False)
+        t.setSetting("view_mode", "grid")
+        t.setSetting("card_width", 260)
+        t.refresh_project_list()
+        wait(lambda: all(r["picture"] for r in t.rows if r["pid"] in ours))
+        QTest.qWait(900)                        # the ones out of view are made ahead
+        cover = lambda i: "cover/" in str(i.property("source")) and i.isVisible()
+        empty = lambda: [i for i in items(w.contentItem(), cover) if not i.implicitWidth()]
+        assert items(w.contentItem(), cover) and not empty()
+        frames, look = [], lambda: frames.append(len(empty()))
+        w.frameSwapped.connect(look)
+        try:
+            for k in (Qt.Key_E, Qt.Key_E, Qt.Key_Q, Qt.Key_Q):
+                chosen, before = t.selected, shown(env)[t.selected].width()
+                key(env, k)
+                QTest.qWait(400)
+                card = shown(env)[chosen]
+                assert card.property("away") == 0 and card.property("opacity") == 1 and card.width() != before
+        finally:
+            w.frameSwapped.disconnect(look)
+        assert len(frames) > 4 and not any(frames), "no card without its picture, in any frame"
+    finally:
+        t.setSetting("card_width", 340)
+        t.setSetting("view_mode", "list")
+        w.resize(*size)
+        env.hub.select("VISUAL", False)
+    assert env.warnings == []
+
+
 def test_photo_has_its_own_size_of_the_covers(env, grid):
     w, t = env.window, env.tracker
     slider = lambda: next(i for i in items(w.contentItem(), lambda i: i.metaObject().className().startswith("SizeSlider")) if i.isVisible())

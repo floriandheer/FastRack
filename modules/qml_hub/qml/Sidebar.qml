@@ -146,6 +146,8 @@ Item {
         x: all.railWidth + all.foldWidth
         width: all.listWidth; height: parent.height
         visible: !all.folded
+        opacity: visible ? 1 : 0
+        Behavior on opacity { enabled: list.visible; NumberAnimation { duration: 200 } }
         Text { x: 8; y: 16; width: parent.width - 16; elide: Text.ElideRight; text: all.hub.listTitle; textFormat: Text.PlainText; color: Theme.fg; font { pixelSize: 18; bold: true } }
 
         Text {

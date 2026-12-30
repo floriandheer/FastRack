@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a click on the narrow strip between the two, with an arrow that moves along with the place you are in, or on that place itself.
 - **The panel on the right folds with a click too:** on a narrow strip with an arrow at the right edge of the window, level with
   *Selected project*. The arrow stays in the same place, open or folded. E still does the same.
+- **Folding a side panel is smooth.** The page gets its new width in one step and the cards glide to their new places. The photo covers
+  stay, where they were loaded anew and flickered. The first card in view, or the selected one, stays in view.
 - Up and Down move over the strip, Right or S goes into the list, Left, W or Esc back to the strip. The blue bar stays at the far left for both;
   in the list the row you are at has a blue edge.
 - The lists of Business and the Data Manager no longer stay open beside your projects. Business starts with its Dashboard, and *Compose*
