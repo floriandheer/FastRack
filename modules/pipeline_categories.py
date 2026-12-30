@@ -590,6 +590,14 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
                 "job": True,
             },
             {
+                "key": "delete_rejected",
+                "name": "Delete rejected photos",
+                "module": "PipelineScript_Photo_DeleteRejected",
+                "description": "Delete the photos you rejected in Darktable (the red cross): the RAW file, the JPG and everything else with the same name",
+                "icon": "🗑️",
+                "context": "project",
+            },
+            {
                 "key": "raw_cleanup",
                 "name": "RAW Cleanup",
                 "module": "PipelineScript_Photo_RawCleanup",

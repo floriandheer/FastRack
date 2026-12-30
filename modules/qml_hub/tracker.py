@@ -22,10 +22,13 @@ from pipeline_categories import archive_category, category_color, category_displ
 from project_commands import ProjectCommands, TrackerSettings
 from project_paths import existing_folder
 from project_reads import SelectionReader
+from shared_job import many
 from shared_logging import get_logger
 from shared_open_path import open_path
 from shared_project_db import ProjectDatabase
+from shared_rejected import find_rejected
 from shared_tool_command import tool_command
+from shared_trash import BIN
 from ui_pipeline_categories import PIPELINE_CATEGORIES, all_tool_refs, resolve_tool_ref
 from ui_script_runner import console_python
 from ui_session_state import CHANGE_SCOPES
@@ -38,6 +41,7 @@ from .runtime import RowsModel, Var
 from .sites import Sites
 
 logger = get_logger("project_tracker")
+REJECTED = "delete_rejected"            # the tool behind the red button of a photo project
 
 
 class _Shown:
@@ -73,6 +77,7 @@ class Tracker(ProjectCommands, QObject):
     deckChanged = Signal(str)                       # a pop-out's project was read again
     _found = Signal(int, object)
     _deckRead = Signal(str, object)
+    _rejectedRead = Signal(str, int)
 
     def __init__(self, root, session, status, hint):
         super().__init__()
@@ -114,6 +119,9 @@ class Tracker(ProjectCommands, QObject):
         self._found.connect(self._accept_found)
         self._decks = {}                            # what was read for each pop-out, by project
         self._deckRead.connect(self._accept_deck)
+        self._rejected = {}                         # how many photos are rejected in Darktable, by project
+        self._counting = {}                         # the projects being counted. True: it may have changed since, so once more
+        self._rejectedRead.connect(self._accept_rejected)
         self._look_soon = QTimer(self, singleShot=True, interval=150)       # not while the list is being drawn
         self._look_soon.timeout.connect(self._start_looking)
         session.add_listener(self._session_changed)
@@ -467,9 +475,65 @@ class Tracker(ProjectCommands, QObject):
                 details = replace(details, note=text, note_file=path)
             self._detail_data, self._workflow = details, details.workflow
             self.detailsChanged.emit()
+            self._count_rejected(self.selected_project)
             if self._go_on == snapshot["id"]:
                 self._go_on = None
                 self.next()
+
+    # ----- the photos you rejected in Darktable
+
+    def _count_rejected(self, project):
+        """Apart from the rest of the panel: a trip has hundreds of sidecars to read, the first time."""
+        pid = project["id"]
+        if archive_category(project.get("project_type", "")) != "Photo":
+            return
+        if pid in self._counting:
+            self._counting[pid] = True
+            return
+        self._counting[pid] = False
+        folder = self._resolve_project_folder(project)
+
+        def work():
+            try:
+                count = sum(not shot.keep for shot in find_rejected(folder)) if folder else 0
+            except Exception as exc:
+                logger.warning(f"Could not look for rejected photos: {exc}")
+                count = 0
+            try:
+                self._rejectedRead.emit(pid, count)
+            except RuntimeError:        # FastRack closed
+                pass
+        threading.Thread(target=work, name="rejected-look", daemon=True).start()
+
+    @Slot(str, int)
+    def _accept_rejected(self, pid, count):
+        if self._counting.pop(pid, False):
+            project = self.db.get_project_by_id(pid)
+            if project is not None:
+                self._count_rejected(project)
+                return
+        if self._rejected.get(pid, 0) != count:
+            self._rejected[pid] = count
+            self.detailsChanged.emit()
+            self.deckChanged.emit(pid)
+
+    def _rejected_button(self, project):
+        """The red button, only when there is something to delete and it isn't being done."""
+        count = self._rejected.get(project["id"], 0)
+        if not count or self.jobs is not None and self.jobs.find(self._job_key(project, REJECTED)) is not None:
+            return []
+        hint = f"The RAW file, the JPG and the rest of each photo with a red cross in Darktable go to the {BIN}. The list is under More"
+        return [{**button("deleteRejected", f"Delete {many(count, 'rejected photo')}", "\U0001f5d1", hint), "removes": True}]
+
+    def _delete_rejected(self, project):
+        """All of them at once, without a page: they can be put back."""
+        if not self._rejected_button(project):
+            return
+        ref = next(ref for ref, _label in all_tool_refs() if ref[2] == REJECTED)
+        job = self.frames.run(ref, project, {"folder": self._resolve_project_folder(project), "shots": None})
+        self.frames.join(job)
+        self._rejected.pop(project["id"], None)
+        self.detailsChanged.emit()
 
     @Property("QVariantMap", notify=detailsChanged)
     def details(self):
@@ -551,7 +615,7 @@ class Tracker(ProjectCommands, QObject):
         first = button("record", "Full record", "", "Everything about it in one window (Ctrl+I)") if green and green["command"] == "open" else button(
             "open", "Open folder", "", "Its folder (Enter in the list)")
         return [first] + [{**tools[f"tool:{key}"], "text": panel.SHORT.get(key, tools[f"tool:{key}"]["text"])}
-                          for key in wanted if f"tool:{key}" in tools][:2]
+                          for key in wanted if f"tool:{key}" in tools][:2] + self._rejected_button(project)
 
     def _more(self, project, state, data):
         """Everything you can do with the project."""
@@ -615,6 +679,7 @@ class Tracker(ProjectCommands, QObject):
             "order": self._open_order_details, "invoice": self._invoice_clicked, "nextStep": self._next_step,
             "record": self.open_project_record, "print": self._print_project_details,
             "continue": lambda: self._continue(project, self._detail_data), "category": lambda: self.show_in_category(project["id"]),
+            "deleteRejected": lambda: self._delete_rejected(project),
             "deck": lambda: self.deckRequested.emit(project["id"]), "star": self.toggle_star,
         }
         commands[command]()
@@ -740,6 +805,9 @@ class Tracker(ProjectCommands, QObject):
     def _accept_deck(self, pid, data):
         self._decks[pid] = data
         self.deckChanged.emit(pid)
+        project = self.db.get_project_by_id(pid)
+        if project is not None:
+            self._count_rejected(project)
 
     @Slot(str, str)
     @Slot(str, str, bool)
@@ -755,6 +823,8 @@ class Tracker(ProjectCommands, QObject):
             self._open_project_folder(project)
         elif command == "continue":
             self._continue(project, data)
+        elif command == "deleteRejected":
+            self._delete_rejected(project)
         elif command == "record":
             self.open_project_record(pid)
         elif command == "website":

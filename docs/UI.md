@@ -18,6 +18,7 @@ windows, which are still the old ones in the new colours.
 3. **One strip with every place, at the left,** and beside it only what belongs to the place you are in. Only you fold it away, never a change of place.
    In both, what the keyboard is at shows at once; it runs nothing. The title of a page and the buttons beside it have one fixed place (`PageTitle.qml`, `Places.qml`).
    **One panel for what is selected,** on the right: the green button, two or three usual actions in fixed places, progress, facts.
+   A red one can come under them when there is something to delete, with the number in it (rejected photos).
    A website that is never finished says what is online in place of progress.
    Projects, datasets, sandbox files and invoices have the same one. Everything else is under *More*, which is
    also the right-click menu. Its note stays in view at the bottom.

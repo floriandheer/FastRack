@@ -37,7 +37,9 @@ Column {
         width: parent.width; spacing: box.spacing
         Repeater {
             model: box.usual.slice(1)
-            PanelAction { required property var modelData; row: modelData; width: box.usual.length > 2 ? box.half : box.width }
+            // What deletes is red, on a line of its own under the others, which so stay where they are.
+            PanelAction { required property var modelData; row: modelData; base: row.removes ? Theme.close : Theme.button; ink: row.removes ? Theme.onColor : Theme.on(base)
+                          width: !row.removes && box.usual.filter(r => !r.removes).length > 2 ? box.half : box.width }
         }
     }
 }

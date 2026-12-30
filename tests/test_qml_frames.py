@@ -203,6 +203,39 @@ def test_a_shoot_without_any_jpg_chooses_nothing(env):
     assert frame.picked == 2
 
 
+def test_rejected_photos_with_one_click(env):
+    project = make(env, "PHOTO", location="Culled", activity="walk")
+    folder = Path(project["path"])
+    files(folder, A_dot_JPG=1, RAW__A_dot_NEF=5, B_dot_JPG=1, RAW__B_dot_NEF=5, C_dot_JPG=1, RAW__C_dot_NEF=5)
+    red = lambda: [b for b in env.tracker.details["usual"] if b.get("removes")]
+    env.tracker.refresh_progress()
+    QTest.qWait(200)
+    assert red() == []
+    for name, stars in (("A", -1), ("B", 1), ("C", -1)):
+        (folder / f"RAW/{name}.NEF.xmp").write_text(f'<rdf:Description xmp:Rating="{stars}"/>')
+    env.tracker.refresh_progress()                                      # as when you come back from Darktable
+    until(lambda: [b["text"] for b in red()] == ["Delete 2 rejected photos"])
+    assert env.tracker.details["usual"][-1] == red()[0]
+    env.tracker.runAction(project["id"], "delete_rejected")             # its page shows them
+    frame = env.hub.frames.current
+    until(lambda: not frame.busy)
+    QTest.qWait(40)
+    assert [r["name"] for r in frame.rows.rows] == ["A", "C"] and frame.removes and words(env, "toolGo") == "Delete 2 rejected photos"
+    env.tracker.do("deleteRejected")
+    env.tracker.do("deleteRejected")                                    # twice by accident
+    assert len(Program.started) == 1 and red() == [] and frame.running
+    command = Program.started[0].command
+    assert json.loads(Path(command[-1]).read_text(encoding="utf-8"))["shots"] is None
+    for name in ("A", "C"):
+        for path in (folder / f"{name}.JPG", folder / f"RAW/{name}.NEF", folder / f"RAW/{name}.NEF.xmp"):
+            path.unlink()
+    Program.started[0].say(result="2 rejected photos moved", attention=False)
+    Program.started[0].finish()
+    until(lambda: not frame.busy and not frame.running)
+    QTest.qWait(200)
+    assert red() == [] and frame.rows.count == 0 and env.answers.asked == [] and env.warnings == []
+
+
 def test_stop_and_a_job_that_fails(env, card, monkeypatch):
     from qml_hub import frames, photo_tools
     monkeypatch.setattr(photo_tools, "find_card_dcim", lambda: str(card))
