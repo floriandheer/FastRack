@@ -259,6 +259,9 @@ def _read_project_details(project, paths):
 class ProjectCommands:
     """Mixed into the project list of the hub: see the top of this file."""
 
+    # The arrows on the strip only pass this category: the current project stays the one you came with.
+    passing = False
+
     # ----- the project you were on
 
     def _memory_key(self) -> str:
@@ -277,7 +280,7 @@ class ProjectCommands:
         if own:
             keys.add(own)
         self._remember_as(keys, pid)
-        if self.session is not None and hasattr(self.session, "set_project"):
+        if not self.passing and self.session is not None and hasattr(self.session, "set_project"):
             self.session.set_project(self._session_project(project))
 
     def _remember_as(self, keys, pid) -> None:

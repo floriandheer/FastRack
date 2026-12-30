@@ -114,6 +114,9 @@ class Hub(HubCommands, QObject):
         self._behind = StayBehind()
         self._last_sync, self._settings_window = 0.0, None
         self._back = None                   # where showProject came from: (category, the board's filter)
+        # Your project comes along to the Sandbox and Business. The category it is about, and the place to go back to:
+        self._home, self._origin = "", ""
+        self._tracker.stopped_passing = self.land
         self._load_sidebar()
         self.session.add_listener(self._session_changed)
 
@@ -272,27 +275,55 @@ class Hub(HubCommands, QObject):
         if key == "BUSINESS":
             self._business.front()
 
-    def _pick(self, key, additive):
+    def _pick(self, key, additive, walking=False):
         self._frames.leave()
+        if key in self._keys:
+            creative = key in CREATIVE_CATEGORIES
+            if self._tracker.passing:
+                self._tracker.take_back((self.session.project or {}).get("id"), creative)
+            self._tracker.passing = walking and creative and key != self._home
+            if key == HOME and not walking:
+                self._origin = HOME
         if key == HOME:
             self._overview.category = ALL       # home shows every project
-        if key == "SANDBOX" and key in self._keys:      # from a category: its own sandbox, from anywhere else the general one
-            here = self.primary if self.view == "projects" else ""
+        if key == "SANDBOX" and key in self._keys:      # that of the category you were in. A press on it again: the general one
+            here = "" if self.view == "sandbox" else self._home
             self._sandbox.show_in(here, self.session.project if here else None)
         if key in self._keys:
             self.session.toggle_category(key, additive and HOME not in (key, self.primary))
 
     @Slot(int)
     def moveCategory(self, by):
-        """Up and Down on the strip."""
+        """Up and Down on the strip. A category you only pass doesn't change the current project (see land)."""
         target = self._keys.index(self.primary) + by if self.primary in self._keys else 0      # Settings took it off
         if 0 <= target < len(self._keys):
-            self._pick(self._keys[target], False)
+            self._pick(self._keys[target], False, walking=True)
+
+    @Slot()
+    def land(self):
+        """You go into the category that shows, or do something there: its project is the current one from now on."""
+        if self._tracker.passing:
+            self._tracker.passing = False
+            self._landed()
+            self.selectionChanged.emit()
+
+    def _landed(self):
+        if self.view != "projects" or self._tracker.passing:
+            return
+        self._home = self._origin = self.primary
+        if self._tracker.selected_project:
+            self.session.set_project(self._tracker._session_project(self._tracker.selected_project))
+
+    @Slot()
+    def compose(self):
+        """A new invoice, which starts with the current project."""
+        self._place_list.go("compose")
 
     def _session_changed(self, change):
         if change == CHANGE_CATEGORIES:
             self._back = None
             self._apply()
+            self._landed()
             config = self.config_manager.config
             config["last_selected_category"], config["last_selected_categories"] = self.primary, self.session.categories
             self.config_manager._save_config()
@@ -301,6 +332,8 @@ class Hub(HubCommands, QObject):
             self.config_manager._save_config()
             self.scopesChanged.emit()
         elif change == CHANGE_PROJECT:
+            if self.view == "overview" and self.session.project:        # picked there
+                self._home, self._origin = self._project_category_key(self.session.project) or self._home, HOME
             self.selectionChanged.emit()
 
     def _apply(self, leave=True):
@@ -577,6 +610,7 @@ class Hub(HubCommands, QObject):
         if self.view == "sandbox":
             self.new_quick()
             return
+        self.land()
         creative = [k for k in self.session.categories if k in CREATIVE_CATEGORIES]
         if len(creative) == 1:
             self._frames.leave()
@@ -651,26 +685,56 @@ class Hub(HubCommands, QObject):
 
     @Slot(str)
     def showProject(self, pid):
-        """From the Overview (or Business) to the project in its category, selected. goBack() returns."""
+        """From the Overview (or Business, or the Sandbox) to the project in its category, selected. goBack() returns."""
         project = self._tracker.db.get_project_by_id(pid)
         if project is None:
             return
-        origin = (self.primary, self._overview.category) if self.view in ("overview", "business") else None
+        origin = (self.primary, self._overview.category) if self.view not in ("projects", "blank") else None
         self._frames.leave()
+        self._tracker.passing = False
         self._tracker.focus_project(pid)
         category = self._project_category_key(project)
         if category:
             self.session.set_categories([category])
             self._tracker.select_project_by_id(pid)
+            self._landed()
             self._back = origin
             self.selectionChanged.emit()
 
     @Slot()
     def goBack(self):
-        """To where showProject came from, as it was. Forgotten once you go somewhere else yourself."""
+        """To where showProject came from, as it was; forgotten once you go somewhere else yourself. From the Sandbox, Business
+        and the Data Manager: to the project you brought, where you had selected it."""
         if self._back is not None and self._back[0] in self._keys:
             category, self._overview.category = self._back
             self.session.set_categories([category])
+        elif self._comes_from():
+            project, back = self.session.project, self._origin
+            self._frames.leave()
+            if back != HOME and project and self._project_category_key(project) == back:
+                self.showProject(project["id"])
+                self._back = None
+                self.selectionChanged.emit()
+            else:
+                self.session.set_categories([back])
+
+    def _comes_from(self):
+        """The place to go back to from a page that isn't about projects."""
+        return self._origin if self.view in ("sandbox", "business", "data") and self._origin in self._keys else ""
+
+    def _back_label(self):
+        if self._back:
+            return PIPELINE_CATEGORIES[self._back[0]]["name"]
+        place, brought = self._comes_from(), self._brought()
+        return "" if not place else brought or PIPELINE_CATEGORIES[place]["name"]
+
+    def _brought(self):
+        """The name of the project that came along, unless you were last in a category without one."""
+        project = self.session.project
+        if not project or self._project_category_key(project) != self._home:
+            return ""
+        name = project.get("name") or ""
+        return name if len(name) <= 32 else name[:31].rstrip() + "\u2026"
 
     # ----- properties
 
@@ -701,7 +765,8 @@ class Hub(HubCommands, QObject):
 
     notesLabel = Property(str, lambda s: s._place("notes"), notify=selectionChanged)
     settingsLabel = Property(str, lambda s: s._place("settings"), notify=selectionChanged)
-    backLabel = Property(str, lambda s: PIPELINE_CATEGORIES[s._back[0]]["name"] if s._back else "", notify=selectionChanged)
+    backLabel = Property(str, _back_label, notify=selectionChanged)
+    passingWith = Property(str, lambda s: s._brought() if s._tracker.passing else "", notify=selectionChanged)
     selected = Property("QVariantList", lambda s: s.session.categories, notify=selectionChanged)
     primaryKey = Property(str, lambda s: s.primary, notify=selectionChanged)
     title = Property(str, lambda s: ", ".join(PIPELINE_CATEGORIES[k]["name"] for k in s.session.categories),

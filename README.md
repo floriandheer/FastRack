@@ -8,11 +8,36 @@ FastRack is a Pipeline-Manager: a toolkit designed to streamline various product
 
 ### Key Features
 
-- **Professional GUI Interface** - Dark-themed interface built with tkinter
+- **Professional GUI Interface** - Light and dark interface, drawn by Qt Quick
+- **Your Project Comes Along** - Select a project once: the Sandbox and a new invoice open for that project, [by mouse or keyboard](#your-project-comes-along)
+- **Made for the Keyboard** - Every place and tool is one or two keys away, see the [shortcuts](#keyboard-shortcuts)
 - **Multi-Domain Support** - Handles audio, visual, web, photography, and business workflows
 - **Automated Folder Structures** - Create standardized project folders for each domain
 - **Backup & Sync Tools** - Automated backup and synchronization utilities
 - **Extensible Architecture** - Modular design for easy additions and customizations
+
+## Your Project Comes Along
+
+Select a project once and it stays with you, whether you use the mouse or the keyboard. You never have to look it up again
+in the next place.
+
+![A project selected in Web, and the invoice that Shift+C starts for it](docs/project-comes-along.png)
+
+*Select a project in Web, press **Shift+C**, and the invoice has its client and its name.*
+
+| From your project | Key | What you get |
+|-------------------|-----|--------------|
+| Its sandbox | **Shift+S** | The Sandbox, open on the category of your project. Once more: the general sandbox |
+| A new invoice | **Shift+C** | Compose, with the client and name of your project filled in (client work only) |
+| Business | **Shift+B** | Business, with your project in a bar at the top |
+| Back again | **Backspace** | Your project, selected in its category |
+
+**Walking there with the arrows works too.** Up and Down on the strip at the left show each category you pass, but your project stays
+the one you came with. The bar at the bottom says so: *Still with Bakery website*. For example, from a project in Web you walk up past
+every other category to the Sandbox, and it opens on Web.
+
+**Your project changes when you go into another category:** press **D** or **Right**, press its letter (such as **Shift+V**), or click it.
+Doing something with a project there, such as opening its folder, counts too.
 
 ## Screenshots
 
@@ -181,7 +206,7 @@ A shortcut made by hand has no `AppUserModelID`, so the running window gets a ta
 
 ### Keyboard Shortcuts
 
-FastRack features a comprehensive keyboard navigation system designed for efficiency. Press **F1** or click the **Help** button to view all shortcuts.
+FastRack features a comprehensive keyboard navigation system designed for efficiency. [Your project comes along](#your-project-comes-along) wherever you go. Press **F1** or click the **Help** button to view all shortcuts.
 
 **Quick Reference:**
 | Keys | Action |
@@ -192,13 +217,18 @@ FastRack features a comprehensive keyboard navigation system designed for effici
 | **J** | What is running in the bar at the bottom |
 | **1/2/3** | Scope: Personal / Work / All |
 | **4/5/6/7** | Status: Active / Sandbox / Archive / All |
-| **W/S** | Navigate between panels |
-| **A/D** | Switch left panel ↔ Project Tracker |
-| **Arrows** | Navigate within current panel |
-| **Shift+Letter** | Quick select category (V/R/A/P/H/W/B/G) |
+| **Shift+S** | Sandbox, on the category of your project |
+| **Shift+C** | A new invoice, filled in for your project |
+| **Backspace** | Back to your project |
+| **Shift+Letter** | Go to a place: **V**isual, **R**ealtime, **A**udio, **P**hysical, P**h**oto, **W**eb, **B**usiness, **D**ata Manager, **O**verview |
+| **W/S** | To the strip with every place / into the list beside it |
+| **A/D** | One panel to the left / to the right |
+| **Arrows** | Move within the panel you are in |
+| **Q/E** | Fold the list at the left / the panel at the right |
 | **Ctrl+N** | Create new project |
 | **G** | Open category folder |
-| **N** | Open category notes |
+| **N** | Write in the note of the selected project |
+| **.** | Open category notes |
 | **Ctrl+F** or **/** | Focus search |
 | **F1** | Open keyboard shortcuts documentation |
 

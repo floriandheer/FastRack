@@ -21,6 +21,7 @@ Item {
 
     // A click on the place you are in folds the list away, and back. On the Overview and in the Sandbox it means something else already.
     function press(key, right, shift) {
+        hub.land()                      // a click goes into the place you were only passing
         entered("categories")
         const paged = key === "BUSINESS" || key === "DATA"
         if (right) {

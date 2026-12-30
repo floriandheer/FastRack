@@ -85,6 +85,7 @@ class Tracker(ProjectCommands, QObject):
         self.sites = Sites(self)
         self.sites.changed.connect(self.detailsChanged)
         self.pick_on_overview = None                # set by the hub
+        self.stopped_passing = lambda: None         # set by the hub: something is done with the project that shows
         self._record_windows, self._receipt = {}, None
         self.notes = Notes(self._update_status, self)
         self._notes_saved = {}                      # when a note was last saved here, and the text, by project
@@ -368,6 +369,7 @@ class Tracker(ProjectCommands, QObject):
         ids = [p["id"] for p in self.listed]
         if pid not in ids:
             return
+        self.stopped_passing()
         self._column = None
         if pid != self._keep_visible_id:
             self._keep_visible_id = None        # see _stay_on: until another project is selected
@@ -433,6 +435,17 @@ class Tracker(ProjectCommands, QObject):
         self.selected_ids = [project["id"]] if project else []
         self._show(project, state)
         self.selectionChanged.emit()
+
+    def take_back(self, pid, in_list):
+        """After passing categories: this is the selected project again. in_list: a category comes next, which shows what it has of it."""
+        self.passing = False
+        project = self.db.get_project_by_id(pid) if pid else None
+        if in_list:
+            self.selected_project, self.selected_ids = project, [pid] if project else []
+            self._details_shown_for = None
+        else:
+            self.listing = False
+            self.show_alone(project)
 
     def _show(self, project, state=None):
         self.selected_project = self._details_shown_for = project
@@ -579,6 +592,7 @@ class Tracker(ProjectCommands, QObject):
         if project is None:
             self._update_status("Select a project first")
             return
+        self.stopped_passing()
         self.notes.flush.emit()                 # it may move the folder
         if command == "green":
             self.next()

@@ -5,6 +5,20 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.30.0] - 2026-12-30
+
+### Added
+- **Your project comes along to the Sandbox and Business, with the keyboard as with the mouse.** The arrows on the strip show the
+  categories they pass, but your project stays the one you came with until you go into another category (D, Right, a click, its
+  letter) or do something with a project there. The bar at the bottom says so: *Still with …*.
+- **Shift+S** opens the Sandbox of your project's category, **Shift+C** opens Compose with its client and name filled in.
+- **Backspace** goes from the Sandbox, Business and the Data Manager back to your project. The Sandbox has its name beside the title;
+  a click on it does the same.
+
+### Changed
+- From the Overview, Business or the Data Manager the Sandbox opens on the category of your project too, not on the general one. A second
+  press on Sandbox still gives the general one.
+
 ## [0.29.1] - 2026-12-30
 
 ### Changed
