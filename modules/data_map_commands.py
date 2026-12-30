@@ -32,11 +32,6 @@ ROLE_COLORS = {
     "server": "#39c5cf",
     "client": "#39c5cf",
 }
-# The shortcut chips in a dataset's row, each in its own fixed-width slot
-# in this order, so a chip sits at the same place in every row (a row
-# without one leaves its slot empty). Configure (a device's settings app)
-# only takes a slot when some dataset has one.
-LINK_SLOTS = ("Pipeline", "Program", "AppData", "Configure")
 
 
 class DataMapCommands:
@@ -205,6 +200,13 @@ class DataMapCommands:
     def _is_hardware(self, ds) -> bool:
         return dm.group_kind(self.data, ds) == "hardware"
 
+    def _devices(self) -> list:
+        return [d for d in self.data["datasets"] if self._is_hardware(d)]
+
+    def _folder_path(self, ds) -> str:
+        join = hw.device_path if self._is_hardware(ds) else pf.folder_path
+        return join(self._folder_root(ds), ds.get("folder", ""))
+
     def _folder_root(self, ds) -> str:
         """Where ``ds``'s folder is: the hardware path for a device, else
         the software path."""
@@ -214,7 +216,8 @@ class DataMapCommands:
         """{"program", "appdata"} folders for ``ds``: what was set by hand
         (a device driver the catalog doesn't know) wins over what the
         catalog app's install says."""
-        out = dict(self._folders.get(ds.get("app", ""), {}))
+        # A device's app is what it works with (Traktor), not its own.
+        out = {} if self._is_hardware(ds) else dict(self._folders.get(ds.get("app", ""), {}))
         for field, kind in (("program_dir", "program"), ("settings_dir", "appdata")):
             if ds.get(field):
                 out[kind] = ds[field]
@@ -251,7 +254,7 @@ class DataMapCommands:
 
         def work():
             folders = pf.scan(root) if self._pipeline_root is not None else None
-            devices = pf.scan(hardware_root) if self._hardware_root is not None else None
+            devices = hw.scan_devices(hardware_root) if self._hardware_root is not None else None
             try:
                 apps = list(self._app_names())
             except Exception:
@@ -272,7 +275,7 @@ class DataMapCommands:
             self._folders = dirs
             if self._hardware_root is not None:
                 self._hardware_state = "offline" if devices is None else "ok"
-                self._hardware = {f.name.lower(): f for f in devices or []}
+                self._hardware = {hw.folder_key(f.name): f for f in devices or []}
             self._apply_scan(root, folders, apps, announce)
 
         self._in_background(work, then)
@@ -293,7 +296,9 @@ class DataMapCommands:
         # A map that couldn't be read is never saved over from here
         if folders is not None and not self.data.get("_load_error"):
             changes = pf.merge(self.data, [f.name for f in folders], apps, root)
-        message = "Pipeline files: " + "; ".join(changes)
+        if self._hardware_state == "ok" and not self.data.get("_load_error"):
+            changes = changes + hw.relink(self._devices(), [f.name for f in self._hardware.values()])
+        message = "Data Manager: " + "; ".join(changes)
         if not self._built:
             # Not drawn yet (the hub builds it later): just keep the data
             if changes:
@@ -332,6 +337,8 @@ class DataMapCommands:
                          "warning")
             return
         name = ds.get("folder") or ds["name"]
+        if hardware:
+            name = hw.device_name(name)
         try:
             path = pf.create_folder(root, name)
         except (OSError, ValueError) as exc:
@@ -378,21 +385,21 @@ class DataMapCommands:
 
     def _row_link_targets(self, ds):
         """(text, path, hint) for the shortcuts in a dataset's row, in
-        LINK_SLOTS order: its pipeline files (P:\\Software, or P:\\Hardware
+        this order: its pipeline files (P:\\Software, or P:\\Hardware
         for a device), its app's program (install) folder, its settings
         folder (AppData; Documents for some apps) and a device's settings
         app."""
         out = []
-        root = self._folder_root(ds)
-        if ds.get("folder") and root:
-            path = pf.folder_path(root, ds["folder"])
-            out.append(("Pipeline", path, f"{ds['name']} pipeline files: {path}"))
+        device, path = self._is_hardware(ds), self._folder_path(ds)
+        if path:
+            out.append(("Folder", path, f"The files of {ds['name']}: {path}") if device
+                       else ("Pipeline", path, f"{ds['name']} pipeline files: {path}"))
         folders = self._app_dirs(ds)
-        who = ds.get("app") or ds["name"]
+        who = ds["name"] if device else ds.get("app") or ds["name"]
         if folders.get("program"):
             out.append(("Program", folders["program"], f"{who} is installed in {folders['program']}"))
         if folders.get("appdata"):
-            out.append(("AppData", folders["appdata"], f"{who} keeps its settings in {folders['appdata']}"))
+            out.append(("Preferences" if device else "AppData", folders["appdata"], f"{who} keeps its settings in {folders['appdata']}"))
         if ds.get("configure"):
             out.append(("Configure", ds["configure"],
                         f"{hw.app_label(ds, 'configure')}: {ds['configure']}"))

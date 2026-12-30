@@ -29,7 +29,7 @@ from .behind import StayBehind
 from .business import Business
 from .creation import Creation
 from .datamap import DataMap
-from .place_list import LISTED, PlaceList
+from .place_list import HARDWARE, LISTED, MAP, PlaceList
 from .finder import Finder
 from .forms import Forms, choices
 from .frames import Frames, has_frame
@@ -274,6 +274,8 @@ class Hub(HubCommands, QObject):
         self._pick(key, additive)
         if key == "BUSINESS":
             self._business.front()
+        elif key == "DATA":
+            self._place_list.turn_to(MAP)
 
     def _pick(self, key, additive, walking=False):
         self._frames.leave()
@@ -496,6 +498,9 @@ class Hub(HubCommands, QObject):
         if self.view == "sandbox":
             self.open_folder(self._sandbox.root_path)
             return
+        if self._place_list.dataPage == HARDWARE and self.view == "data":
+            self.open_folder(self.settings.get_mapped_hardware_path())
+            return
         statuses = self._tracker._get_active_statuses()
         path = PIPELINE_CATEGORIES[self.primary].get("folder_path")
         if not path:
@@ -505,6 +510,12 @@ class Hub(HubCommands, QObject):
         elif self.session.scopes == {"personal"} and self.primary in self.PERSONAL_FOLDERS:
             path = os.path.join(path, "_Personal")
         self.open_folder(path)
+
+    def show_device(self, key=""):
+        """The Hardware page, at that device."""
+        if key:
+            self._data_map.select(key)
+        self._place_list.show_data(HARDWARE)
 
     @Slot()
     def openNotes(self):
@@ -781,6 +792,8 @@ class Hub(HubCommands, QObject):
 
     @Property(str, notify=scopesChanged)
     def folderLabel(self):
+        if self.view == "data" and self._place_list.dataPage == HARDWARE:
+            return self._place("folder")
         if not PIPELINE_CATEGORIES[self.primary].get("folder_path"):
             return ""
         personal = self.session.scopes == {"personal"} and self.primary in self.PERSONAL_FOLDERS

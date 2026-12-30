@@ -347,7 +347,7 @@ ApplicationWindow {
             Loader {
                 id: extra
                 anchors.fill: parent
-                readonly property string file: ({business: "BusinessPage.qml", sandbox: "SandboxPage.qml", data: "DataPage.qml"})[root.hub.view] || ""
+                readonly property string file: ({business: "BusinessPage.qml", sandbox: "SandboxPage.qml", data: root.hub.placeList.dataPage === "hardware" ? "HardwarePage.qml" : "DataPage.qml"})[root.hub.view] || ""
                 active: file !== "" && root.shown       // not while this loads: Business is drawn by tkqt.py, which gets the window after that
                 onFileChanged: if (file) setSource(file, {hub: root.hub})
                 Component.onCompleted: if (file) setSource(file, {hub: root.hub})

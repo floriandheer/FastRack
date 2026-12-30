@@ -102,6 +102,8 @@ class Finder(QObject):
         self._hub, self._all, self._project_tools, self._found = hub, [], [], []
         self._projects, self._used = {}, {}                     # {id: (project, its entry)}, {(tool, project id): when}
         self._holds, self._folders, self._looks = {}, {}, 0     # what _look() saw since the box opened
+        self._text = ""
+        hub.dataMap.scanned.connect(self._scanned)
         self._model = RowsModel(("kind", "name", "about", "icon", "tint", "text", "keys", "heading"), self, id_key=None)
 
     # ----- the box
@@ -118,12 +120,19 @@ class Finder(QObject):
                                for ref, script in tools if script.get("context") == "project"]
         self._all = [entry for _project, entry in self._projects.values()]
         self._all += [self._tool(ref, script) for ref, script in tools if script.get("context") != "project"]
-        for make in (self._pages, self._buttons, self._running, self._categories, self._settings, self._programs):
+        for make in (self._pages, self._buttons, self._running, self._categories, self._settings, self._programs, self._devices):
             self._all += make()
         self.search("")
 
+    def _scanned(self):
+        """The device folders have been read, maybe while you type."""
+        if self._all:
+            self._all = [e for e in self._all if e.row["kind"] != "Device"] + self._devices()
+            self.search(self._text)
+
     @Slot(str)
     def search(self, text):
+        self._text = text
         typed, self._looks = words(text), 0
         if typed:
             found = [(score, e) for e in self._all if (score := e.score(typed)) is not None] + self._with_projects(typed)
@@ -252,6 +261,30 @@ class Finder(QObject):
         return [Entry(TOOL, "Program", app["name"], lambda name=app["launch"]: self._hub._launch_data_app(name), about="Data Manager",
                       icon=app["icon"], color=self._color("DATA"), text=app["description"], does="start it") for app in data_apps() if app["launch"]]
 
+    def _devices(self):
+        """The devices of the Data Manager, and what is in their folders: "denon", "mapping"."""
+        hub, out = self._hub, []
+        if "DATA" not in hub._keys:
+            return out
+        data = hub.dataMap
+        data.shown()                    # reads the folders, once
+        for d in data.devices():
+            page = lambda key=d["key"]: hub.show_device(key)
+            look = {"color": self._color("DATA"), "other": page, "also": "show it in the Data Manager"}
+            more = f"device hardware {d['sub']}"
+            if d["path"]:
+                out.append(Entry(FOLDER, "Device", d["name"], lambda path=d["path"]: data.open(path), about="Hardware", icon=d["icon"], more=more,
+                                 text=d["path"], does="open its folder", **look))
+            else:
+                out.append(Entry(FOLDER, "Device", d["name"], page, about="Hardware", icon=d["icon"], more=more, does="show it", color=look["color"], panel="content"))
+            for link in d["links"]:
+                if link["kind"]:
+                    go = data.show if link["show"] else data.open
+                    out.append(Entry(FOLDER, "Device", f"{d['name']} {link['text'].split(' \u00b7 ')[0].lower()}", lambda go=go, path=link["path"]: go(path), about="Hardware",
+                                     icon=link["icon"], more=more + (" midi mapping traktor" if link["kind"] == "mapping" else ""), text=link["hint"],
+                                     does="show it in its folder" if link["show"] else "open it", **look))
+        return out
+
     # ----- projects
 
     def _project(self, p):
@@ -295,6 +328,9 @@ class Finder(QObject):
             category = PIPELINE_CATEGORIES[key]
             out.append(Entry(PAGE, "Page", category["name"], lambda key=key: hub.select(key, False), icon=category["icon"], color=self._color(key),
                              more="dashboard data map" if key == "DATA" else "", text=category["description"], does="go there", panel="content"))
+        if "DATA" in hub._keys:
+            out.append(Entry(PAGE, "Page", "Hardware", lambda: hub.show_device(""), about="Data Manager", icon="\U0001f50c", color=self._color("DATA"),
+                             more="devices data manager", text="Your devices: their drivers, manuals and mappings", does="go there", panel="content"))
         if "BUSINESS" in hub._keys:
             for key, (name, icon, text) in SECTIONS.items():
                 out.append(Entry(PAGE, "Page", name, lambda key=key: hub.business.go(key), about="Business", icon=icon, color=self._color("BUSINESS"),

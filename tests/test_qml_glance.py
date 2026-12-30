@@ -165,6 +165,7 @@ def test_back_to_the_strip_is_back_to_the_dashboard(env, business, back):
     assert manager._active == "dashboard"
     into_list(env, "DATA")
     down(env)
+    down(env)
     settled(env)
     key(env, Qt.Key_Return)
     key(env, Qt.Key_A)
@@ -187,10 +188,14 @@ def test_data_shows_its_tools_and_its_dashboard_again(env):
     into_list(env, "DATA")
     assert env.window.property("tool") == 0 and shown(env) is None
     down(env)
-    assert shown(env) == env.hub.placeList.rows[1]["key"] == env.hub.placeList.active
+    assert shown(env) is None and env.hub.placeList.rows[1]["key"] == env.hub.placeList.active == "hardware"
+    down(env)
+    assert shown(env) == env.hub.placeList.rows[2]["key"] == env.hub.placeList.active
     settled(env)
     down(env, Qt.Key_Up)
-    assert shown(env) is None and env.hub.placeList.active == "map"
+    assert shown(env) is None and env.hub.placeList.active == "hardware"
+    down(env, Qt.Key_Up)
+    assert env.hub.placeList.active == "map"
     QTest.qWait(400)                                # Data's rows are made in the background
 
 
@@ -221,6 +226,10 @@ def test_titles_and_their_buttons_are_in_one_place(env, business, width):
             spot = item.mapToItem(env.window.contentItem(), QPointF(0, item.height() / 2))
             return round(spot.x()), round(spot.y())
         seen[category] = at(title), at("folderButton"), at("notesButton")
+        if category == "DATA":
+            env.hub.show_device("")
+            QTest.qWait(200)
+            seen["HARDWARE"] = at("hardwareTitle"), at("folderButton"), at("notesButton")
     env.window.resize(1500, 900)
     assert len({s[0] for s in seen.values()}) == 1, seen
     assert len({s[1] for s in seen.values()}) == 1, seen
