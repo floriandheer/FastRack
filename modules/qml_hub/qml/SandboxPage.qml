@@ -68,10 +68,10 @@ RowLayout {
             spacing: 12
             RowLayout {
                 spacing: 8
+                PageTitle { objectName: "sandboxTitle"; text: "Sandbox" }
+                Places { hub: page.hub }
                 FlatButton { objectName: "sandboxBack"; visible: page.hub.backLabel !== ""; text: "\u2039  " + page.hub.backLabel; hint: "Back to " + page.hub.backLabel + " (Backspace)"
                              onHinted: t => page.hub.set_hint(t); onClicked: { page.hub.set_hint(""); page.back() } }
-                Text { text: "Sandbox"; color: Theme.fg; font { pixelSize: 22; bold: true } }
-                Places { hub: page.hub; compact: page.width < 1000 }
                 Text { Layout.fillWidth: true; elide: Text.ElideRight; text: page.box.countText; color: Theme.muted; font.pixelSize: 13 }
                 Field { id: filter; Layout.fillWidth: true; Layout.minimumWidth: 70; Layout.maximumWidth: 260; placeholderText: "Filter by name, tag or note  ( / )"; onTextEdited: page.box.setFilter(text)
                         Keys.onEscapePressed: { clear(); page.box.setFilter(""); page.touched() } Keys.onReturnPressed: page.touched(); Keys.onDownPressed: page.touched() }

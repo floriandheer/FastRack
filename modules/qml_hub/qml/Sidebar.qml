@@ -21,13 +21,14 @@ Item {
 
     // A click on the place you are in folds the list away, and back. On the Overview and in the Sandbox it means something else already.
     function press(key, right, shift) {
+        const elsewhere = busy          // entered() can close the tool that was only passed
         hub.land()                      // a click goes into the place you were only passing
         entered("categories")
         const paged = key === "BUSINESS" || key === "DATA"
         if (right) {
             if (!paged) hub.select(key, false)
             hub.placeList.openSettings(key)
-        } else if (hub.primaryKey === key && hub.selected.length === 1 && !busy && !shift && key !== "SANDBOX" && key !== "OVERVIEW")
+        } else if (hub.primaryKey === key && hub.selected.length === 1 && !elsewhere && !shift && key !== "SANDBOX" && key !== "OVERVIEW")
             hub.placeList.fold(!hub.placeList.folded)
         else if (paged) hub.placeList.press(key)
         else hub.select(key, shift)
@@ -143,7 +144,7 @@ Item {
             at: Math.max(20, Math.min(height - 20, rail.middle - island.y))
             Behavior on at { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             onHinted: text => all.hub.set_hint(text)
-            onClicked: { if (all.panel === "tools") all.entered("categories"); all.hub.placeList.fold(!all.folded) }
+            onClicked: { if (all.panel === "tools") all.entered("content"); all.hub.placeList.fold(!all.folded) }
         }
         Item {
             x: all.foldWidth
@@ -169,7 +170,8 @@ Item {
                     visible: rows.length > 0
                     x: 0; y: 45; width: parent.width - 6
                     height: Math.min(full, parent.height - y - 8)
-                    title: ""; rows: all.hub.placeList.rows; active: all.hub.placeList.active; current: all.panel === "tools" ? all.tool : -1
+                    title: ""; rows: all.hub.placeList.rows; active: all.panel === "categories" ? "" : all.hub.placeList.active      // on the strip nothing in the list is chosen
+                    current: all.panel === "tools" ? all.tool : -1
                     rowHeight: 34
                     onHinted: text => all.hub.set_hint(text)
                     onPicked: index => { all.toolPicked(index); all.hub.placeList.open(index, false) }

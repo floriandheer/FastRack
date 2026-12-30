@@ -550,7 +550,7 @@ def test_sidebar_tiles_and_the_places_beside_the_title(env, monkeypatch):
         env.hub.select(page, False)
         QTest.qWait(80)
         env.window.grabWindow()
-        assert bool(shown("notesButton")) and bool(shown("folderButton")) == (places == 2), page
+        assert bool(shown("notesButton")) and bool(shown("folderButton")) == (places == 2 or page == "DATA"), page
     assert env.warnings == []
 
 
@@ -735,7 +735,7 @@ def test_q_folds_the_list_and_the_strip_stays(env):
     key(env, Qt.Key_S)                                      # into the list: it opens
     assert w.property("panel") == "tools" and not places.folded
     key(env, Qt.Key_Q)
-    assert w.property("panel") == "categories", "the keyboard isn't left in what is gone"
+    assert w.property("panel") == "content", "the keyboard isn't left in what is gone"
     places.fold(False)
     assert env.warnings == []
 
@@ -762,6 +762,8 @@ def test_the_keys_go_from_the_strip_into_the_list(env):
     key(env, Qt.Key_Down)
     key(env, Qt.Key_Down)
     key(env, Qt.Key_Return)
+    assert at() == ("content", 2) and places.active == "outgoing", "it shows already, so Enter goes into it"
+    key(env, Qt.Key_A)
     assert at() == ("tools", 2) and places.active == "outgoing"
     key(env, Qt.Key_Escape)
     assert at()[0] == "categories" and not places.folded

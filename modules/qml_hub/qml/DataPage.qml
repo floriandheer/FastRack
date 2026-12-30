@@ -24,9 +24,9 @@ RowLayout {
         anchors { fill: parent; margins: 20 }
         spacing: 12
         RowLayout {
-            spacing: 6
-            Text { objectName: "dataTitle"; Layout.fillWidth: true; Layout.maximumWidth: implicitWidth; Layout.minimumWidth: main.width >= 320 ? implicitWidth : 60; elide: Text.ElideRight; text: "Dashboard"; color: Theme.fg; font { pixelSize: 22; bold: true } }
-            Places { hub: page.hub; compact: page.width < 1000 }
+            spacing: 8
+            PageTitle { objectName: "dataTitle"; text: "Dashboard" }
+            Places { hub: page.hub }
             Text { Layout.fillWidth: true; leftPadding: 8; elide: Text.ElideRight; text: "Where your data lives, and what moves it"; color: Theme.muted; font.pixelSize: 13 }
             FlatButton { visible: main.width >= 480; text: "Refresh"; hint: page.map.scanHint; onHinted: t => page.hint(t); onClicked: page.map.rescan() }
             // With little room: a click on a group, a location or a transport opens the same lists.

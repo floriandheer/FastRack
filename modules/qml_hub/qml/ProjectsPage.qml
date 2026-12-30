@@ -110,11 +110,10 @@ ColumnLayout {
 
     RowLayout {
         spacing: 8
+        PageTitle { id: title; objectName: "projectsTitle"; text: page.hub.title }
+        Places { id: places; hub: page.hub }
         FlatButton { id: backButton; objectName: "back"; visible: page.hub.backLabel !== ""; text: "\u2039  " + page.hub.backLabel; hint: "Back to " + page.hub.backLabel + " (Backspace)"
                      onHinted: t => page.hub.set_hint(t); onClicked: { page.hub.set_hint(""); page.back() } }
-        Text { id: title; Layout.fillWidth: true; Layout.maximumWidth: implicitWidth; Layout.minimumWidth: Math.min(implicitWidth, 90)
-               text: page.hub.title; elide: Text.ElideRight; color: Theme.fg; font { pixelSize: 22; bold: true } }
-        Places { id: places; hub: page.hub; compact: page.width < 820 }
         Item { visible: page.width < 400; Layout.fillWidth: true }
         Text { visible: page.width >= 400; Layout.fillWidth: true; elide: Text.ElideRight; color: Theme.muted; font.pixelSize: 13
                text: page.tracker.count + (page.tracker.count === 1 ? " project" : " projects")
@@ -122,7 +121,7 @@ ColumnLayout {
         Field {
             id: searchField
             objectName: "search"
-            Layout.preferredWidth: Math.max(70, Math.min(260, page.width - title.implicitWidth - places.width - (backButton.visible ? backButton.width + 8 : 0) - 270))
+            Layout.preferredWidth: Math.max(70, Math.min(260, page.width - title.column - places.width - (backButton.visible ? backButton.width + 8 : 0) - 270))
             placeholderText: "Search  ( / )"
             onTextEdited: page.tracker.setSearch(text)
             Keys.onEscapePressed: { clear(); page.tracker.setSearch(""); page.touched() }

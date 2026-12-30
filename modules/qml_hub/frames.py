@@ -432,6 +432,7 @@ class Frames(QObject):
         from . import audio_tools, channel_tools, computer_tools, music_tools, paper_tools, photo_tools, visual_tools, web_tools      # noqa: F401  they fill FRAMES
         self.jobs, self.status, self._folder_of, self.open_tool = jobs, status, folder_of, open_tool
         self._inside, self._under, self._popped = None, None, []
+        self._glanced = None            # shown because the keyboard passes its name in the list. You are not in it yet: see glance()
         jobs.ended.connect(self._ended)
 
     @property
@@ -452,7 +453,23 @@ class Frames(QObject):
             project_focus.note_activity(project, f"Ran {script['name']}")
         return job
 
-    def open(self, ref, project=None):
+    def glance(self, ref):
+        """The page of this tool because the keyboard is at its name: nothing runs, and it goes when the keyboard goes elsewhere,
+        unless you go into it (stay). False when it is in a window of its own, which stays where it is."""
+        key = key_of(ref, None)
+        if any(f.key == key for f in self._popped):
+            return False
+        if self._inside is None or self._inside.key != key:
+            self.open(ref, glance=True)
+        return True
+
+    @Slot()
+    def stay(self):
+        if self._glanced is not None:
+            self._glanced = None
+            self.changed.emit()
+
+    def open(self, ref, project=None, glance=False):
         """The page of this tool, for this project if it works on one. An open one comes to the front."""
         from ui_pipeline_categories import resolve_tool_ref
         script = resolve_tool_ref(ref)[3]
@@ -464,13 +481,14 @@ class Frames(QObject):
             self.leave()
             there = self._inside = FRAMES[Path(script["path"]).stem](self, ref, script, project, self._folder_of(project) if project else "")
             there.refresh()
+        self._glanced = there if glance else None
         there.front.emit()
         self.changed.emit()
         return there
 
     def cover(self, page):
         """Settings: over the tool that is open, which is there again when it closes."""
-        self._inside, self._under = page, self._inside
+        self._inside, self._under, self._glanced = page, self._inside, None
         self.changed.emit()
 
     @property
@@ -554,3 +572,4 @@ class Frames(QObject):
                 frame.ended(job)
 
     current = Property(QObject, lambda s: s._inside, notify=changed)
+    glanced = Property(bool, lambda s: s._inside is not None and s._glanced is s._inside, notify=changed)

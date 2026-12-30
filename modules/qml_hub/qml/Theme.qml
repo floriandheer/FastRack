@@ -4,8 +4,9 @@ import QtQuick
 // The colours of dark and light mode. The ones that come from Python (the categories, the windows drawn by tkqt.py) are made
 // for dark mode: surface(), ink(), tint() and over() say what they are in light mode, and leave them alone in dark mode.
 QtObject {
-    property bool light: false          // Main.qml and Tool.qml set these
+    property bool light: false          // Main.qml and Tool.qml set these, Main.qml also compact
     property bool mac: false
+    property bool compact: false        // little room beside a page's title, the same on every page: Places.qml has only icons
     readonly property string mono: mac ? "Menlo" : "Consolas"
     readonly property int gap: 8        // around the islands at both sides (the folding panels), and how round they are
     readonly property int round: 10
