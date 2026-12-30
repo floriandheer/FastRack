@@ -726,7 +726,7 @@ def test_the_hub_and_its_own_window(popped_out, monkeypatch):
     assert raised == [env.own] and env.hub.view == "business"
     raised.clear()
     for dx in (1, -1, -1, 1):
-        env.hub.moveCategory(dx, 0)
+        env.hub.moveCategory(dx)
     assert env.hub.view == "business" and not raised
     project = make(env, name="Poster")
     raised.clear()
@@ -739,18 +739,19 @@ def test_the_hub_and_its_own_window(popped_out, monkeypatch):
     assert not env.warnings, env.warnings[:5]
 
 
-def test_the_list_at_the_bottom_opens_its_section(popped_out):
+def test_business_on_the_strip_opens_where_business_is(popped_out):
     """In its own window when it has one, and else in the hub, with the selected project."""
-    env, dock = popped_out, popped_out.hub.dock
+    env, places = popped_out, popped_out.hub.placeList
     project = make(env, name="Leaflet")
-    dock.choose("BUSINESS")
-    dock.open([r["key"] for r in dock.rows].index("incoming"), False)
-    assert env.manager._active == "incoming" and env.hub.view == "projects" and dock.active == ""
+    env.manager.navigate("incoming")
+    places.press("BUSINESS")
+    assert env.manager._active == "dashboard" and env.hub.view == "projects" and places.active == ""
     env.own.close()
     until(lambda: own_window() is None)
-    dock.open([r["key"] for r in dock.rows].index("outgoing"), False)
+    places.press("BUSINESS")
+    places.open([r["key"] for r in places.rows].index("outgoing"), False)
     QTest.qWait(40)
-    assert env.hub.view == "business" and env.manager._active == dock.active == "outgoing"
+    assert env.hub.view == "business" and env.manager._active == places.active == "outgoing"
     assert env.hub.session.project["id"] == project["id"], "Compose starts with it"
     assert not env.warnings, env.warnings[:5]
 

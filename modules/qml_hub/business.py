@@ -1,7 +1,7 @@
 """Business: the sections of the Invoice Manager, drawn by Qt Quick through tkqt.py.
 
 They run as they are (numbering, filing, WooCommerce, test mode), so there is one set of invoice rules. What is around them is the
-hub's: their names are at the bottom of the sidebar (dock.py), year and company beside the title (BusinessPage.qml), the selected invoice
+hub's: their names are in the list beside the strip (place_list.py), year and company beside the title (BusinessPage.qml), the selected invoice
 in the panel on the right (invoice_panel.py) and the settings on the Settings page (settings_pages.py). There is one
 Invoice Manager: popOut() moves it to a window of its own (BusinessWindow.qml) and back, with whatever was being typed in it.
 """

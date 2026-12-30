@@ -8,13 +8,14 @@ Rectangle {
     required property string active
     property int current: -1                    // the row the keyboard is at
     property int rowHeight: 38
-    readonly property int full: list.y + rows.length * rowHeight + 8
+    property bool bare                          // in the sidebar, which has the title: only the rows
+    readonly property int full: list.y + rows.length * rowHeight + list.x
     signal picked(int index)
     signal hinted(string text)
     width: 268; height: full
     radius: 8
-    color: Theme.raised
-    border { width: 1; color: Theme.line }
+    color: bare ? "transparent" : Theme.raised
+    border { width: bare ? 0 : 1; color: Theme.line }
     function reveal() { if (current >= 0) list.contentY = Math.max(0, Math.min(list.contentHeight - list.height, Math.max((current + 1) * rowHeight - list.height, Math.min(list.contentY, current * rowHeight)))) }
     // A group that folds open: its tools come into view, as far as there is room.
     property var unfolded: []
@@ -29,10 +30,10 @@ Rectangle {
     }
     onCurrentChanged: reveal()
     onHeightChanged: reveal()
-    Heading { x: 12; y: 10; text: box.title; topPadding: 0 }
+    Heading { visible: !box.bare; x: 12; y: 10; text: box.title; topPadding: 0 }
     Flickable {
         id: list
-        x: 8; y: 32; width: parent.width - 16; height: box.height - y - 8
+        x: box.bare ? 0 : 8; y: box.bare ? 0 : 32; width: parent.width - 2 * x; height: box.height - y - x
         contentHeight: box.rows.length * box.rowHeight
         clip: contentHeight > height
         interactive: clip

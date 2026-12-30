@@ -241,7 +241,7 @@ def test_each_view_has_only_its_own_lines(env, grid):
     grid.setSetting("view_mode", "grid")
     assert drawn_for == {"grid": 1} and grid._views["list"].rows == []
     columns = grid._columns
-    for category in ("PHOTO", "VISUAL"):
+    for category in ("AUDIO", "VISUAL"):           # with a list beside the strip, both
         env.hub.select(category, False)
         QTest.qWait(60)
         assert grid._columns == columns         # covers stand in the same columns
