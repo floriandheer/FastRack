@@ -603,7 +603,7 @@ def says_elsewhere(env):
 def moved_out(env):
     """Its own window, once Business fills it."""
     page = env.hub.business.window
-    until(lambda: own_window() is not None and page._size == (own_window().width() - 300, own_window().height() - 52))
+    until(lambda: own_window() is not None and page._size == (own_window().width() - 300, own_window().height() - 60))
     return own_window()
 
 
@@ -648,7 +648,7 @@ def test_business_moves_to_its_own_window_and_back(movable):
     assert env.hub.business.invoice_manager is env.manager and section._m_vat.get() == "BE0123456789"
     assert says_elsewhere(env) and button().property("text") == "Put back"
     own.setGeometry(60, 70, 1000, 640)
-    until(lambda: page._size == (700, 588))
+    until(lambda: page._size == (700, 580))
     own.close()                     # the X of the title bar
     moved_back(env)
     assert not says_elsewhere(env) and button().property("text") == "Pop out"

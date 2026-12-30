@@ -451,6 +451,33 @@ class Hub(HubCommands, QObject):
             t = self._tools[index]
             self.run_script(t["category"], t["key"], t["sub"] or None, direct_run=t["direct"] and not window)
 
+    @Slot(int, result="QVariantMap")
+    def look(self, index):
+        """The keyboard is at this row of the list beside the strip: what it is shows at once. Nothing runs and no window opens.
+        What has no page in the hub gives its name and what Enter does, for GlancePage.qml; the rest gives {}."""
+        if self._creation.active:
+            return {}
+        if self._place_list.place:
+            return self._place_list.look_at(index)
+        return self.look_at(self._tools[index]) if 0 <= index < len(self._tools) else {}
+
+    def look_at(self, tool):
+        ref = (tool["category"], tool["sub"] or None, tool["key"])
+        paged = has_frame(resolve_tool_ref(ref)[3])
+        if paged and self._frames.glance(ref):
+            return {}
+        self._frames.leave()
+        return {"name": tool["name"], "icon": tool["icon"], "color": tool["color"], "button": "Show it" if paged else "Open",
+                "says": "It is open in its own window." if paged else tool["hint"]}
+
+    @Slot(result=int)
+    def shownRow(self):
+        """The row of the list that shows now, -1 when that isn't one of them."""
+        if self._place_list.place:
+            return self._place_list.shown_row()
+        ref = getattr(self._frames.current, "ref", None)
+        return next((i for i, t in enumerate(self._tools) if ref == (t["category"], t["sub"] or None, t["key"])), -1)
+
     @Slot(int, str, result=bool)
     def setMode(self, index, mode):
         tool = self._tools[index]

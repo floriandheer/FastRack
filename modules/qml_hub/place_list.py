@@ -118,6 +118,29 @@ class PlaceList(QObject):
         else:
             self._hub.select("DATA", False)
 
+    def look_at(self, index):
+        """See Hub.look."""
+        rows = self.rows_()
+        if not 0 <= index < len(rows):
+            return {}
+        row = rows[index]
+        tool = next((t for t in self._tools[self.place] if t["key"] == row["key"]), None)
+        if tool:
+            return self._hub.look_at(tool)
+        self._hub.frames.leave()
+        if row["key"].startswith(GROUP):
+            sub = next(t["sub"] for t in self._tools[self.place] if t["header"] == row["name"])
+            names = [t["name"] for t in self._tools[self.place] if t["sub"] == sub]
+            return {"name": row["name"], "icon": row["icon"], "color": self._tools[self.place][0]["color"],
+                    "says": f"{row['hint']}\n{', '.join(names)}", "button": "Fold" if row["open"] else "Fold open"}
+        if self.place == "BUSINESS":
+            self._hub.business.open(row["key"])         # also in its own window, which stays where it is
+        return {}
+
+    def shown_row(self):
+        key = self.active or (self._hub.business.active if self.place == "BUSINESS" else "")
+        return next((i for i, row in enumerate(self.rows_()) if row["key"] == key), -1)
+
     @Property(str, notify=activeChanged)
     def active(self):
         """The row you are in, if it is in the list that shows."""

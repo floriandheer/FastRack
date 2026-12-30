@@ -31,10 +31,9 @@ Item {
     RowLayout {
         id: heading
         anchors { left: parent.left; right: panel.left; leftMargin: 20; rightMargin: 20 }
-        y: 12; height: 30; spacing: 8
-        readonly property bool small: width < 900
-        Text { text: page.here ? page.business.title : "Business"; color: Theme.fg; font { pixelSize: 22; bold: true } }
-        Places { visible: !page.alone; hub: page.hub; compact: heading.small }
+        y: 20; height: 30; spacing: 8
+        PageTitle { objectName: "businessTitle"; text: page.here ? page.business.title : "Business" }
+        Places { visible: !page.alone; hub: page.hub }
         Text { objectName: "businessSays"; Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText; text: page.here ? page.business.says : ""; color: Theme.muted; font.pixelSize: 13 }
         FlatButton { visible: page.here && page.business.hasClients; text: "Clients"; onClicked: page.business.clients() }
         Pick { objectName: "businessYear"; visible: page.here; Layout.preferredWidth: 84; model: page.business.years; value: page.business.year; onPicked: text => page.business.setYear(text) }
@@ -44,7 +43,7 @@ Item {
     }
     Item {
         id: area
-        anchors { left: parent.left; right: panel.left; top: parent.top; bottom: parent.bottom; topMargin: 52 }
+        anchors { left: parent.left; right: panel.left; top: parent.top; bottom: parent.bottom; topMargin: 60 }
         clip: true
         onWidthChanged: Qt.callLater(page.fit)
         onHeightChanged: Qt.callLater(page.fit)

@@ -5,6 +5,18 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.31.0] - 2026-12-30
+
+### Added
+- **The list beside the strip shows what you are at, without Enter.** Up and Down through the tools of a category, the pages of Business
+  or the Data Manager open each one in the large view right away. Nothing runs by that: Enter runs a tool that runs with one click, and
+  goes into the others, as D does. Left goes back to the strip, and the page of the place is there again.
+- What has no page in FastRack (Contacts, Homebox, Quick Write…) says what it is and what Enter does. So does a group such as Channels.
+
+### Changed
+- **The title and the buttons beside it (Folder, Notes, Settings) are in the same place on every category, the Sandbox, Business and the
+  Data Manager.** They all switch to icons only at the same moment too. The button back to your project comes after them, so it moves nothing.
+
 ## [0.30.0] - 2026-12-30
 
 ### Added

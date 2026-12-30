@@ -21,13 +21,14 @@ Item {
 
     // A click on the place you are in folds the list away, and back. On the Overview and in the Sandbox it means something else already.
     function press(key, right, shift) {
+        const elsewhere = busy          // entered() can close the tool that was only passed
         hub.land()                      // a click goes into the place you were only passing
         entered("categories")
         const paged = key === "BUSINESS" || key === "DATA"
         if (right) {
             if (!paged) hub.select(key, false)
             hub.placeList.openSettings(key)
-        } else if (hub.primaryKey === key && hub.selected.length === 1 && !busy && !shift && key !== "SANDBOX" && key !== "OVERVIEW")
+        } else if (hub.primaryKey === key && hub.selected.length === 1 && !elsewhere && !shift && key !== "SANDBOX" && key !== "OVERVIEW")
             hub.placeList.fold(!hub.placeList.folded)
         else if (paged) hub.placeList.press(key)
         else hub.select(key, shift)

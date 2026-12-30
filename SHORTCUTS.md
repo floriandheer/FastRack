@@ -43,7 +43,7 @@ The FastRack keyboard navigation system is designed around these core principles
 - Consistent mental model: "Escape closes dialogs"
 
 #### 6. **Non-Destructive by Default**
-- Moving through categories only changes what you see (arrows select straight away)
+- Moving through categories, and through the list beside them, only changes what you see (arrows select straight away)
 - Running something — a tool, a folder, a project, the green button — always takes Enter, R or a click
 - You can explore freely without triggering actions
 
@@ -175,7 +175,7 @@ Data Manager, which have no such filters.
 | **A** | Move focus one panel left: side panel → tracker → last selected left panel |
 | **D** | Move focus one panel right: left panel → tracker → side panel (Selected Project / Selected Dataset) |
 
-**Note:** The list beside the strip has what belongs to the place you are in: its tools, or the pages of Business or the Data Manager. Enter opens a row, or folds a group of tools (Channels, Inventory) open and closed. Left, W and Esc go back to the strip. From the tracker A goes to the one of the two you were in last.
+**Note:** The list beside the strip has what belongs to the place you are in: its tools, or the pages of Business or the Data Manager. The row you are at shows in the large view at once; nothing runs by that. Enter goes into it, runs a tool that runs with one click, opens what has a window of its own, or folds a group of tools (Channels, Inventory) open and closed. Left, W and Esc go back to the strip. From the tracker A goes to the one of the two you were in last.
 
 **Side panel:** D from the tracker (or the Data Manager's datasets) moves into the side panel on the right, unfolding it if it was folded. It needs a selected project (or dataset); without one, D stays on the list. There W/S and Up/Down move through its buttons and links, Left/Right move between the ones sharing a row (Open folder | More), Enter clicks, Shift+Enter right-clicks (copy a path, open a tool's window), and A or Esc go back to the list. The panel of the Sandbox works the same.
 
@@ -184,7 +184,7 @@ Data Manager, which have no such filters.
 | Panel | Up/Down | Left/Right | Enter |
 |-------|---------|------------|-------|
 | **The strip** | Move by 1 | Right: into the list beside it | — (arrows select) |
-| **The list beside it** | Move through it | Left: back to the strip | Open the section, or run the tool (as clicking its name); **Shift+Enter** opens its window |
+| **The list beside it** | Move through it: each page or tool shows at once | Left: back to the strip | Go into it (**D** too), or run the tool if it runs with one click; **R**: the green button of the tool that shows; **Shift+Enter** goes into a tool without running it |
 | **Tracker (grid)** | Move by row | Move by 1 | Open project folder |
 | **Tracker (list)** | Move 1 row | — | Open project folder |
 | **Overview** | Move through the list; Down from its end goes to your websites | Previous / next category (All last), or website | Open its folder (**Shift+Enter**: More, with *Show in its category*). **F**: star, **Ctrl+I**: its full record, **Backspace**: back here, **D**: into its Selected Project panel |
