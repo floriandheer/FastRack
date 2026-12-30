@@ -687,13 +687,12 @@ class Sidebar(Page, PipelineSettingsMixin):
         for section in now["sections"]:
             title = layouts.section_title(now, section["key"])
             other = next(k for k in layouts.SECTION_KEYS if k != section["key"])
-            yield head(f"head-{section['key']}", title, "Business and the Data Manager are always at the bottom of the sidebar, without this title" if section["key"] == "operations" else "", words="pipeline")
+            yield head(f"head-{section['key']}", title, "Business and the Data Manager always come last on the sidebar" if section["key"] == "operations" else "", words="pipeline")
             yield row(f"title-{section['key']}", "Title", [cell("title", "text", title, 200, called=f"title of {title}")], words="section name")
             for i, key in enumerate(section["items"]):
                 name, color = layouts.item_value(now, key, "name"), layouts.item_value(now, key, "color")
                 yield row(key, "", [cell("icon", "icon", layouts.item_value(now, key, "icon"), called=f"icon of {name}"), cell("name", "text", name, 150, called=f"name of {name}"),
-                                    cell("color", "color", color, called=f"colour of {name}"),
-                                    cell("style", "choice", layouts.item_style(now, key), choices=[(layouts.STYLE_TILE, "Tile", "Half as wide"), (layouts.STYLE_BANNER, "Banner", "As wide as the sidebar")], called=f"width of {name}")],
+                                    cell("color", "color", color, called=f"colour of {name}")],
                           [button("up", "\u25b2", "Move up", off=i == 0, does=f"{name} moved"), button("down", "\u25bc", "Move down", off=i == len(section["items"]) - 1, does=f"{name} moved"),
                            button("over", f"To {layouts.section_title(now, other)}", does=f"{name} moved"), button("remove", "Remove", "Off the sidebar. Its projects and tools stay", does=f"{name} removed"),
                            *([button("reset", "Restore", "Its own name, icon and colour again", does=f"{name} restored")] if key in now.get("items", {}) else [])], color=color, words=f"{key} category colour icon")

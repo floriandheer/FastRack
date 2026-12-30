@@ -15,8 +15,77 @@ ColumnLayout {
     function more(pid, at) { touched(); if (!chosen.includes(pid)) tracker.choose(pid, ""); moreAsked(at) }
     spacing: 12
 
+    // A side panel folds or opens: the page gets its new width in one step, and each card glides from where it was to its new place.
+    property var spots: null           // where the cards were: {pid: [x, y, width]}, until the page has its new width
+    property string keep                // the project that stays in view, and whether it is the selected one
+    property bool atTop
+    function inView() {
+        const found = []
+        for (let i = 0; i < grid.count; i++) {
+            const line = grid.itemAtIndex(i)
+            for (let j = 0; line && j < line.cards.count; j++) if (line.cards.itemAt(j) && line.cards.itemAt(j).visible) found.push(line.cards.itemAt(j))
+        }
+        return found
+    }
+    function glide() {
+        if (!visible || !gridView || !views.roomy) return
+        const were = {}
+        keep = ""; atTop = grid.atYBeginning
+        for (const card of inView()) {
+            const at = card.mapToItem(grid, 0, 0)
+            if (at.y + card.height <= 0 || at.y >= grid.height) continue
+            were[card.p.pid] = [at.x, at.y, card.width * card.shownScale]
+            if (!keep || card.p.pid === tracker.selected) keep = card.p.pid
+        }
+        spots = were
+    }
+    function arrive() {
+        const were = spots
+        spots = null
+        grid.forceLayout()
+        const line = tracker.lineOf(keep)
+        if (atTop) grid.positionViewAtBeginning()
+        else if (line >= 0) {
+            grid.positionViewAtIndex(line, ListView.Contain)
+            grid.forceLayout()
+            const card = inView().find(c => c.p.pid === keep)
+            if (card) { card.settle(); grid.contentY += card.mapToItem(grid, 0, 0).y - were[keep][1]; grid.returnToBounds() }
+        }
+        if (keep === tracker.selected) reveal(false)
+        grid.forceLayout()
+        for (const card of inView()) {
+            card.settle()
+            const was = were[card.p.pid], at = card.mapToItem(grid, 0, 0)
+            if (!was) card.fadeIn()
+            else if (was[0] !== at.x || was[1] !== at.y || was[2] !== card.width) card.glideFrom(was[0] - at.x, was[1] - at.y, was[2] / card.width)
+        }
+    }
+    // Everything has its new place then, and none of it has been drawn yet.
+    Connections { target: page.Window.window; enabled: page.spots !== null; function onAfterAnimating() { page.arrive() } }
+
+    // A cover's name says its size (covers.py). It is made for about how wide the cards are, not anew for each width they get.
+    readonly property int coverWidth: Math.min(960, Math.ceil(tracker.cardWidth * 1.3 / 160) * 160)
+    function coverName(picture) { return coverWidth + "x" + Math.round(coverWidth * 0.62) + "/" + Math.round(8 * coverWidth / (tracker.cardWidth * 1.15)) + "/" + picture }
+    // The covers just out of view are made ahead, so they are there when a panel folds or the list scrolls.
+    Timer {
+        id: ahead
+        interval: 250
+        readonly property var changes: [grid.contentY, grid.height, grid.columns, page.coverWidth, grid.count, grid.covers && page.visible && page.gridView]
+        onChangesChanged: if (changes[5]) restart(); else stop()
+        onTriggered: {
+            let first = -1, last = -1
+            for (let i = 0; i < grid.count; i++) if (grid.itemAtIndex(i)) { if (first < 0) first = i; last = i }
+            const names = [], more = Math.max(Math.ceil(12 / grid.columns), last - first + 1)
+            for (let i = Math.max(0, first - more); i <= Math.min(grid.count - 1, last + more); i++)
+                for (const cell of grid.model.get(i).cells) if (cell.picture) names.push(page.coverName(cell.picture))
+            page.tracker.prepareCovers(names)
+        }
+    }
+
+    Connections { target: grid.model; function onDataChanged() { if (ahead.changes[5]) ahead.restart() } }      // also when they are found
+
     function reveal(fresh) {
-        if (!views.roomy) return
+        if (!views.roomy || spots) return
         const view = gridView ? grid : list, line = tracker.selectedLine()
         view.forceLayout()
         if (fresh) view.positionViewAtBeginning()
@@ -151,7 +220,10 @@ ColumnLayout {
                 width: grid.room; height: above + grid.cardHeight + grid.gap
                 Text { id: title; visible: !!line.heading; y: line.above - 28; text: line.heading; textFormat: Text.PlainText; color: Theme.fg; font { pixelSize: 13; weight: Font.DemiBold } }
                 Text { visible: title.visible; anchors { left: title.right; leftMargin: 10; baseline: title.baseline } text: line.count; color: Theme.faint; font.pixelSize: 13 }
+                property alias cards: cards
+                ListView.onPooled: { for (let j = 0; j < cards.count; j++) cards.itemAt(j).settle() }
                 Repeater {
+                    id: cards
                     model: grid.columns
                     ProjectCard {
                         required property int index
@@ -159,7 +231,7 @@ ColumnLayout {
                         width: grid.cardWidth; height: grid.cardHeight
                         project: line.cells[index]
                         chosen: visible && page.chosen.includes(p.pid)
-                        cover: grid.covers; unit: grid.unit
+                        cover: grid.covers; unit: grid.unit; nameOf: page.coverName; ready: name => page.tracker.coverReady(name)
                         onClicked: m => { page.touched(); page.tracker.choose(p.pid, page.modifier(m)) }
                         onOpened: page.tracker.openFolderOf(p.pid)
                         onMoreAsked: at => page.more(p.pid, at)

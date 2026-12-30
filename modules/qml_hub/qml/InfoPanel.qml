@@ -25,6 +25,8 @@ NavPanel {
     property point pointer                  // where the right-click was, in the window
     signal keysFree()                       // the menu closed
     onPChanged: repair()
+    onFoldAsked: hub.tracker.setSetting("details_collapsed", open)
+    onHinted: text => hub.set_hint(text)
 
     Heading { text: panel.heading; topPadding: 0 }
     Text { visible: !panel.chosen; width: parent.width; wrapMode: Text.Wrap; text: panel.nothing; color: Theme.muted; font.pixelSize: 13 }

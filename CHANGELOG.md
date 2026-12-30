@@ -5,6 +5,27 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.29.0] - 2026-12-30
+
+### Changed
+- **The left panel is a strip with every place, and beside it only what belongs to the place you are in.** The Overview, the Sandbox, the
+  six categories, Business and the Data Manager are icons with their name in one column. The list beside it has the tools of a category, or
+  the pages of Business and the Data Manager. It is there on every place, also where there are no tools, so nothing moves when you go to another.
+- **Q folds only that list; the strip always stays.** It stays folded when you go to another place and after a restart. With the mouse:
+  a click on the narrow strip between the two, with an arrow that moves along with the place you are in, or on that place itself.
+- **The panel on the right folds with a click too:** on a narrow strip with an arrow at the right edge of the window, level with
+  *Selected project*. The arrow stays in the same place, open or folded. E still does the same.
+- **Folding a side panel is smooth.** The page gets its new width in one step and the cards glide to their new places. The photo covers
+  stay, where they were loaded anew and flickered. The first card in view, or the selected one, stays in view.
+- Up and Down move over the strip, Right or S goes into the list, Left, W or Esc back to the strip. The blue bar stays at the far left for both;
+  in the list the row you are at has a blue edge.
+- The lists of Business and the Data Manager no longer stay open beside your projects. Business starts with its Dashboard, and *Compose*
+  still starts with the selected project.
+- In a low window the strip shows only the icons. The bar at the bottom says the name of the one under the mouse.
+
+### Removed
+- *Tile* or *Banner* in Settings > Sidebar: on the strip every place is as wide.
+
 ## [0.28.3] - 2026-12-30
 
 ### Fixed

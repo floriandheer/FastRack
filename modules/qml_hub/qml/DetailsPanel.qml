@@ -11,7 +11,7 @@ InfoPanel {
     foot: NoteBox {
         id: note
         objectName: "projectNote"
-        anchors { fill: parent; margins: 18; topMargin: 12 }
+        anchors { fill: parent; margins: 12; rightMargin: 6; bottomMargin: 18 }
         hub: panel.hub
         target: panel.p.pid || ""; ready: !!panel.p.noteReady; note: panel.p.note || ""; where: panel.p.noteFile || ""
         invite: panel.p.noteTrouble || "Write a note. It is kept in the project's folder."

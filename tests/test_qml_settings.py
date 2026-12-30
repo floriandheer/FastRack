@@ -191,7 +191,7 @@ def test_the_page_you_were_on_can_leave_the_sidebar(env, at):
     env.hub.select("AUDIO", False)
     page = at("Sidebar")
     page.press("sidebar/Audio", "remove")
-    env.hub.moveCategory(0, 1)
+    env.hub.moveCategory(1)
     page.close()
     QTest.qWait(80)
     assert env.hub.primary != "AUDIO"

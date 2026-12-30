@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Controls
 
 // The panel on the right: a scrolling column whose buttons the keyboard can walk through. `foot` stays in view under it.
+// At its right edge a narrow strip that folds it, which stays where it is, also when the panel is folded.
 Rectangle {
     id: panel
     default property alias content: column.data
@@ -10,11 +11,13 @@ Rectangle {
     property bool open: true
     property bool active: false
     property int panelWidth: 330
+    property bool roomy: true               // false: the page has no room for it, open or not
+    readonly property int foldWidth: roomy ? 18 : 0
+    signal foldAsked()
+    signal hinted(string text)
     property var cursor: null
     color: Theme.raised
-    clip: true
-    implicitWidth: open ? panelWidth : 0
-    Behavior on implicitWidth { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+    implicitWidth: open && roomy ? panelWidth : foldWidth
     onActiveChanged: active ? place(items()[0]) : place(null)
 
     function items() {
@@ -60,16 +63,39 @@ Rectangle {
     // Its buttons are rebuilt when the project changes: put the cursor back on the panel.
     function repair() { if (active) Qt.callLater(() => { if (panel.active && !items().some(e => e.item === cursor)) { cursor = null; place(items()[0]) } }) }
 
-    Rectangle { z: 2; width: 3; height: parent.height; color: Theme.accent; visible: panel.active }
-    Flickable {
-        id: flick
-        width: panel.panelWidth; height: parent.height - under.height
-        clip: true
-        contentHeight: column.height + 40
-        boundsBehavior: Flickable.StopAtBounds
-        ScrollBar.vertical: ScrollBar {}
-        Column { id: column; x: 18; y: 18; width: panel.panelWidth - 36; spacing: 10 }
+    // It gets its width in one step, so the page beside it lays itself out once. What is on it slides in and out.
+    Rectangle {
+        id: sheet
+        property real shift: panel.open && panel.roomy ? 0 : panel.panelWidth - 18
+        Behavior on shift { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+        x: panel.width - panel.panelWidth + shift
+        width: panel.panelWidth; height: parent.height
+        visible: panel.open || shift < width - 18
+        color: panel.color
+        Rectangle { z: 2; width: 3; height: parent.height; color: Theme.accent; visible: panel.active }
+        Flickable {
+            id: flick
+            width: panel.panelWidth - 18; height: parent.height - under.height
+            clip: true
+            contentHeight: column.height + 40
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar {}
+            Column { id: column; x: 12; y: 18; width: panel.panelWidth - 36; spacing: 10 }
+        }
+        Rectangle { visible: under.visible; y: under.y; width: panel.panelWidth - 18; height: 1; color: Theme.line }
+        Item { id: under; visible: panel.footHeight > 0; y: parent.height - height; width: panel.panelWidth - 18; height: panel.footHeight }
     }
-    Rectangle { visible: under.visible; y: under.y; width: panel.panelWidth; height: 1; color: Theme.line }
-    Item { id: under; visible: panel.footHeight > 0; y: parent.height - height; width: panel.panelWidth; height: panel.footHeight }
+    Rectangle {
+        objectName: "foldPanel"
+        z: 3
+        anchors.right: parent.right
+        width: panel.foldWidth; height: parent.height
+        visible: panel.roomy
+        color: foldArea.containsMouse ? Theme.hover : panel.color
+        // Level with the heading of the panel.
+        Text { objectName: "foldPanelArrow"; anchors.horizontalCenter: parent.horizontalCenter; y: 24 - height / 2; text: panel.open ? "\u203a" : "\u2039"
+               color: foldArea.containsMouse ? Theme.accent : Theme.muted; font { pixelSize: 18; bold: true } }
+        MouseArea { id: foldArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onEntered: panel.hinted((panel.open ? "Fold away" : "Show") + " this panel  \u00b7  E"); onExited: panel.hinted(""); onClicked: panel.foldAsked() }
+    }
 }

@@ -55,7 +55,8 @@ Item {
         anchors { right: parent.right; top: parent.top; bottom: parent.bottom }
         width: page.side ? implicitWidth : 0
         visible: width > 0
-        open: !page.hub.tracker.detailsCollapsed && page.width > 760       // the list needs the room more
+        open: !page.hub.tracker.detailsCollapsed
+        roomy: page.width > 760             // else the list needs the room more
         hub: page.hub; source: page.business
         onKeysFree: page.touched()
     }

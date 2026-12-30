@@ -313,6 +313,19 @@ class Tracker(ProjectCommands, QObject):
         """The line the selected project is on, -1 when it isn't listed."""
         return self._place(self.selected)[0]
 
+    @Slot(str, result=int)
+    def lineOf(self, pid):
+        return self._place(pid)[0]
+
+    @Slot(str, result=bool)
+    def coverReady(self, name):
+        """This cover (see covers.Covers) needs no reading or drawing any more."""
+        return covers.Covers.ready(name)
+
+    @Slot(list)
+    def prepareCovers(self, names):
+        covers.Covers.prepare(names)
+
     def _place(self, pid):
         for i, line in enumerate(self._lines.rows):
             for j, row in enumerate(line["cells"]):

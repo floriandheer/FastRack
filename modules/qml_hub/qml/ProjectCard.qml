@@ -9,9 +9,25 @@ Rectangle {
     property bool chosen
     property bool cover
     property real unit: 1
+    property var nameOf: picture => ""      // the name of its large picture at that size (ProjectsPage)
+    property var ready: name => false   // whether a picture is there already (tracker.coverReady)
     signal clicked(var mouse)
     signal opened()
     signal moreAsked(point at)
+
+    // From where it was (dx, dy away and that much larger) to its place. A card that wasn't in view fades in.
+    property real away: 0
+    property real dx: 0
+    property real dy: 0
+    property real grown: 1
+    property bool fresh
+    readonly property real shownScale: 1 + (grown - 1) * away
+    transform: [Scale { xScale: card.shownScale; yScale: card.shownScale }, Translate { x: card.dx * card.away; y: card.dy * card.away }]
+    opacity: fresh ? 1 - away : 1
+    NumberAnimation { id: glide; target: card; property: "away"; from: 1; to: 0; duration: 200; easing.type: Easing.OutCubic }
+    function glideFrom(x, y, scale) { fresh = false; dx = x; dy = y; grown = scale; away = 1; glide.restart() }
+    function fadeIn() { fresh = true; dx = 0; dy = 0; grown = 1; away = 1; glide.restart() }
+    function settle() { glide.stop(); away = 0 }
 
     visible: !!project
     radius: 8
@@ -30,11 +46,14 @@ Rectangle {
             Glyph { visible: image.status !== Image.Ready; anchors.centerIn: parent; text: card.p.icon; color: Theme.tint(card.p.color); size: (card.cover ? 34 : 19) * card.unit }
             Image {
                 id: image
-                readonly property int wide: Math.ceil(picture.width / 40) * 40      // not made anew for every pixel of a resize
+                readonly property int wide: Math.ceil(44 * card.unit / 40) * 80
+                readonly property string made: !card.p.picture ? "" : card.cover ? card.nameOf(card.p.picture) : wide + "x" + wide + "/" + Math.round(8 * wide / picture.width) + "/" + card.p.picture
                 anchors.fill: parent
-                asynchronous: true
-                sourceSize: Qt.size(wide, Math.round(wide * (card.cover ? 0.62 : 1)))
-                source: card.p.picture ? "image://cover/8/" + card.p.picture : ""
+                mipmap: true
+                // One that is there already shows at once, without a frame with the icon in its place.
+                function load() { asynchronous = !card.ready(made); source = made ? "image://cover/" + made : "" }
+                onMadeChanged: load()
+                Component.onCompleted: load()
             }
             Rectangle { visible: card.cover && (card.chosen || area.containsMouse); anchors.fill: parent; radius: 8; color: "transparent"
                         border { width: card.chosen ? 3 : 2; color: card.chosen ? Theme.accent : Theme.line } }

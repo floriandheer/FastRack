@@ -5,6 +5,8 @@ Finding one reads the folder and opens large photos, so find() runs on a thread.
 """
 import hashlib
 import os
+import threading
+from collections import OrderedDict
 from pathlib import Path
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt
@@ -18,6 +20,7 @@ EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp"}
 SIZE = QSize(960, 960)
 # Opening it would download it: Windows' file attributes, a Mac's file flag
 CLOUD_ONLY, CLOUD_ONLY_MAC = 0x1000 | 0x40000 | 0x400000, 0x40000000
+KEPT = 60_000_000           # bytes of finished covers in memory: some 100 of the usual size
 CANDIDATES = 6              # spread over the project's pictures, to choose from
 
 
@@ -83,15 +86,59 @@ def find(project, root):
 
 
 class Covers(QQuickImageProvider):
-    """image://cover/<corner radius>/<file name>: cut to the size asked for, with round corners."""
+    """image://cover/<width>x<height>/<corner radius>/<file name>: cut to that size, with round corners.
+
+    The last ones are kept, so that a card that shows one again (see ready) has it at once, without a frame with nothing in it.
+    """
+    _made, _lock, _wanted = OrderedDict(), threading.Lock(), 0      # Qt asks for them on a thread
 
     def __init__(self):
         super().__init__(QQuickImageProvider.Image)
 
-    def requestImage(self, name, _size, requested):
-        radius, _, file = name.partition("/")
+    @classmethod
+    def ready(cls, name):
+        with cls._lock:
+            return name in cls._made
+
+    @classmethod
+    def prepare(cls, names):
+        """Draw these on a thread, for the cards just out of view. A next call takes over from this one."""
+        names = [name for name in names if not cls.ready(name)]
+        cls._wanted += 1
+        if names:
+            threading.Thread(target=cls._prepare, args=(names, cls._wanted), daemon=True).start()
+
+    @classmethod
+    def _prepare(cls, names, turn):
+        for name in names:
+            if turn != cls._wanted:
+                return
+            cls._keep(name, cls._draw(name))
+
+    @classmethod
+    def _keep(cls, name, image):
+        if image.isNull():
+            return
+        with cls._lock:
+            cls._made[name] = image
+            while len(cls._made) > 1 and sum(i.sizeInBytes() for i in cls._made.values()) > KEPT:
+                cls._made.popitem(last=False)
+
+    def requestImage(self, name, _size, _requested):
+        with self._lock:
+            if name in self._made:
+                self._made.move_to_end(name)
+                return self._made[name]
+        image = self._draw(name)
+        self._keep(name, image)
+        return image
+
+    @staticmethod
+    def _draw(name):
+        size, radius, file = name.split("/", 2)
+        requested = QSize(*map(int, size.split("x")))
         source = QImage(str(folder() / Path(file).name))
-        if source.isNull() or requested.isEmpty():
+        if source.isNull():
             return source
         image = QImage(requested, QImage.Format_ARGB32_Premultiplied)
         image.fill(Qt.transparent)
