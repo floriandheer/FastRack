@@ -628,14 +628,14 @@ def test_the_arrow_that_folds_the_panel_on_the_right_stays_in_its_place(env):
         w.go(place)
         for _again in range(2):
             seen.add(spot())
-            assert side().width() == 330, place
+            assert side().width() == 338, place
             click(env, strip())
             assert hub.tracker.detailsCollapsed
             seen.add(spot())
-            assert side().width() == 18, place
+            assert side().width() == 26, place
             click(env, strip())
             assert not hub.tracker.detailsCollapsed
-    assert len(seen) == 1 and seen.pop()[0] == w.width() - 9
+    assert len(seen) == 1 and seen.pop()[0] == w.width() - 17
     w.go("VISUAL")
     hub.tracker.choose(project["id"], "")
     w.enter("side")
@@ -651,6 +651,25 @@ def test_the_arrow_that_folds_the_panel_on_the_right_stays_in_its_place(env):
     assert not note.property("activeFocus")
     key(env, Qt.Key_E)
     assert not hub.tracker.detailsCollapsed and env.warnings == []
+
+
+def test_both_panels_are_the_same_island_and_stay_in_the_window(env):
+    w, size = env.window, (env.window.width(), env.window.height())
+    env.hub.placeList.fold(False)
+    env.hub.tracker.setSetting("details_collapsed", False)
+    try:
+        for width in (900, 1100, 1280):
+            w.resize(width, 700)
+            for place in ("VISUAL", "OVERVIEW", "SANDBOX", "DATA"):
+                w.go(place)
+                QTest.qWait(250)
+                left, right = named(env, "listIsland"), named(env, "panelIsland")
+                assert left.property("color") == right.property("color") and left.property("radius") == right.property("radius") == 10
+                a, b = (i.mapRectToScene(i.boundingRect()) for i in (left, right))
+                assert (a.top(), a.height()) == (b.top(), b.height()) and b.right() == width - 8, (width, place)
+    finally:
+        w.resize(*size)
+    assert env.warnings == []
 
 
 def test_q_folds_the_list_and_the_strip_stays(env):
@@ -695,7 +714,7 @@ def test_q_folds_the_list_and_the_strip_stays(env):
         w.go(place)
         QTest.qWait(250)
         item = named(env, "place_" + place)
-        assert abs(fold().property("tip") - item.mapToItem(fold(), QPointF(0, item.height() / 2)).y()) <= 3, place
+        assert abs(fold().property("at") - item.mapToItem(fold(), QPointF(0, item.height() / 2)).y()) <= 3, place
     for place in ("OVERVIEW", "SANDBOX"):                   # a click there means something else
         click(env, named(env, "place_" + place))
         click(env, named(env, "place_" + place))

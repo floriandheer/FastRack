@@ -7,6 +7,8 @@ QtObject {
     property bool light: false          // Main.qml and Tool.qml set these
     property bool mac: false
     readonly property string mono: mac ? "Menlo" : "Consolas"
+    readonly property int gap: 8        // around the islands at both sides (the folding panels), and how round they are
+    readonly property int round: 10
     // For the flags of every window but the hub's. While FastRack is fullscreen, a Mac gives a window that can be fullscreen
     // too a desktop of its own, even a small one; with this it comes in front of FastRack.
     readonly property int inFront: mac ? Qt.CustomizeWindowHint : 0
