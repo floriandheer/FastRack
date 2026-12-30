@@ -84,3 +84,45 @@ def test_wacom_preset_fills_only_what_exists_and_never_overwrites():
     assert hw.app_label({"name": "Wacom", "configure": "C:\\x\\Professional_CPL.exe"},
                         "configure") == "Configure tablet"
     assert hw.app_label({"name": "Printer", "configure": "C:\\x\\Setup.exe"}, "configure") == "Configure"
+
+
+def _tree(root, *files):
+    for name in files:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+
+
+def test_devices_are_the_folders_and_a_brand_holds_several(tmp_path):
+    _tree(tmp_path, "Denon/DN-SC2000/map.tsi", "Denon/_OLD/x.zip", "HP ZBook/a.exe", "HP ZBook/_OLD/b.exe", "_OLD/c/d.exe")
+    (tmp_path / "Empty").mkdir()
+    assert [f.name for f in hw.scan_devices(str(tmp_path))] == ["Denon/DN-SC2000", "Empty", "HP ZBook"]
+    assert hw.scan_devices(str(tmp_path / "gone")) is None
+    assert hw.device_name("Denon\\DN-SC2000") == "Denon DN-SC2000"
+    assert hw.device_path(str(tmp_path), "Denon/DN-SC2000") == str(tmp_path / "Denon" / "DN-SC2000")
+
+
+def test_what_a_file_is_for():
+    kinds = {"SC2000_Traktor_MIDI.zip": "mapping", "STEMS.tsi": "mapping", "READ_ME_-_Upload_Instructions-v1.25..pdf": "manual",
+             "Nikon Z7II.pdf": "manual", "SpyderXElite Licence Code.pdf": "licence", "Backup.wacomprefs": "settings",
+             "Asus_Xonar_U3.zip": "driver", "WacomTablet_6.4.10-3 (Intuos Pro M PTH-651).exe": "driver", "bitmap.zip": "driver", "photo.raw": ""}
+    assert {name: hw.kind_of(name) for name in kinds} == kinds
+    entries = [pf.Entry("old.exe", False, 1, 1.0), pf.Entry("new.exe", False, 1, 2.0), pf.Entry("a.pdf", False), pf.Entry("x.exe", True)]
+    found = hw.files_by_kind(entries)
+    assert list(found) == ["manual", "driver"] and [e.name for e in found["driver"]] == ["new.exe", "old.exe"]
+
+
+def test_a_mapping_says_which_app():
+    apps = ["Resolume Arena", "Traktor Pro"]
+    assert hw.works_with([pf.Entry("SC2000_Traktor_MIDI.zip", False)], apps) == "Traktor Pro"
+    assert hw.works_with([pf.Entry("midi.zip", False)], apps) == ""
+
+
+def test_a_renamed_folder_is_linked_again_only_without_doubt():
+    wacom, printer, denon = _wacom(), {"name": "Printer", "folder": "Printer"}, {"name": "Denon", "folder": "Denon"}
+    changes = hw.relink([wacom, printer, denon], ["Wacom Intuos Pro M", "Epson TM-T70II", "Denon/DN-SC2000"])
+    assert (wacom["folder"], printer["folder"], denon["folder"]) == ("Wacom Intuos Pro M", "Printer", "Denon/DN-SC2000")
+    assert len(changes) == 2
+    two = _wacom()
+    assert hw.relink([two], ["Wacom One", "Wacom Two"]) == [] and two["folder"] == "Wacom"
+    assert hw.relink([two], ["Wacom", "Wacom Two"]) == []

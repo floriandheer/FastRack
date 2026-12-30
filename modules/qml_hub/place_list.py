@@ -11,7 +11,7 @@ from ui_pipeline_categories import PIPELINE_CATEGORIES
 from .finder import SECTIONS
 
 LISTED = ("BUSINESS", "DATA")           # the last ones on the strip, wherever Settings > Sidebar has them
-MAP = "map"                             # the Data Manager's Dashboard
+MAP, HARDWARE = "map", "hardware"       # the Data Manager's own pages: its Dashboard, and the devices
 GROUP = "group-"                        # and its name: the row of a group
 
 
@@ -19,6 +19,7 @@ class PlaceList(QObject):
     changed = Signal()
     activeChanged = Signal()
     foldedChanged = Signal()
+    pageChanged = Signal()
 
     def __init__(self, hub):
         super().__init__(hub)
@@ -26,7 +27,7 @@ class PlaceList(QObject):
         self._tools = {key: hub.tool_rows(key) for key in LISTED}
         config = hub.config_manager.config
         self._open_groups, self._folded = list(config.get("sidebar_groups") or []), bool(config.get("sidebar_folded"))
-        self._shown = None
+        self._shown, self._page_of_data = None, MAP
         hub.selectionChanged.connect(self.look)
         hub.frames.changed.connect(self.activeChanged)
         hub.business.drawn.connect(self.look)
@@ -38,6 +39,9 @@ class PlaceList(QObject):
 
     def look(self):
         """What is shown is only drawn again when it is something else: a row that is made again loses the mouse."""
+        if self.place != "DATA" and self._page_of_data != MAP:
+            self._page_of_data = MAP
+            self.pageChanged.emit()
         now = self.rows_()
         if now != self._shown:
             self._shown = now
@@ -48,9 +52,24 @@ class PlaceList(QObject):
     def press(self, key):
         """A click on Business or the Data Manager on the strip: its Dashboard. The selected project stays, so Compose starts with it."""
         if key == "DATA":
-            self._hub.select(key, False)
+            self.show_data(MAP)
         else:
             self._page("dashboard")
+
+    def show_data(self, page):
+        """A page of the Data Manager."""
+        if self._hub.view != "data" or self._hub.frames.current is not None:
+            self._hub.select("DATA", False)
+        self.turn_to(page)
+
+    def turn_to(self, page):
+        if page == HARDWARE:
+            self._hub.dataMap.pick_device()
+        if page != self._page_of_data and self.place == "DATA":
+            self._page_of_data = page
+            self.pageChanged.emit()
+            self.activeChanged.emit()
+            self._hub.scopesChanged.emit()          # the folder button's text
 
     def go(self, key):
         """A page of Business, by a key."""
@@ -83,7 +102,8 @@ class PlaceList(QObject):
             pages = self._hub.business.places
         else:
             name, icon, _hint = SECTIONS["dashboard"]
-            pages = [{"key": MAP, "name": name, "icon": icon, "count": 0, "hint": "Where everything is kept, and its copies"}]
+            pages = [{"key": MAP, "name": name, "icon": icon, "count": 0, "hint": "Where everything is kept, and its copies"},
+                     {"key": HARDWARE, "name": "Hardware", "icon": "\U0001f50c", "count": 0, "hint": "Your devices: their drivers, manuals and mappings"}]
         rows, group = [{**page, "group": "", "open": False} for page in pages], ""
         for tool in self._tools[self.place]:
             if tool["header"]:
@@ -116,7 +136,7 @@ class PlaceList(QObject):
         elif self.place == "BUSINESS":
             self._page(key)
         else:
-            self._hub.select("DATA", False)
+            self.show_data(key)
 
     def look_at(self, index):
         """See Hub.look."""
@@ -135,6 +155,8 @@ class PlaceList(QObject):
                     "says": f"{row['hint']}\n{', '.join(names)}", "button": "Fold" if row["open"] else "Fold open"}
         if self.place == "BUSINESS":
             self._hub.business.open(row["key"])         # also in its own window, which stays where it is
+        else:
+            self.turn_to(row["key"])
         return {}
 
     @Slot()
@@ -143,6 +165,8 @@ class PlaceList(QObject):
         self._hub.frames.leave()
         if self.place == "BUSINESS" and not self._hub.business.apart:
             self._hub.business.open("dashboard")
+        elif self.place == "DATA":
+            self.turn_to(MAP)
 
     def shown_row(self):
         key = self.active or (self._hub.business.active if self.place == "BUSINESS" else "")
@@ -161,7 +185,8 @@ class PlaceList(QObject):
             row = next((r for r in self.rows_() if r["key"] == ref[2]), None)
             group = next((t["header"] for t in self._tools[self.place] if t["header"] and t["sub"] == (ref[1] or "").upper()), "")
             return ref[2] if row or not group else GROUP + group            # in a folded group: that
-        return MAP if self.place == "DATA" else "" if hub.business.apart else hub.business.active
+        return self._page_of_data if self.place == "DATA" else "" if hub.business.apart else hub.business.active
 
     rows = Property("QVariantList", rows_, notify=changed)
+    dataPage = Property(str, lambda s: s._page_of_data, notify=pageChanged)
     folded = Property(bool, lambda s: s._folded, notify=foldedChanged)

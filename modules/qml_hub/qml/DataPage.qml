@@ -6,7 +6,6 @@ RowLayout {
     id: page
     required property var hub
     readonly property var map: hub.dataMap
-    readonly property var p: map.details
     property alias side: panel
     signal touched()
     spacing: 0
@@ -136,43 +135,5 @@ RowLayout {
     }
     }
 
-    InfoPanel {
-        id: panel
-        Layout.fillHeight: true
-        open: !page.hub.tracker.detailsCollapsed
-        hub: page.hub; source: page.map
-        heading: "SELECTED DATASET"; nothing: "Select a dataset in the list"
-        chosen: !!page.p.key; about: page.p.sub || ""
-        onKeysFree: page.touched()
-        Heading { text: "WHERE IT LIVES" }
-        Text { visible: !(page.p.places || []).length; text: "Not mapped yet. Click a cell in its row."; color: Theme.muted; font.pixelSize: 12 }
-        Repeater { model: page.p.places || []
-            Column { id: place; required property var modelData; width: 294; spacing: 2
-                FlatButton { width: parent.width; alignLeft: true; icon: place.modelData.icon; text: place.modelData.name + "  \u00b7  " + place.modelData.role; ink: Theme.ink(place.modelData.color); onClicked: page.map.editPlace(page.p.key, place.modelData.key) }
-                PathRow { visible: !!place.modelData.path; label: ""; path: place.modelData.path; onClicked: page.map.open(path); onRightClicked: page.hub.copy(path) }
-                Text { visible: !!place.modelData.notes; x: 4; width: parent.width - 8; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: place.modelData.notes; color: Theme.muted; font.pixelSize: 12 } } }
-        Column {
-            readonly property var f: page.p.files || ({})
-            id: files
-            visible: f.text !== undefined
-            width: parent.width; spacing: 5
-            Heading { text: "PIPELINE FILES" }
-            PathRow { visible: !!files.f.path; label: ""; path: files.f.path || ""; onClicked: page.map.open(path); onRightClicked: page.hub.copy(path) }
-            Repeater { model: files.f.entries || []
-                Rectangle { id: file; required property var modelData; width: 294; height: 24; radius: 4; color: fileArea.containsMouse ? Theme.hover : "transparent"
-                    Text { x: 4; width: parent.width - 70; anchors.verticalCenter: parent.verticalCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: file.modelData.text; color: Theme.fg; font.pixelSize: 12 }
-                    Text { anchors { right: parent.right; rightMargin: 6; verticalCenter: parent.verticalCenter } text: file.modelData.size; color: Theme.muted; font.pixelSize: 11 }
-                    MouseArea { id: fileArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: page.map.open(file.modelData.path) } } }
-            Text { visible: !!files.f.text; width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: files.f.text || ""; color: Theme.muted; font.pixelSize: 12 }
-            Row { spacing: 6
-                FlatButton { visible: !!files.f.create; text: "+ Create folder"; onClicked: page.map.createFolder() }
-                FlatButton { visible: !!files.f.add; text: "+ Files"; onClicked: page.map.addFiles(false) }
-                FlatButton { visible: !!files.f.add; text: "+ Folder"; onClicked: page.map.addFiles(true) } }
-        }
-        Heading { visible: (page.p.gaps || []).length > 0; text: "SETUP GAPS" }
-        Repeater { model: page.p.gaps || []
-            Text { required property string modelData; width: 294; wrapMode: Text.Wrap; text: "\u26a0  " + modelData; color: Theme.warning; font.pixelSize: 12 } }
-        Heading { text: "NOTES" }
-        Text { width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: page.p.notes || "Nothing written down yet. Use Edit to note what you'd forget."; color: page.p.notes ? Theme.fg : Theme.muted; font.pixelSize: 13 }
-    }
+    DataPanel { id: panel; Layout.fillHeight: true; hub: page.hub; onKeysFree: page.touched() }
 }

@@ -5,6 +5,21 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.32.0] - 2026-12-30
+
+### Added
+- **The Data Manager has a Hardware page.** Every device in `P:\Hardware` is a row with a button for what is in its folder: Folder,
+  Mapping, Manual, Settings backup, Licence and Driver. A click opens the file; of a driver it shows the file in its folder, so that
+  nothing is installed by accident. Several of a kind (*Drivers · 7*) open the folder. What is in `_OLD` is left out.
+- A new folder shows by itself, with **Add** to put it in the list (or **Add all**), without a form. Its notes, programs and
+  preferences folder are kept there. A folder with only folders in it, such as `Denon`, is a brand with a device in each.
+- **Ctrl+K finds your devices and their files**: "denon" opens its folder, "mapping" the MIDI mapping.
+- A device can work with a program: with *App* on Traktor, the Denon has a button in Traktor's panel. *Add* fills it in for a Traktor mapping.
+
+### Changed
+- A device's buttons say *Folder* and *Preferences*, no longer *Pipeline* and *AppData*.
+- A device whose folder got a longer name (`Wacom`, now `Wacom Intuos Pro M`) finds it again by itself.
+
 ## [0.31.0] - 2026-12-30
 
 ### Added
