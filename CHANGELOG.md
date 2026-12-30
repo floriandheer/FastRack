@@ -5,6 +5,13 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.28.3] - 2026-12-30
+
+### Fixed
+- **A published website no longer keeps saying that it isn't online yet when you published another one at the same time.** The one that
+  finished last wrote back what it had read at its start, and so undid what the other had noted. Saving the website settings during or
+  after a publish could do the same. Each publish now notes only its own site. If that can't be saved, its output says so.
+
 ## [0.28.2] - 2026-12-30
 
 ### Changed

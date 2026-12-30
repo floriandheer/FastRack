@@ -29,7 +29,7 @@ from urllib.parse import quote
 # Setup logging using shared utility
 import shared_job
 from shared_logging import get_logger, setup_logging as setup_shared_logging
-from shared_json_store import read_json, write_json
+from shared_json_store import locked, read_json, write_json
 import shared_secrets as secrets
 from shared_secrets import SecretField
 from shared_wordpress import is_wordpress_folder
@@ -47,6 +47,11 @@ logger = get_logger("web_publish_static")
 # ====================================
 # CONFIGURATION
 # ====================================
+
+# What Publish keeps of each site's upload. Only note_upload() changes these: whoever saves the rest of the settings may have
+# read them before another site was published.
+UPLOAD_KEYS = ("published_at", "published_content", "upload_cut_off")
+
 
 class WebPublishConfig:
     """Configuration manager for static site publishing."""
@@ -216,8 +221,9 @@ class WebPublishConfig:
             config = self.config
         try:
             clean = secrets.strip(config, self._secret_fields(config))
-            clean["sites"] = {**self._not_here(clean.get("sites", {})), **clean.get("sites", {})}
-            write_json(self.config_file, clean, indent=2, ensure_ascii=False)
+            with locked(self.config_file):
+                clean["sites"] = {**self._not_here(clean.get("sites", {})), **self._with_uploads(clean.get("sites", {}))}
+                write_json(self.config_file, clean, indent=2, ensure_ascii=False)
             return True
         except Exception as e:
             logger.error(f"Failed to save config: {e}")
@@ -230,8 +236,33 @@ class WebPublishConfig:
         saved = read_json(self.config_file).get("sites") or {}
         return {key: site for key, site in saved.items() if key not in sites}
 
+    def _with_uploads(self, sites: Dict) -> Dict:
+        """These sites with what the file says now about their uploads."""
+        saved = (read_json(self.config_file).get("sites") or {}) if self.config_file.exists() else {}
+        return {key: {**{k: v for k, v in site.items() if k not in UPLOAD_KEYS},
+                      **{k: v for k, v in (saved.get(key) or {}).items() if k in UPLOAD_KEYS}} if key in saved else site
+                for key, site in sites.items()}
+
     def save(self) -> bool:
         return self._save()
+
+    def note_upload(self, site_key: str, **facts) -> bool:
+        """Keep these UPLOAD_KEYS of one site (None: remove), and leave the rest of the file as it is now. True when written."""
+        def note(site):
+            site.update(facts)
+            for key in [k for k in facts if facts[k] is None]:
+                del site[key]
+
+        note(self.get_site_config(site_key))
+        try:
+            with locked(self.config_file):
+                saved = read_json(self.config_file)
+                note(saved.setdefault("sites", {}).setdefault(site_key, {}))
+                write_json(self.config_file, saved, indent=2, ensure_ascii=False)
+            return True
+        except Exception as e:
+            logger.error(f"Could not keep that {site_key} was uploaded: {e}")
+            return False
 
     def get_site_config(self, site_key: str) -> Dict:
         return self.config.get("sites", {}).get(site_key, {})
@@ -842,7 +873,7 @@ class PublishWorkflow:
         winscp_path = self.winscp_mgr.find_winscp()
 
         cut_off = self.site_cfg.get("upload_cut_off", False)
-        self._note_upload(True)         # until it's complete, also when FastRack or the computer stops
+        self.config.note_upload(self.site_key, upload_cut_off=True)     # until it's complete, also when FastRack or the computer stops
         self._output(f"Uploading to {ftp_cfg['host']}:{remote_path} ...")
         if cut_off:
             self._output("(the last upload was cut off: comparing every file's size too)")
@@ -862,9 +893,10 @@ class PublishWorkflow:
                 winscp_path, script, on_output=self._output
             )
             if exit_code == 0:
-                self.site_cfg.update(published_at=time.time(), published_content=content)     # for the Overview
-                self._note_upload(False)
                 self._output("FTP upload completed")
+                if not self.config.note_upload(self.site_key, published_at=time.time(), published_content=content,
+                                               upload_cut_off=None):       # for the Overview
+                    self._output("It is online, but FastRack couldn't save that: the Overview will say it isn't yet")
                 return True
             if self._cancelled():
                 return False
@@ -877,14 +909,6 @@ class PublishWorkflow:
         self._output(f"FTP upload failed after {max_attempts} attempts (exit code {exit_code})")
         self._complete(False, f"FTP upload failed (exit code {exit_code})")
         return False
-
-    def _note_upload(self, running: bool):
-        """In the settings: an upload has begun, or is complete."""
-        if running:
-            self.site_cfg["upload_cut_off"] = True
-        else:
-            self.site_cfg.pop("upload_cut_off", None)
-        self.config.save()
 
     def _download_wiki(self) -> bool:
         """Download wiki from server into 02_Development/brainii.

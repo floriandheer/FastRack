@@ -85,6 +85,13 @@ def test_the_upload_leaves_the_other_sites_alone():
     assert wf.keep_masks(["hobi"], "I:\\site", "www/")[1] == "*/www/hobi/"
 
 
+def note(site, facts):
+    site.update(facts)
+    for key in [k for k in facts if facts[k] is None]:
+        del site[key]
+    return True
+
+
 @pytest.fixture
 def workflow(tmp_path, monkeypatch):
     export = tmp_path / "export"
@@ -93,7 +100,7 @@ def workflow(tmp_path, monkeypatch):
     said, ended, scripts = [], [], []
     config = type("C", (), {"config": {"sites": {"floriandheer": dict(ftp(), export_dir=str(export)), "hobi": ftp("/hobi")}},
                             "get_site_config": lambda s, key: s.config["sites"][key], "get_site_backup_dir": lambda *_: "",
-                            "save": lambda s: None})()
+                            "note_upload": lambda s, key, **facts: note(s.config["sites"][key], facts)})()
     winscp = type("W", (ps.WinSCPManager,), {"find_winscp": lambda s: "winscp",
                   "execute_script": lambda s, _path, script, on_output=None: scripts.append(script) or 0})(config)
     for name in ("floriandheer", "hobi"):
