@@ -530,7 +530,7 @@ def test_sidebar_tiles_and_the_places_beside_the_title(env, monkeypatch):
     from ui_pipeline_categories import PIPELINE_CATEGORIES
     env.hub.select("PHOTO", False)
     QTest.qWait(60)
-    assert named(env, "placeList") is None          # Photo has no tools, so no empty list
+    assert named(env, "placeList") and named(env, "noTools")            # Photo has none, and says so
     shown = lambda name: named(env, name)
     folder, notes = shown("folderButton"), shown("notesButton")
     assert folder.property("text") == "Folder" and notes.property("text") == "Notes" and shown("settingsButton")
@@ -627,8 +627,14 @@ def test_q_folds_the_list_and_the_strip_stays(env):
     for place in ("VISUAL", "BUSINESS", "DATA"):
         w.go(place)
         assert named(env, "placeList") is None, place
-    w.go("PHOTO")                                           # no list: Q does nothing, and isn't named
-    assert "Q" not in keys().replace("Ctrl", "") and "E: fold" in keys()
+    w.go("PHOTO")                                           # also without tools
+    assert "Q / E" in keys() and named(env, "placeList") is None and page() == wide + 244
+    key(env, Qt.Key_Q)
+    for place in ("PHOTO", "PHYSICAL", "OVERVIEW", "SANDBOX", "WEB", "DATA"):
+        w.go(place)
+        QTest.qWait(40)
+        assert not places.folded and named(env, "placeList") and named(env, "foldList"), place
+        assert place in ("SANDBOX", "DATA") or page() == wide, f"{place}: nothing moves"
     key(env, Qt.Key_Q)
     assert places.folded
     w.go("AUDIO")
@@ -649,8 +655,14 @@ def test_q_folds_the_list_and_the_strip_stays(env):
         QTest.qWait(250)
         item = named(env, "place_" + place)
         assert abs(fold().property("tip") - item.mapToItem(fold(), QPointF(0, item.height() / 2)).y()) <= 3, place
+    for place in ("OVERVIEW", "SANDBOX"):                   # a click there means something else
+        click(env, named(env, "place_" + place))
+        click(env, named(env, "place_" + place))
+        assert not places.folded
     w.go("PHOTO")
-    assert fold() is None, "nothing to fold"
+    click(env, fold())
+    assert places.folded
+    click(env, fold())
     w.go("AUDIO")
     click(env, fold())
     click(env, named(env, "place_WEB"))

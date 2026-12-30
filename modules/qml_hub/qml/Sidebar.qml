@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls
 
 // Where you can go: one strip with every place, first the Overview and the Sandbox, then the categories, then Business and the Data Manager.
-// Beside it a list with what belongs to the place you are in: its tools, or the pages of Business and the Data Manager. Main.qml shows
-// that part only when there is something in it and it isn't folded away.
+// Beside it a list with what belongs to the place you are in: its tools, or the pages of Business and the Data Manager. It is there on every
+// place, also without tools, until you fold it away yourself: going to another place moves nothing.
 Item {
     id: all
     required property var hub
@@ -14,20 +14,19 @@ Item {
     property bool narrow                        // a small window: the page needs the room
     readonly property int foldWidth: 18
     readonly property int listWidth: narrow ? 210 : 244
-    readonly property bool listed: hub.tools.length + hub.placeList.rows.length > 0
     readonly property bool folded: hub.placeList.folded
     signal entered(string name)
     signal toolPicked(int index)
     width: railWidth + foldWidth + listWidth
 
-    // A click on the place you are in folds its list away, and back.
+    // A click on the place you are in folds the list away, and back. On the Overview and in the Sandbox it means something else already.
     function press(key, right, shift) {
         entered("categories")
         const paged = key === "BUSINESS" || key === "DATA"
         if (right) {
             if (!paged) hub.select(key, false)
             hub.placeList.openSettings(key)
-        } else if (hub.primaryKey === key && hub.selected.length === 1 && !busy && !shift && listed && (key !== "SANDBOX" || hub.placeList.folded))
+        } else if (hub.primaryKey === key && hub.selected.length === 1 && !busy && !shift && key !== "SANDBOX" && key !== "OVERVIEW")
             hub.placeList.fold(!hub.placeList.folded)
         else if (paged) hub.placeList.press(key)
         else hub.select(key, shift)
@@ -130,7 +129,6 @@ Item {
     Rectangle {
         id: fold
         objectName: "foldList"
-        visible: all.listed
         x: all.railWidth; width: all.foldWidth; height: parent.height
         color: foldArea.containsMouse ? Theme.hover : "transparent"
         readonly property color ink: foldArea.containsMouse ? Theme.accent : Theme.muted
@@ -138,7 +136,7 @@ Item {
         Behavior on tip { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
         Text { objectName: "foldArrow"; anchors.horizontalCenter: parent.horizontalCenter; y: fold.tip - height / 2 - 1; text: all.folded ? "\u203a" : "\u2039"; color: fold.ink; font { pixelSize: 18; bold: true } }
         MouseArea { id: foldArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                    onEntered: all.hub.set_hint((all.folded ? "Show" : "Fold away") + " the list of " + all.hub.listTitle + "  \u00b7  Q"); onExited: all.hub.set_hint("")
+                    onEntered: all.hub.set_hint((all.folded ? "Show" : "Fold away") + " this list  \u00b7  Q"); onExited: all.hub.set_hint("")
                     onClicked: { if (all.panel === "tools") all.entered("categories"); all.hub.placeList.fold(!all.folded) } }
     }
 
@@ -147,8 +145,15 @@ Item {
         objectName: "placeList"
         x: all.railWidth + all.foldWidth
         width: all.listWidth; height: parent.height
-        visible: all.listed && !all.folded
+        visible: !all.folded
         Text { x: 8; y: 16; width: parent.width - 16; elide: Text.ElideRight; text: all.hub.listTitle; textFormat: Text.PlainText; color: Theme.fg; font { pixelSize: 18; bold: true } }
+
+        Text {
+            objectName: "noTools"
+            visible: all.hub.tools.length + pages.rows.length === 0
+            x: 8; y: 56; width: parent.width - 20; wrapMode: Text.WordWrap
+            text: "No tools here. What you can do with a project is in the panel on the right."; color: Theme.muted; font.pixelSize: 13
+        }
 
         PlacesBox {
             id: pages

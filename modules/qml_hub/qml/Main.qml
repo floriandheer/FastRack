@@ -10,7 +10,7 @@ ApplicationWindow {
     property string lastLeft: "categories"
     property int tool: 0                        // a row of the list beside the strip: a tool, or a page of Business or the Data Manager
     readonly property int listed: hub.tools.length + hub.placeList.rows.length      // never both
-    readonly property bool listOpen: listed > 0 && !hub.placeList.folded
+    readonly property bool listOpen: !hub.placeList.folded
     onListedChanged: settle()
     function settle() {
         const all = hub.tools.length + hub.placeList.rows.length
@@ -28,8 +28,8 @@ ApplicationWindow {
                                  : extra.item && extra.item.side ? extra.item.side : null
 
     // The keys that do something here, in the bar at the bottom.
-    readonly property string folds: listed ? "Q: " + (listOpen ? "fold" : "show") + " the list  \u00b7  " : ""
-    readonly property string usual: "Ctrl+K: find anything  \u00b7  WASD: panels  \u00b7  " + (side ? listed ? "Q / E: fold panels  \u00b7  " : "E: fold the panel  \u00b7  " : folds) + "F1: help"
+    readonly property string folds: "Q: " + (listOpen ? "fold" : "show") + " the list  \u00b7  "
+    readonly property string usual: "Ctrl+K: find anything  \u00b7  WASD: panels  \u00b7  " + (side ? "Q / E: fold panels  \u00b7  " : folds) + "F1: help"
     readonly property string green: {            // what R does
         const row = side && side.chosen ? side.p.green : null
         return row && row.command ? "R: " + row.text + "  \u00b7  " : ""
@@ -172,7 +172,7 @@ ApplicationWindow {
                 case Qt.Key_A: root.enter(root.panel === "side" ? "content" : root.panel === "content" ? root.listOpen ? root.lastLeft : "categories" : root.panel); break
                 case Qt.Key_D: root.enter(root.working ? "content" : root.panel === "content" ? "side" : root.panel === "side" ? "side" : "content"); break
                 case Qt.Key_Escape: if (root.working) hub.frames.current.close(); else if (root.panel === "side") root.enter("content"); else if (root.panel === "tools") root.enter("categories"); else event.accepted = false; break
-                case Qt.Key_Q: if (root.listed) { hub.placeList.fold(root.listOpen); if (!root.listOpen && root.panel === "tools") root.enter("categories") } break
+                case Qt.Key_Q: hub.placeList.fold(root.listOpen); if (!root.listOpen && root.panel === "tools") root.enter("categories"); break
                 case Qt.Key_E: hub.tracker.setSetting("details_collapsed", root.sideOpen); if (!root.sideOpen && root.panel === "side") root.enter("content"); break
                 case Qt.Key_T: if (hub.view === "projects") hub.tracker.setSetting("view_mode", hub.tracker.gridView ? "list" : "grid"); else if (root.page && root.page.toggleView) root.page.toggleView(); break
                 case Qt.Key_F: if (hub.view === "projects" || hub.view === "overview") hub.tracker.star(); break
@@ -292,7 +292,7 @@ ApplicationWindow {
 
         Rectangle {
             Layout.fillHeight: true
-            Layout.preferredWidth: bar.railWidth + (bar.listed ? bar.foldWidth : 0) + (root.listOpen ? bar.listWidth : 0)
+            Layout.preferredWidth: bar.railWidth + bar.foldWidth + (root.listOpen ? bar.listWidth : 0)
             clip: true
             color: Theme.bg
             Sidebar { id: bar; height: parent.height; hub: root.hub; panel: root.panel; tool: root.tool; onEntered: name => root.enter(name); onToolPicked: i => root.tool = i
