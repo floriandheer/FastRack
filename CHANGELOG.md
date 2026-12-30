@@ -5,6 +5,15 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.33.0] - 2026-12-30
+
+### Added
+- **Delete the photos you rejected in Darktable with one click.** When a photo project has photos with a red cross, its panel has a red
+  button: *Delete 33 rejected photos*. The RAW file, the JPG, a TIFF and the Darktable files (`.xmp`) with the same name go to the
+  Recycle Bin together, also when only one of them is rejected. `_export` and other folders that start with `_` are left alone.
+- **Delete rejected photos** under *More* and in Ctrl+K shows them first, to leave some out. A photo is not chosen there, and left
+  alone by the red button, when its other file has two stars or more or when you kept a duplicate of it in Darktable.
+
 ## [0.32.0] - 2026-12-30
 
 ### Added
