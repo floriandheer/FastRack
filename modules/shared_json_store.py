@@ -28,6 +28,7 @@ import os
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Optional
@@ -56,6 +57,46 @@ class CorruptJSON(ValueError):
 
 class UnreadableJSON(OSError):
     """The file exists but could not be read (or used). It will not be replaced."""
+
+
+@contextmanager
+def locked(path, wait: float = 10.0):
+    """One program at a time reads `path`, changes it and writes it back. Not to be nested for one file.
+
+    For a file that several of FastRack's programs change: write_json alone keeps it whole, but the last to write
+    would undo what another changed since it was read. Free again when a program ends, however it ends. After `wait`
+    seconds it goes on without: a save is worth more than the order."""
+    path = Path(path)
+    file, end = None, time.monotonic() + wait
+    try:
+        (path.parent / "logs").mkdir(parents=True, exist_ok=True)
+        file = open(path.parent / "logs" / f"{path.name}.lock", "ab")
+        while not _lock(file):
+            if time.monotonic() > end:
+                logger.warning(f"{path.name} stayed in use for {wait:.0f} s; going on without waiting")
+                break
+            time.sleep(_REPLACE_WAIT)
+    except OSError as exc:
+        logger.warning(f"Could not lock {path.name}: {exc}")
+    try:
+        yield
+    finally:
+        if file is not None:
+            file.close()            # frees it too
+
+
+def _lock(file) -> bool:
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            file.seek(0)
+            msvcrt.locking(file.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
 
 
 def _key(path: Path) -> str:
