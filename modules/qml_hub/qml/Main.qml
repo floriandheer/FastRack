@@ -86,6 +86,7 @@ ApplicationWindow {
         if (name === "tools") look(); else glance = null
         home()
     }
+    function leaveList() { lookSoon.stop(); hub.placeList.home(); enter("categories") }
     // What the keyboard is at in the list shows at once, as the places on the strip do. It only shows: Enter runs, opens or goes into it.
     function look() {
         lookSoon.stop()
@@ -109,7 +110,7 @@ ApplicationWindow {
     function go(category) { enter("categories"); hub.select(category, false) }
     function arrows(dx, dy, shift) {
         if (panel === "categories") { if (dy) hub.moveCategory(dy); else if (dx > 0) enter("tools") }
-        else if (panel === "tools") { if (dx < 0) enter("categories"); else toRow(tool + dy) }
+        else if (panel === "tools") { if (dx < 0) leaveList(); else toRow(tool + dy) }
         else if (panel === "side" && side) side.move(dx, dy)
         else if (page && !working) page.move(dx, dy, shift)
     }
@@ -133,7 +134,7 @@ ApplicationWindow {
         deck.closing.connect(() => decks.splice(decks.indexOf(deck), 1))
     }
     function selectedAction(name) { if (hub.view === "overview" || hub.view === "projects") hub.tracker.do(name) }
-    function back() { if (panel === "tools" && (working || glance)) enter("categories"); else if (working) hub.frames.current.close(); else if (hub.backLabel) { hub.goBack(); enter("content") } }
+    function back() { if (panel === "tools" && (working || glance)) leaveList(); else if (working) hub.frames.current.close(); else if (hub.backLabel) { hub.goBack(); enter("content") } }
     function find() {
         if (findBox.opened) { findBox.close(); return }
         if (!hub.toFront()) return
@@ -209,12 +210,12 @@ ApplicationWindow {
                 case Qt.Key_Home: if (root.panel === "content" && root.page.edge) root.page.edge(false); break
                 case Qt.Key_End: if (root.panel === "content" && root.page.edge) root.page.edge(true); break
                 case Qt.Key_Return: case Qt.Key_Enter: root.activate(shift); break
-                case Qt.Key_W: root.panel === "side" ? root.side.move(0, -1) : root.enter("categories"); break
+                case Qt.Key_W: root.panel === "side" ? root.side.move(0, -1) : root.panel === "tools" ? root.leaveList() : root.enter("categories"); break
                 case Qt.Key_S: root.panel === "side" ? root.side.move(0, 1) : root.enter("tools"); break
                 case Qt.Key_A: root.enter(root.panel === "side" ? "content" : root.panel === "content" ? root.listOpen ? root.lastLeft : "categories" : root.panel); break
                 case Qt.Key_D: root.enter(root.working ? "content" : root.panel === "content" ? "side" : root.panel === "side" ? "side" : "content"); break
-                case Qt.Key_Escape: if (root.panel === "tools") root.enter("categories"); else if (root.working) hub.frames.current.close(); else if (root.panel === "side") root.enter("content"); else event.accepted = false; break
-                case Qt.Key_Q: hub.placeList.fold(root.listOpen); if (!root.listOpen && root.panel === "tools") root.enter("categories"); break
+                case Qt.Key_Escape: if (root.panel === "tools") root.leaveList(); else if (root.working) hub.frames.current.close(); else if (root.panel === "side") root.enter("content"); else event.accepted = false; break
+                case Qt.Key_Q: hub.placeList.fold(root.listOpen); if (!root.listOpen && root.panel === "tools") root.enter("content"); break
                 case Qt.Key_E: hub.tracker.setSetting("details_collapsed", root.sideOpen); break
                 case Qt.Key_T: if (hub.view === "projects") hub.tracker.setSetting("view_mode", hub.tracker.gridView ? "list" : "grid"); else if (root.page && root.page.toggleView) root.page.toggleView(); break
                 case Qt.Key_F: if (hub.view === "projects" || hub.view === "overview") hub.tracker.star(); break

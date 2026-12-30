@@ -144,7 +144,7 @@ Item {
             at: Math.max(20, Math.min(height - 20, rail.middle - island.y))
             Behavior on at { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
             onHinted: text => all.hub.set_hint(text)
-            onClicked: { if (all.panel === "tools") all.entered("categories"); all.hub.placeList.fold(!all.folded) }
+            onClicked: { if (all.panel === "tools") all.entered("content"); all.hub.placeList.fold(!all.folded) }
         }
         Item {
             x: all.foldWidth

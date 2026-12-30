@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - **The list beside the strip shows what you are at, without Enter.** Up and Down through the tools of a category, the pages of Business
   or the Data Manager open each one in the large view right away. Nothing runs by that: Enter runs a tool that runs with one click, and
-  goes into the others, as D does. Left goes back to the strip, and the page of the place is there again.
+  goes into the others, as D does. Left goes back to the strip, and the page of the place is there again: the Dashboard, in Business and the Data Manager.
 - What has no page in FastRack (Contacts, Homebox, Quick Write…) says what it is and what Enter does. So does a group such as Channels.
 
 ### Changed

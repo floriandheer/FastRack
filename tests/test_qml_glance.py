@@ -93,9 +93,7 @@ def test_going_into_it_keeps_it(env):
         key(env, Qt.Key_A)
         assert env.window.property("panel") == "tools" and env.window.property("tool") == at
         key(env, Qt.Key_Left)
-        assert shown(env) == env.hub.tools[at]["key"]           # you were in it: it stays until Esc
-        key(env, Qt.Key_Escape)
-        assert shown(env) is None
+        assert shown(env) is None and env.window.property("panel") == "categories"
         key(env, Qt.Key_Right)
 
 
@@ -142,6 +140,44 @@ def test_business_follows_the_arrows(env, business):
     env.window.look()
     key(env, Qt.Key_Return)
     assert len(env.ran) == 1 and env.window.property("panel") == "tools"
+
+
+@pytest.mark.parametrize("back", [Qt.Key_Left, Qt.Key_W, Qt.Key_Escape])
+def test_back_to_the_strip_is_back_to_the_dashboard(env, business, back):
+    manager = env.hub.business.invoice_manager
+    into_list(env, "BUSINESS")
+    for go_in in (False, True):
+        env.window.setProperty("tool", 2)
+        env.window.look()
+        if go_in:
+            key(env, Qt.Key_Return)
+            key(env, Qt.Key_A)
+        assert manager._active == "outgoing" and env.window.property("panel") == "tools"
+        key(env, back)
+        assert manager._active == "dashboard" and env.window.property("panel") == "categories"
+        key(env, Qt.Key_Right)
+        assert env.window.property("tool") == 0
+    QTest.keyClick(env.window, Qt.Key_Down)         # and right after an arrow
+    QTest.keyClick(env.window, back)
+    QTest.qWait(90)
+    assert manager._active == "dashboard"
+    into_list(env, "DATA")
+    down(env)
+    settled(env)
+    key(env, Qt.Key_Return)
+    key(env, Qt.Key_A)
+    key(env, back)
+    assert shown(env) is None and env.hub.placeList.active == "map"
+    QTest.qWait(400)
+
+
+def test_folding_the_list_keeps_what_shows(env, business):
+    into_list(env, "BUSINESS")
+    env.window.setProperty("tool", 2)
+    env.window.look()
+    key(env, Qt.Key_Q)
+    assert env.hub.business.active == "outgoing" and env.window.property("panel") == "content"
+    env.hub.placeList.fold(False)
 
 
 def test_data_shows_its_tools_and_its_dashboard_again(env):

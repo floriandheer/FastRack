@@ -137,6 +137,13 @@ class PlaceList(QObject):
             self._hub.business.open(row["key"])         # also in its own window, which stays where it is
         return {}
 
+    @Slot()
+    def home(self):
+        """From the list back to the strip: the place's own page shows again, of Business and the Data Manager the Dashboard."""
+        self._hub.frames.leave()
+        if self.place == "BUSINESS" and not self._hub.business.apart:
+            self._hub.business.open("dashboard")
+
     def shown_row(self):
         key = self.active or (self._hub.business.active if self.place == "BUSINESS" else "")
         return next((i for i, row in enumerate(self.rows_()) if row["key"] == key), -1)

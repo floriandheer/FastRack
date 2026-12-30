@@ -735,7 +735,7 @@ def test_q_folds_the_list_and_the_strip_stays(env):
     key(env, Qt.Key_S)                                      # into the list: it opens
     assert w.property("panel") == "tools" and not places.folded
     key(env, Qt.Key_Q)
-    assert w.property("panel") == "categories", "the keyboard isn't left in what is gone"
+    assert w.property("panel") == "content", "the keyboard isn't left in what is gone"
     places.fold(False)
     assert env.warnings == []
 
