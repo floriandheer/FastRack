@@ -1,97 +1,58 @@
-# Quick Start Guide
+# Create your first FastRack project
 
-Get up and running with FastRack in 5 minutes.
+[Install and open FastRack](INSTALLATION.md) first. In this walkthrough you'll create a Web project for a fictional bakery, inspect its folders and open an invoice draft. You can do all three without a web server or hosting account.
 
-## 1. Run the installer (3 minutes)
+## 1. Choose where projects go
 
-From the project directory:
+Open **Settings → Paths** (**Ctrl+,** opens Settings). On a Mac, use **⌘** in place of **Ctrl**.
 
-```bash
-python install.py
+For a first try, create two empty folders called `Active` and `Archive` somewhere you can write, such as a `FastRack Demo` folder in Documents.
+
+| Setting | What to choose |
+| --- | --- |
+| **Active drive** | The full path to `Active`, or the Windows drive letter already mapped to it. |
+| **Active folder** | The full path to the same `Active` folder. |
+| **Archive folder** | The full path to `Archive` for finished work. |
+
+Settings save automatically. Scroll to **Folder of each category** and check that **Web** points inside your chosen folder. If it still shows an unfamiliar drive letter, check **Active drive** as well as **Active folder**.
+
+## 2. Create Bakery website
+
+1. Click **Web** in the left sidebar, then **New project** (**Ctrl+N**).
+2. Leave **Personal** unchecked so you can try invoicing. Enter `Example Bakery` under **Client** and `Bakery website` under **Project**.
+3. Check **Folder** and the preview. Use **Browse…** if you need to change the destination.
+4. Click **Create project**. This creates real folders and adds the project to FastRack.
+
+FastRack selects the new project. Open its folder and look for these directories from the [Web template](../templates/web_structure.txt).
+
+```text
+00_Incoming/
+01_Design/
+02_Development/
+    public/
+    src/
+03_Publish/
+_LIBRARY/
 ```
 
-Press Enter to begin and follow the prompts. The installer covers:
+This is part of the folder tree. The software you select can add more folders.
 
-- Python packages
-- External tools (FFmpeg, FLAC, rclone) via winget
-- Folders + drive mappings (`subst I:`, `subst P:`, …)
-- Pipeline config (`rack_config.json`)
-- A pinnable `Fastrack.lnk` shortcut
-- A final "doctor" pass that confirms everything is healthy
+## 3. Use the selected project
 
-Safe to re-run any time. Press `Ctrl+C` at any prompt to bail.
+- **Find it again.** Press **Ctrl+K**, type `Bakery website` and select the project result. Press **Enter**.
+- **See available actions.** Right-click the project or press **Shift+Enter**. Press **Esc** to close the menu.
+- **Try the Sandbox.** Press **Shift+S** to open the Web sandbox. Press **Backspace** to return to the project.
 
-## 2. Launch the application (10 seconds)
+## 4. Try an invoice draft (optional)
 
-**Windows:** double-click `Fastrack.lnk` (or right-click → Pin to taskbar).
+[Set up Business](CONFIGURATION.md#business-and-invoices) if this is your first invoice. Return to **Web**,
+select **Bakery website** and press **Shift+C**. Check that the draft shows **Example Bakery** and the
+project name. You can stop here without issuing an invoice.
 
-**Any platform:**
-```bash
-python fastrack_hub.py
-```
+## If something looks different
 
-## 3. Use your first script (1 minute)
+- **No New project button?** Select **Web** in the sidebar. **Overview** shows work across categories, and **Sandbox** creates quick projects.
+- **Project missing from the list?** Clear the search and check the scope and status filters. **3** shows all scopes and **7** shows all statuses when you're outside a text field.
+- **A job failed?** Press **J** and click the job in the bottom bar to read its output.
 
-1. **Select a category** from the top tabs (Audio, Photo, Visual, Web, etc.)
-2. **Click a script** from the left sidebar
-3. **Click "Run Script"** at the bottom
-4. **Follow the prompts** in the script output area
-
-## Common first scripts
-
-### Create a new project folder
-
-1. Go to the relevant category (Audio DJ, Photo, Visual CG, …)
-2. Click "New [Category] Project"
-3. Choose a location when prompted
-4. Enter a project name
-5. Done — your folder structure is created
-
-### Backup MusicBee library
-
-1. **Audio** tab → **Backup MusicBee to OneDrive** → **Run Script**
-
-### Rename invoices
-
-1. **Business** tab → **Invoice Renamer** → **Run Script** → pick the folder
-
-## Customization
-
-### Change base paths
-
-Edit the values in `setup_config.json` and re-run `python install.py --step env`. See [CONFIGURATION.md](CONFIGURATION.md) for more.
-
-## Troubleshooting
-
-### Script won't run?
-- Check that the path in the script exists
-- Verify you have write permissions
-- Look at the output area for error messages
-
-### Missing dependencies?
-- Re-run `python install.py` — the doctor step lists exactly what is missing
-- Or just the Python piece: `python install_dependencies.py`
-- See [INSTALLATION.md](INSTALLATION.md) for manual install
-
-### Drive letters not mapping after reboot?
-- Re-run `python install.py --step env` — it writes a `HKCU\…\Run` entry so `subst` runs on login
-
-### Can't find a script?
-- Check it's in the correct category tab
-- Some scripts are in subcategories (expand the section)
-
-## Next steps
-
-- Read the full [README.md](../README.md)
-- Explore [CONFIGURATION.md](CONFIGURATION.md) for customization
-- Press **Ctrl+K** and a few letters to find or start anything
-- Press **F1** in the app to see every keyboard shortcut
-- Press **Ctrl+,** to open Settings (paths, dependencies, shortcut)
-
-## Help
-
-All scripts have descriptions. Hover or click to see what they do before running.
-
----
-
-**That's it. You're ready to use FastRack.**
+[Keyboard shortcuts](../SHORTCUTS.md) · [Configure FastRack](CONFIGURATION.md) · [Set up profile backups](PROFILE_BACKUP.md) · [Back to the README](../README.md)

@@ -1,7 +1,7 @@
 # Configuration Guide
 
-Almost everything is set inside FastRack, under **Settings**. The code only needs editing to add a
-tool or change what a category is.
+Open **Settings** with **Ctrl+,** (**⌘,** on a Mac). Start with [Paths](#base-paths) to choose
+where projects go, or [Sidebar](#names-icons-colors-and-order) to change how categories appear.
 
 ## Where settings are stored
 
@@ -18,38 +18,64 @@ Settings live in your profile folder, outside the repository:
 | `rack_config.json` | Paths, category folders, software defaults and other settings |
 | `pipeline_layout.json` | Your sidebar: order, names, icons, colors, removed items |
 | `config.json` | Arguments and environment variables per tool |
+| `global_invoice/config.json` | Company details and invoice settings for Business |
+| `startup_apps.json` | Apps to open at Windows sign-in and where to place their windows |
 
-`setup_config.json` in the repository folder describes the computer itself: drive mappings, folders to
-create and workstation apps. `install.py` and `setup_environment.py` read it. It also fills
-`rack_config.json` the first time FastRack starts on Windows; after that, change paths in Settings.
-See [INSTALLATION.md](INSTALLATION.md).
+`setup_config.json` in the repository folder describes drive mappings, folders to create and workstation
+apps. On Windows it can supply the initial values for `rack_config.json`. Use it for
+[workstation setup](INSTALLATION.md#full-workstation-setup) and change everyday paths in Settings.
 
-The profile is backed up daily; see [PROFILE_BACKUP.md](PROFILE_BACKUP.md).
+Check **Settings → General → Profile Backup** to see where daily backups go. If your work folder
+has no `_PIPELINE` directory, choose a backup folder to enable [profile backups](PROFILE_BACKUP.md).
+Back up your project files separately.
 
 ## Base paths
 
-**Settings > Paths** sets the active drive, active base, archive base and the software, hardware,
-launchers and bookkeeping folders. The table below them shows the folder each category gets.
+Under **Settings → Paths**, set **Active drive** to your project root and **Active folder** to its
+full path. If you have no mapped drive, use the same full path for both. Choose **Archive folder**
+for finished projects. Check the resulting paths under **Folder of each category**.
 
 A category's folder is the active drive (or archive base) plus a subfolder. To use a different
-subfolder, close FastRack and edit `categories` in `rack_config.json`:
+subfolder, close FastRack and edit `categories` in `rack_config.json`. This example shows the Audio entry inside the existing file.
 
 ```json
-"categories": {
-  "Audio": {
-    "work_subpath": "Audio",
-    "archive_subpath": "Audio"
+{
+  "categories": {
+    "Audio": {
+      "work_subpath": "Audio",
+      "archive_subpath": "Audio"
+    }
   }
 }
 ```
 
 ## Names, icons, colors and order
 
-**Settings > Pipeline** renames, recolors, reorders and removes the sidebar items. Renaming a category
+**Settings → Sidebar** lets you rename, recolor, reorder and remove sidebar items. Renaming a category
 never touches its folders or projects.
 
 The defaults are in `CATEGORIES` in [pipeline_categories.py](../modules/pipeline_categories.py). The
 colors of the dark theme itself are in [shared_colors.py](../modules/shared_colors.py).
+
+## Business and invoices
+
+Open **Business** with **Shift+B**. If you see **Business could not start** and the message says
+`config.json` is missing, follow these steps. The packages-only install skips this file.
+
+1. Open your [profile folder](#where-settings-are-stored) and create the `global_invoice` folder if needed.
+2. Copy the [invoice template](../modules/invoice_manager/core/config.json.example) into that folder
+   as `config.json`. Keep any existing file. The full installer's environment step normally creates it.
+3. Edit the company entries in the copy. Replace the sample name, address, tax and bank details before issuing invoices.
+4. Return to Business and press **F5** to reload. Select a client project in its category and press **Shift+C** to open Compose.
+
+## Windows startup apps
+
+Open **Settings → Startup apps** to choose programs, launch order, monitors, virtual desktops and
+window positions. **Another program…** adds an app outside the list. **From the old Startup folder…**
+imports shortcuts grouped by desktop.
+
+Use **Try it now** to launch the apps immediately. **Put windows in place** moves windows that are
+already open. To run the list at sign-in, enable **Open the apps below** and choose **Add it to Windows**.
 
 ## Adding Custom Scripts
 
