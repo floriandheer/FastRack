@@ -361,6 +361,35 @@ def test_the_ticked_playlists_as_a_preset(env, page, phone, monkeypatch):
     assert frame.also == [] and env.warnings == []
 
 
+def test_presets_of_the_traktor_tools(env, page, library, tmp_path, monkeypatch):
+    from tkinter import simpledialog
+    from qml_hub.music_tools import music_config, playlist_sync
+    monkeypatch.setattr(simpledialog, "askstring", lambda *_a, **_k: "Hyphen-V")
+    pc = nml(tmp_path / "pc/collection.nml", "C:", "/:Music/:DJ/:", ["a", "b"], {"1 Warm-up": ["a"], "2 Peak": ["b"]})
+    playlist_sync.ConfigManager().update_settings(collection_nml_path=str(pc), last_mode="export", mode_locked=False)
+    for tool, config in (("sync_playlists", music_config), ("traktor_playlist_sync", playlist_sync)):
+        saved = lambda: config.ConfigManager().settings.playlist_presets["Hyphen-V"]["playlists"]       # noqa: E731, B023
+        frame = page(tool)
+        buttons = lambda: [a[1] for a in frame.also]        # noqa: E731, B023
+        frame.tick("2 Peak")
+        assert buttons() == ["Save as preset\u2026"], "the built-in one can't be updated"
+        frame.pressAlso("preset")
+        page.ready(frame)
+        assert saved() == ["1 Warm-up"] == on(frame) and frame.now["preset"] == "Hyphen-V" and frame.result == "Saved as Hyphen-V"
+        assert "Hyphen-V" in next(o for o in frame.options if o["name"] == "preset")["choices"]
+        assert buttons() == ["Save as preset\u2026"], "nothing to update"
+        frame.tick("2 Peak")
+        assert words(env, "toolAlso-update") == "Update Hyphen-V"
+        frame.pressAlso("update")
+        page.ready(frame)
+        assert saved() == ["1 Warm-up", "2 Peak"] == on(frame) and frame.result == "Updated Hyphen-V" and len(buttons()) == 1
+        frame.put("side", "import")
+        page.ready(frame)
+        assert frame.also == []
+        env.hub.frames.leave()
+    assert env.warnings == []
+
+
 def test_music_into_a_folder(env, page, phone):
     out = phone.library / "out"
     phone.config(sync_target="local", music_destination_path=str(out), destination_path=str(out / "Playlists"), convert_to_opus=False)

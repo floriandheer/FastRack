@@ -169,6 +169,40 @@ class PlaylistPage(Frame):
             config.update_settings(active_preset=self.LAST)
             self.values["preset"] = self.LAST
 
+    def also_(self):
+        """Save what is ticked. Playlists are chosen on its first side only."""
+        now = self.values["preset"]
+        if self.values["side"] != self.SIDES[0][0] or not self.chosen:
+            return ()
+        update = now not in (self.DEFAULT, self.LAST) and set(self.chosen) != self.found.facts.get("usual")
+        return (*([("update", f"Update {now}", f"{now} gets what is ticked now")] if update else []),
+                ("preset", "Save as preset\u2026", "Keeps what is ticked now under a name, to choose at Playlists in the settings"))
+
+    def press(self, key):
+        from tkinter import messagebox, simpledialog
+        now = self.values["preset"]
+        if key == "update":
+            self._save(now, f"Updated {now}")
+            return
+        name = (simpledialog.askstring("Save as preset", "Name of the preset:", initialvalue="" if now in (self.DEFAULT, self.LAST) else now) or "").strip()
+        if not name:
+            return
+        if name in (self.DEFAULT, self.LAST):
+            messagebox.showerror("Save as preset", f"FastRack uses the name '{name}' itself. Choose another one.")
+            return
+        if name in self.saved.playlist_presets and not messagebox.askyesno("Save as preset", f"There is a preset '{name}' already. Replace it with what is ticked now?"):
+            return
+        self._save(name, f"Saved as {name}")
+
+    def _save(self, name, said):
+        config = self.TOOL.ConfigManager()
+        config.settings.playlist_presets[name] = {"playlists": self.chosen, "mode": "include"}
+        config.update_settings(active_preset=name)
+        self.values["preset"] = name
+        self._said = (said, "good")
+        self.turned.emit()          # it's in the list of presets
+        self.refresh()
+
 
 def _read_itunes(path):
     playlists = playlists_in(ET.parse(path).getroot())
@@ -182,7 +216,7 @@ class MusicSync(PlaylistPage):
     """The songs of your playlists from the music library to the DJ Library that Traktor reads, or such a DJ Library from elsewhere."""
     TOOL, LAST, DEFAULT = music_config, music_config.LAST_PRESET_NAME, music_config.DEFAULT_PRESET_NAME
     SIDES = (("export", "Export", "From your music library to the DJ Library"), ("import", "Import", "A DJ Library that was made elsewhere, into yours"))
-    MORE = "Presets, new songs per playlist, and playlists with missing files, in the tool's own window"
+    MORE = "Deleting presets, new songs per playlist, and playlists with missing files, in the tool's own window"
     WATCH = 3000
     LOCK = DriveSync.LOCK
 
@@ -317,7 +351,7 @@ class PlaylistSync(PlaylistPage):
     """Playlists out of Traktor into a file, and such a file into the Traktor of another computer."""
     TOOL, LAST, DEFAULT = playlist_sync, playlist_sync.LAST_PRESET_NAME, playlist_sync.DEFAULT_PRESET_NAME
     SIDES = (("export", "Export", "Out of Traktor, for another computer"), ("import", "Import", "From another computer into this Traktor"))
-    MORE = "Presets, and where the songs are on this computer, in the tool's own window"
+    MORE = "Deleting presets, and where the songs are on this computer, in the tool's own window"
     WATCH = 3000
     NML = (("Traktor", "*.nml"),)
 
@@ -576,31 +610,6 @@ class PowerAmp(PlaylistPage):
         super().keep(name)
         if name in ("sync_target", "convert_to_opus"):
             self.turned.emit()
-
-    def also_(self):
-        if self.values["side"] != "music" or not self.chosen:
-            return ()
-        return (("preset", "Save as preset\u2026", "Keeps what is ticked now under a name, to choose at Playlists in the settings"),)
-
-    def press(self, key):
-        from tkinter import messagebox, simpledialog
-        chosen, now = self.chosen, self.values["preset"]
-        name = (simpledialog.askstring("Save as preset", "Name of the preset:", initialvalue="" if now in (self.DEFAULT, self.LAST) else now) or "").strip()
-        if not name:
-            return
-        if name in (self.DEFAULT, self.LAST):
-            messagebox.showerror("Save as preset", f"FastRack uses the name '{name}' itself. Choose another one.")
-            return
-        config = poweramp.ConfigManager()
-        presets = config.settings.playlist_presets
-        if name in presets and not messagebox.askyesno("Save as preset", f"There is a preset '{name}' already. Replace it with what is ticked now?"):
-            return
-        presets[name] = {"playlists": chosen, "mode": "include"}
-        config.update_settings(active_preset=name)
-        self.values["preset"] = name
-        self._said = (f"Saved as {name}", "good")
-        self.turned.emit()          # it's in the list of presets
-        self.refresh()
 
     def _folder(self, values):
         side = values["side"]

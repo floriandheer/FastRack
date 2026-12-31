@@ -5,6 +5,13 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.34.0] - 2026-12-31
+
+### Added
+- **Save the ticked playlists as a preset on the pages of Traktor Music Sync and Traktor Playlist Sync**, with *Save as preset…* beside
+  the green button, as Sync to PowerAmp has.
+- **Update a preset with one click.** Choose a preset and tick other playlists, and an *Update* button with its name shows. On all three pages.
+
 ## [0.33.0] - 2026-12-30
 
 ### Added
