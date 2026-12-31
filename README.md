@@ -4,14 +4,6 @@ FastRack is a desktop app for managing creative projects, from the first folder 
 
 [Install FastRack](#install-fastrack) · [Create your first project](docs/QUICK_START.md) · [Keyboard shortcuts](SHORTCUTS.md) · [What's new](CHANGELOG.md)
 
-## Your project comes along
-
-Once you've [set up Business](docs/CONFIGURATION.md#business-and-invoices), select **Bakery website** in **Web** and press **Shift+C**. FastRack opens an invoice draft with the client and project name filled in.
-
-<img src="docs/project-comes-along.png" width="640" alt="Bakery website selected in Web, followed by the invoice draft with the same client and project name">
-
-The same selection carries over to **Sandbox**, where you can work on ideas in the project's category. Press **Shift+S** to go there and **Backspace** to return to the project.
-
 ## Install FastRack
 
 You'll need [Python](https://www.python.org/downloads/) with pip and Tkinter, plus [Git](https://git-scm.com/downloads) to clone the repository. Python 3.13 is a good starting point.
@@ -39,7 +31,7 @@ See the [installation guide](docs/INSTALLATION.md) for virtual environments, pla
 
 FastRack selects the new project. Its panel shows what to do next. Right-click the project for more actions.
 
-[Follow the Bakery website walkthrough](docs/QUICK_START.md) to see the folders FastRack creates and try the invoice shortcut.
+[Follow the quick start](docs/QUICK_START.md) to create a sample project and explore its folders.
 
 ## What can I do with FastRack?
 

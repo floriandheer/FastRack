@@ -41,13 +41,16 @@ This is part of the folder tree. The software you select can add more folders.
 
 - **Find it again.** Press **Ctrl+K**, type `Bakery website` and select the project result. Press **Enter**.
 - **See available actions.** Right-click the project or press **Shift+Enter**. Press **Esc** to close the menu.
-- **Try the Sandbox.** Press **Shift+S** to open the Web sandbox. Press **Backspace** to return to the project.
+- **Try the Sandbox.** Press **Shift+S**. FastRack opens the Web sandbox because your selected project is in **Web**. Press **Backspace** to return to **Bakery website**.
 
 ## 4. Try an invoice draft (optional)
 
-[Set up Business](CONFIGURATION.md#business-and-invoices) if this is your first invoice. Return to **Web**,
-select **Bakery website** and press **Shift+C**. Check that the draft shows **Example Bakery** and the
-project name. You can stop here without issuing an invoice.
+[Set up Business](CONFIGURATION.md#business-and-invoices) if this is your first invoice. In **Web**,
+select **Bakery website** and press **Shift+C**. FastRack fills in the client and project name for you.
+
+<img src="project-comes-along.png" width="640" alt="Bakery website selected in Web, followed by the invoice draft with the same client and project name">
+
+Check that your draft shows **Example Bakery** and **Bakery website**. You can stop here without issuing an invoice.
 
 ## If something looks different
 
