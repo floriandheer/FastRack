@@ -217,7 +217,7 @@ def drive(env, library):
     Path(drive_sync.CONFIG_FILE).unlink(missing_ok=True)
 
 
-def test_after_the_songs_on_to_the_drive(env, page, drive):
+def test_after_the_songs_on_to_the_drive(env, page, drive, library):
     frame = page("sync_playlists")
     buttons = lambda: [a[1] for a in frame.also]        # noqa: E731
     assert words(env, "toolGo") == "Export 2 playlists"
@@ -237,12 +237,52 @@ def test_after_the_songs_on_to_the_drive(env, page, drive):
     assert len(Program.started) == count + 1 and frame.running and "Export 1 playlist" not in buttons()
     done(frame, page)
     key(env, Qt.Key_R)
-    there = env.hub.frames.current
-    page.ready(there)
-    assert words(env, "toolTitle") == "Traktor Drive Sync" and there.now["side"] == "export" and words(env, "toolGo") == "Export 2 songs"
-    assert len(Program.started) == count + 1, "you see what will be copied first"
-    key(env, Qt.Key_R)
-    assert len(Program.started) == count + 2 and "DriveSync" in " ".join(Program.started[-1].command) and env.warnings == []
+    assert len(Program.started) == count + 2 and "DriveSync" in " ".join(Program.started[-1].command), "it starts at once"
+    assert env.hub.frames.current is frame and words(env, "toolGo") == "Export 1 playlist", "and you stay where you are"
+    assert [j.title for j in env.hub.jobs.shown] == ["Traktor Drive Sync"] and env.hub.jobs.shown[0].state_ == "running"
+    code, told, err = script(Program.started[-1])
+    assert code == 0 and told["result"].startswith("2 copied"), err
+    assert sorted(p.name for p in (library / "drive/DJ Transfer/DJ Library").iterdir()) == ["A.flac", "B.flac"], "out, though its last time was in"
+    Program.started[-1].finish()
+    until(lambda: not env.hub.jobs.running)
+    assert env.warnings == []
+
+
+def test_on_to_the_drive_with_a_doubt(env, page, drive, library):
+    """Nobody saw what it will do, so it starts only when nothing is odd."""
+    from qml_hub.music_tools import DRIVE_SYNC, MusicSync
+    after = MusicSync.next_("export")
+    there = library / "drive/DJ Transfer/DJ Library"
+    files(there, **{f"old{i}_dot_flac": 1 for i in range(40)})
+    drive(export_prune=True)
+    env.hub.frames.follow(after)
+    code, told, _err = script(Program.started[-1])
+    assert code == 1 and "most of the drive" in told["why"] and len(list(there.iterdir())) == 40, "nothing is deleted"
+    Program.started[-1].say(window=told["window"], why=told["why"])
+    Program.started[-1].finish()
+    until(lambda: env.hub.frames.current is not None)
+    frame = env.hub.frames.current
+    page.ready(frame)
+    assert frame.ref == DRIVE_SYNC and frame.now["side"] == "export" and "most of the drive" in frame.says and frame.warns
+    assert words(env, "toolGo") == "Export 2 songs, delete 40", "here you can go on"
+    env.hub.frames.leave()
+
+    drive(export_prune=False, export_bundle=str(library / "unplugged/DJ Transfer"))
+    env.hub.frames.follow(after)
+    code, told, _err = script(Program.started[-1])
+    assert code == 1 and "Connect the drive" in told["problem"] and not (library / "unplugged").exists()
+    Program.started[-1].say(problem=told["problem"])
+    Program.started[-1].code = 1
+    Program.started[-1]._came()
+    until(lambda: not env.hub.jobs.running)
+    [job] = [j for j in env.hub.jobs.shown if j.title == "Traktor Drive Sync"]
+    assert job.state_ == "failed" and env.hub.frames.current is None
+    count = len(Program.started)
+    env.hub.jobs.again(job.id)
+    assert len(Program.started) == count + 1 and env.hub.frames.current is None, "once it's connected"
+    Program.started[-1].finish()
+    until(lambda: not env.hub.jobs.running)
+    assert env.warnings == []
 
 
 def test_no_drive_after_an_export_it_does_not_take(env, page, drive, library):
@@ -268,9 +308,9 @@ def test_after_the_playlists_on_to_the_drive(env, page, drive, tmp_path):
     done(frame, page)
     assert frame.green == "Sync to drive"
     frame.go()
-    there = next(f for f in env.hub.frames.open_ones if f is not frame)
-    page.ready(there)
-    assert there.title == "Traktor Drive Sync" and there.popped and there.now["side"] == "export" and env.warnings == []
+    assert "DriveSync" in " ".join(Program.started[-1].command) and env.hub.frames.open_ones == [frame] and env.warnings == []
+    Program.started[-1].finish()
+    until(lambda: not env.hub.jobs.running)
 
 
 def test_one_click_offers_the_drive_in_the_bar(env, page, drive, monkeypatch):
@@ -301,10 +341,12 @@ def test_one_click_offers_the_drive_in_the_bar(env, page, drive, monkeypatch):
     env.hub.select("PHOTO", False)
     count = len(Program.started)
     click(env, button())
-    there = env.hub.frames.current
-    page.ready(there)
-    assert there.title == "Traktor Drive Sync" and there.now["side"] == "export" and len(Program.started) == count
-    assert button() is None and env.hub.jobs.shown == [] and env.warnings == []
+    assert len(Program.started) == count + 1 and "DriveSync" in " ".join(Program.started[-1].command) and env.hub.frames.current is None
+    assert button() is None and [j.title for j in env.hub.jobs.shown] == ["Traktor Drive Sync"] and env.warnings == []
+    Program.started[-1].say(done=3, total=10, text="")
+    assert env.hub.jobs.shown[0].words == "3 of 10"
+    Program.started[-1].finish()
+    until(lambda: not env.hub.jobs.running)
     one_click()
     assert button() is not None
     env.hub.runTool(next(i for i, t in enumerate(env.hub.tools) if t["key"] == "traktor_drive_sync"), False)

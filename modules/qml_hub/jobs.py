@@ -133,7 +133,7 @@ class Job(QObject):
     text = Property(str, lambda s: s.words, notify=changed)
     part = Property(float, lambda s: s.part_, notify=changed)           # 0 to 1, -1: not known
     address = Property(str, lambda s: s.address_, notify=changed)
-    next = Property(str, lambda s: s.next_[0] if s.next_ else "", notify=changed)       # a button, to the tool that comes after it
+    next = Property(str, lambda s: s.next_[0] if s.next_ else "", notify=changed)       # a button: start the tool that comes after it
     took = Property(float, lambda s: s.took_, notify=changed)           # seconds
     lastLine = Property(str, lambda s: s.log_.rows[-1]["line"].strip() if s.log_.rows else "", notify=changed)
 
@@ -143,7 +143,7 @@ class Jobs(QObject):
     currentChanged = Signal()   # the one the panel shows
     showAsked = Signal()        # open the panel
     ended = Signal(QObject)
-    followAsked = Signal(object)        # open the tool that comes after it: what Frame.next_() gave
+    followAsked = Signal(object)        # start the tool that comes after it: what Frame.next_() gave
     _came = Signal()
 
     STAYS = 10_000              # ms that a success stays in the bar
@@ -306,22 +306,17 @@ class Jobs(QObject):
 
     @Slot(str)
     def follow(self, job_id):
-        """To the tool that comes after it."""
+        """Start the tool that comes after it."""
         job = self._by_id(job_id)
         if job is not None and job.next_:
             self.followAsked.emit(job.next_)
 
     def _drop(self, key):
-        """You are at the tool with this key, so nothing in the bar has to offer it any more."""
+        """The tool with this key starts, so nothing in the bar has to offer it any more."""
         for job in self._all:
             if job.next_ and "/".join(job.next_[1]) == key:
                 job.in_bar = False
                 job.offer(None)
-
-    def followed(self, ref):
-        self._drop("/".join(ref))
-        self._forget()
-        self.changed.emit()
 
     @Slot(str)
     def again(self, job_id):

@@ -45,6 +45,17 @@ def many(n, what):
     return f"{n} {what}" + ("" if n == 1 else "s")
 
 
+def size(count):
+    """1234567 as "1.2 MB"."""
+    for unit in ("bytes", "KB", "MB"):
+        if count < 1000:
+            break
+        count /= 1000
+    else:
+        unit = "GB"
+    return f"{count:.0f} {unit}" if unit == "bytes" or count >= 100 else f"{count:.1f} {unit}"
+
+
 def plain(line):
     """What a program prints, without its codes for colours."""
     return COLOURS.sub("", line)

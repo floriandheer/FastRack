@@ -9,9 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - **From Traktor Music Sync or Traktor Playlist Sync straight on to the drive.** After an export that went well, the green button on their
-  page is *Sync to drive*. It opens Traktor Drive Sync on its *Export* side, which shows what will be copied. Exporting once more is the
-  smaller button beside it, and choosing other playlists or settings makes it the green one again. Traktor Drive Sync by itself still
-  only does the drive.
+  page is *Sync to drive*. It starts the export of Traktor Drive Sync at once, with the settings of the last time, and the bar at the
+  bottom shows how far it is. Its page opens only when the songs may not fit or most of the drive would be deleted. Exporting once more
+  is the smaller button beside it, and choosing other playlists or settings makes it the green one again. Traktor Drive Sync by itself
+  still only does the drive.
 - **The same button in the bar at the bottom**, for one click on the name of one of these two, and in the panel of the job (J). It stays there
   until you use it, click it away or start Traktor Drive Sync.
 

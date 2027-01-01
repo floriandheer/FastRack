@@ -16,6 +16,7 @@ with the saved settings.
 
 import argparse
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -203,7 +204,24 @@ def _tell_hub(music, also="") -> None:
                       + also, attention=music.errors > 0)
 
 
-def run_headless_export(config_manager) -> bool:
+def doubt(copies, gone, same: int, to: str) -> str:
+    """Why you may not want this after all, or "". copies, gone, same: what bundle.plan_folder() says. to: the folder they go to."""
+    total, disk = sum(count for _path, count, _old in copies), to
+    while disk and not os.path.isdir(disk) and os.path.dirname(disk) != disk:
+        disk = os.path.dirname(disk)
+    try:
+        free = shutil.disk_usage(disk).free
+    except OSError:
+        free = None
+    if free is not None and free < total:           # a newer version needs its own room only: this can be a little too careful
+        return f"That may not fit: {shared_job.size(free)} is free"
+    if len(gone) > 25 and len(gone) > same:
+        return "That is most of the drive: is the DJ Library the right one?"
+    return ""
+
+
+def run_headless_export(config_manager, unseen: bool = False) -> bool:
+    """unseen: nobody saw on the page what this will do, so it opens that first when there is a doubt()."""
     settings = config_manager.settings
     settings.export_bundle = settings.export_bundle or default_bundle_dir()
     if not settings.export_bundle:
@@ -213,9 +231,21 @@ def run_headless_export(config_manager) -> bool:
     drive = os.path.splitdrive(settings.export_bundle)[0]
     if drive and not os.path.isdir(drive + os.sep):
         logger.error(f"Export: drive {drive} isn't connected.")
+        shared_job.problem(f"Drive {drive} isn't connected. Connect it, then run this again")
+        return False
+    if unseen and not os.path.isdir(settings.export_bundle) and not os.path.isdir(os.path.dirname(settings.export_bundle)):
+        logger.error(f"Export: {settings.export_bundle} isn't there.")          # a Mac would make a folder in place of the drive
+        shared_job.problem(f"{settings.export_bundle} isn't there. Connect the drive, then run this again")
         return False
     shared_job.on_stop(seconds=30)
     try:
+        if unseen:
+            music = os.path.join(settings.export_bundle, bundle.MUSIC_SUBFOLDER)
+            why = doubt(*bundle.plan_folder(settings.export_library, music, prune=settings.export_prune), settings.export_bundle)
+            if why:
+                logger.warning(f"Export: {why}")
+                shared_job.needs_window(why)
+                return False
         result, with_playlists = run_export(settings, logger.info)
     except shared_job.Stopped:
         logger.info("Stopped. What was copied stays on the drive; the next export does the rest.")
@@ -270,6 +300,8 @@ def run_headless(args=None) -> bool:
 def run_order(wanted) -> int:
     """What the tool's page in FastRack asks for (qml_hub/music_tools.py). It has saved the settings already."""
     config_manager = ConfigManager()
+    if wanted.get("unseen"):            # the button "Sync to drive" after another tool: with the settings of the last time
+        return 0 if run_headless_export(config_manager, unseen=True) else 1
     setattr(config_manager.settings, f"{wanted['side']}_bundle", wanted["bundle"])
     run = run_headless_import if wanted["side"] == "import" else run_headless_export
     return 0 if run(config_manager) else 1

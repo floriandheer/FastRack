@@ -70,7 +70,7 @@ Row {
                 MouseArea {
                     id: nextArea
                     anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
-                    onEntered: bar.hub.set_hint("Shows what will be copied first")
+                    onEntered: bar.hub.set_hint("Starts at once, with the settings of the last time")
                     onExited: bar.hub.set_hint("")
                     onClicked: { bar.hub.set_hint(""); bar.hub.jobs.follow(chip.job.id) }
                 }
