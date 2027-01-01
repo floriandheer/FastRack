@@ -1,8 +1,8 @@
 """Notes: plain text files with Markdown marks, the same for a project and for a sandbox file.
 
 A project's note is Project_Notes.txt, next to its Project_Details.txt. The text on disk is what you typed, so any program can open
-it: ``**fat**``, ``*cursive*``, ``~~struck out~~``, ``# heading``, ``- list`` and ``- [ ] to do``. The functions below the files find
-those marks and say what a button changes. No UI: the box is NoteBox.qml, with qml_hub/notes.py.
+it: ``**fat**``, ``*cursive*``, ``~~struck out~~``, ``# heading``, ``- list``, ``- [ ] to do``, a web address, mail address or
+folder as it is, and ``[name](address)``. The functions below the files find those marks and say what a button changes. No UI: the box is NoteBox.qml, with qml_hub/notes.py.
 
 Positions are Qt's: it counts an emoji as two. units() gives a text in which Python counts the same way.
 """
@@ -88,11 +88,24 @@ KIND = {"**": "bold", "__": "bold", "*": "italic", "_": "italic", "~~": "strike"
 # What a line can start with: a heading, a box to tick, a list, a numbered list.
 PREFIX = re.compile(r"^([ \t]*)(#{1,6} |[-*+] \[[ xX]\] |[-*+] |\d{1,4}[.)] )?")
 LINES = {"heading": "# ", "list": "- ", "task": "- [ ] "}
+# An address ends before the full stop or the bracket of the sentence around it, but may have a pair of ( ) in it, as Wikipedia's do.
+_PAIR = r"\([^\s<>()]*\)"
+_WEB = rf"(?i:https?://|www\.)(?:{_PAIR}|[^\s<>()\"`])*(?:{_PAIR}|[^\s<>()\"`.,:;!?'*_~\]}}|\u2019\u201d\u2026])"
+_MAIL = r"[\w.+-]+@[\w-]+(?:\.[\w-]+)*\.\w{2,}"
+# A folder: P:\Work, \\NAS\music, ~/Music, /Users/..., /Volumes/... A space may be in it, but as it is written only before a further
+# \ or /: what comes after the last one can be the rest of the sentence, and paths() finds out. Between " " it is clear.
+_ROOT = r"(?:[A-Za-z]:[\\/]|\\\\(?=\w)|~/|/(?:Users|Volumes)/)"
+_NAME = r"[^\\/:*?\"<>|`]"
+_LAST = r"(?:[^\s\\/:*?\"<>|`]*[^\s\\/:*?\"<>|`.,;!')\]}\u2019\u201d\u2026])?"
+_FOLDER = rf"(?:(?:[A-Za-z]:\\|\\\\(?=\w))(?:{_NAME}+\\)*{_LAST}|(?:[A-Za-z]:/|~/|/(?:Users|Volumes)/)(?:{_NAME}+/)*{_LAST})"
 _SPAN = re.compile(r"(?P<code>`)(?P<c>[^`]+)`"
                    r"|(?P<bold>\*\*|(?<!\w)__)(?=\S)(?P<b>.+?)(?<=\S)(?P=bold)(?!\*(?!\*)|(?<=_)\w)"
                    r"|(?P<strike>~~)(?=\S)(?P<s>.+?)(?<=\S)~~"
                    r"|(?<![\w*])(?P<star>\*)(?![\s*])(?P<i>.+?)(?<![\s*])\*(?![\w*])"
-                   r"|(?<![\w_])(?P<low>_)(?![\s_])(?P<u>.+?)(?<![\s_])_(?![\w_])")
+                   r"|(?<![\w_])(?P<low>_)(?![\s_])(?P<u>.+?)(?<![\s_])_(?![\w_])"
+                   rf"|(?<!!)\[(?P<name>[^\[\]]+)\]\((?P<to>{_WEB}|(?:mailto:)?{_MAIL}|{_ROOT}(?:\([^()<>|\"]*\)|[^()<>|\"])*)\)"
+                   rf"|\"(?P<quoted>{_ROOT}[^<>|\"]*)\"|(?<![\w@~./\\:-])(?P<folder>{_FOLDER})"
+                   rf"|(?<![\w@./-])(?P<web>{_WEB})|(?<![\w.+-])(?P<mail>{_MAIL})")
 
 Edit = Tuple[int, int, str]             # at, how many characters go, what comes in their place
 
@@ -103,6 +116,8 @@ class Span(NamedTuple):
     inner: int
     inner_end: int
     end: int
+    address: str = ""                   # of a link
+    tail: str = ""                      # of a folder: the rest of the line, which may be a part of its name
 
 
 def units(text: str) -> str:
@@ -114,15 +129,49 @@ def units(text: str) -> str:
 
 
 def spans(line: str, offset: int = 0) -> List[Span]:
-    """What is fat, cursive, struck out or code in one line, also within each other."""
+    """What is fat, cursive, struck out, code or a link in one line, also within each other."""
     out = []
     for m in _SPAN.finditer(line):
+        group = next((g for g in ("name", "web", "mail", "quoted", "folder") if m.group(g)), "")
+        if group:
+            start, end = m.span(group)
+            first, last = m.span() if group == "name" else (start, end)
+            out.append(Span("link", offset + first, offset + start, offset + end, offset + last, _address(m.group("to") or m.group(group)),
+                            line[end:] if group == "folder" else ""))
+            if group == "name":
+                out += [s for s in spans(m.group(group), offset + start) if s.kind != "link"]
+            continue
         mark = next(filter(None, m.group("code", "bold", "strike", "star", "low")))
         inner = next(g for g in ("c", "b", "s", "i", "u") if m.group(g) is not None)
         out.append(Span(KIND[mark], offset + m.start(), offset + m.start(inner), offset + m.end(inner), offset + m.end()))
         if mark != "`":
             out += spans(m.group(inner), offset + m.start(inner))
     return out
+
+
+def _address(written: str) -> str:
+    """What the browser or the mail program gets."""
+    if re.match(r"(?i)https?://|mailto:", written) or is_folder(written):
+        return written
+    return ("https://" if written[:4].lower() == "www." else "mailto:") + written
+
+
+def is_folder(address: str) -> bool:
+    return bool(re.match(_ROOT, address))
+
+
+def paths(address: str, tail: str = "") -> List[str]:
+    """What a written folder can be, the longest first: with the words behind it, or without the last ones."""
+    whole = address + tail
+    cuts = [whole[:m.start()] for m in re.finditer(r"\s+|$", whole)][::-1] if tail else [address]
+    return list(dict.fromkeys(p for cut in cuts for p in (cut.rstrip(), cut.rstrip(" .,;:!?')]}*_~")) if is_folder(p)))
+
+
+def link_at(text: str, position: int) -> List[str]:
+    """[address, tail] of the link that the character at this position belongs to, or []."""
+    offset, line = next(iter(_lines(units(text), position, position)))
+    found = next(([s.address, s.tail] for s in spans(line, offset) if s.kind == "link" and s.start <= position < s.end), [])
+    return [part.encode("utf-16-le", "surrogatepass").decode("utf-16-le", "replace") for part in found]
 
 
 def line_kind(line: str) -> str:
@@ -199,7 +248,7 @@ def _toggle_marks(text: str, start: int, end: int, mark: str) -> List[Edit]:
         a, b = max(start - offset, 0), min(end - offset, len(line))
         found = [s for s in spans(line, offset) if s.kind == kind]
         if start == end:
-            a, b = _word(line, a)
+            a, b = next(((s.start, s.end) for s in spans(line) if s.kind == "link" and s.start <= a <= s.end), None) or _word(line, a)
             around = [s for s in found if s.start <= start <= s.end]
             if a == b and not around:
                 return [(start, 0, mark * 2)]

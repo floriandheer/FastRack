@@ -114,6 +114,67 @@ def press_at(env, x, y):
     QTest.qWait(30)
 
 
+def test_a_click_on_a_link_opens_it(env, monkeypatch):
+    opened = []
+    monkeypatch.setattr("webbrowser.open", lambda address: opened.append(address) or True)
+    project = make(env, name="Linked")
+    text = "see www.a.be\n[the site](https://b.com/long/way/to/it) too\n- [ ] me@x.com"
+    file_of(project).write_text(text + "\n")
+    env.tracker.refresh_progress()
+    until(lambda: area(env).property("text") == text)
+    box = ready(env)
+
+    def place(word, along=2):
+        rect = box.positionToRectangle(text.index(word) + along)
+        return box.mapToScene(rect.center())
+
+    for word, address in (("www", "https://www.a.be"), ("the site", "https://b.com/long/way/to/it"), ("me@", "mailto:me@x.com")):
+        at = place(word)
+        press_at(env, at.x() + 1, at.y())
+        assert opened.pop() == address and not opened, word
+    env.window.metaObject().invokeMethod(env.window, "home")
+    QTest.qWait(30)
+    for at in (place("see", 1), place("too", 1), place("www.a.be", 8) + QPoint(40, 0)):        # the words around it, and right of the line
+        press_at(env, at.x(), at.y())
+    assert opened == [] and box.property("activeFocus") and box.property("text") == text
+    at = place("[ ]", 1)
+    press_at(env, at.x(), at.y())
+    assert opened == [] and box.property("text").endswith("- [x] me@x.com")
+    at = place("www")
+    QTest.mouseMove(env.window, QPoint(int(at.x()) + 1, int(at.y())))
+    until(lambda: env.hub.hint == "https://www.a.be")
+    QTest.mouseMove(env.window, QPoint(5, 5))
+    until(lambda: env.hub.hint == "")
+
+
+def test_a_click_on_a_folder_opens_it(env, monkeypatch, tmp_path):
+    import qml_hub.notes as there
+    opened = []
+    monkeypatch.setattr(there, "open_path", lambda path: opened.append(("open", path)) or True)
+    monkeypatch.setattr(there, "reveal_path", lambda path: opened.append(("show", path)) or True)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    (tmp_path / "My rig").mkdir()
+    (tmp_path / "My rig" / "run.bat").write_text("")
+    project = make(env, name="Foldered")
+    text = "~/My rig is where it is\n~/My rig/run.bat\n~/gone"
+    file_of(project).write_text(text + "\n")
+    env.tracker.refresh_progress()
+    until(lambda: area(env).property("text") == text)
+    box = ready(env)
+    for at, expected in ((3, ("open", "My rig")), (28, ("show", "My rig/run.bat"))):
+        spot = box.mapToScene(box.positionToRectangle(at).center())
+        press_at(env, spot.x() + 1, spot.y())
+        until(lambda: opened)
+        how, path = opened.pop()
+        assert (how, Path(path)) == (expected[0], tmp_path / expected[1])
+    assert there.find_folder("~/gone") == ("", "~/gone")
+    monkeypatch.setattr(there.shared_nas, "_answers", lambda host, port: False)
+    assert there.find_folder(r"\\NAS\music") == ("", r"\\NAS\music")
+    monkeypatch.setattr(there.shared_nas, "_answers", lambda host, port: True)
+    assert there.find_folder(r"\\NAS")[0] == "nas"
+
+
 def test_a_click_next_to_the_box_leaves_it(env):
     project = make(env, name="Left")
     box, note = ready(env), env.window.findChild(QObject, "projectNote")

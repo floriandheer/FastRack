@@ -5,6 +5,20 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.37.0] - 2027-01-01
+
+### Added
+- **Links in notes are clickable.** A web address (`https://...` or `www....`) or a mail address in the notes box is blue and underlined, and
+  a click opens it in your browser or mail program. `[the name](https://...)` shows only the name. While the mouse is on a link, the line
+  at the bottom says where it goes. It works in the notes of projects and of sandbox files. To change a link, click beside it and
+  use the arrow keys.
+- **So are folders**: `P:\Work`, `\\NAS\music`, `~/Music`, `/Users/...` and `/Volumes/...` open in Explorer or Finder. A file is shown in
+  its folder. With a space in the last name only its first word is underlined, but the click finds the whole folder. Put it between `"` and
+  all of it is.
+
+### Fixed
+- Bold, italic and strikethrough leave an address in a note whole: underscores in it no longer disappear, and the buttons mark all of it.
+
 ## [0.36.0] - 2027-01-01
 
 ### Added

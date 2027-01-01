@@ -121,7 +121,22 @@ Item {
             onCursorPositionChanged: looking.restart()
             onSelectedTextChanged: looking.restart()
             onActiveFocusChanged: { if (!activeFocus) box.flush(); box.look() }
-            onReleased: e => { if (!readOnly && selectionStart === selectionEnd) box.style.tick(positionAt(e.x, e.y)) }
+            // A click on a link opens it. Which one is known when the button goes down: in the line you come in, the marks show and the text moves.
+            property var pressed: null
+            function linkAt(x, y) { return box.style.linkAt(x - leftPadding, y - topPadding) }
+            onPressed: e => pressed = e.button === Qt.LeftButton && !(e.modifiers & Qt.ShiftModifier) ? { link: linkAt(e.x, e.y), x: e.x, y: e.y } : null
+            onReleased: e => {
+                const from = pressed
+                pressed = null
+                if (from && from.link.length && Math.abs(e.x - from.x) < 4 && Math.abs(e.y - from.y) < 4) { deselect(); box.hub.notes.openLink(from.link[0], from.link[1]) }
+                else if (!readOnly && selectionStart === selectionEnd) box.style.tick(positionAt(e.x, e.y))
+            }
+            HoverHandler {
+                id: pointer
+                readonly property string link: hovered ? area.linkAt(point.position.x, point.position.y)[0] || "" : ""
+                cursorShape: link ? Qt.PointingHandCursor : Qt.IBeamCursor
+                onLinkChanged: box.hub.set_hint(link)
+            }
             function kindOf(e) {
                 if (!(e.modifiers & Qt.ControlModifier) || e.modifiers & Qt.AltModifier) return ""
                 const shift = !!(e.modifiers & Qt.ShiftModifier)

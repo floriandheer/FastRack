@@ -99,3 +99,39 @@ def test_a_note_is_not_published(tmp_path):
     assert "Project_Notes" not in manager.build_upload_script(login, str(tmp_path), "/site")
     notes.save(tmp_path / "Project_Notes.txt", "call them")
     assert '-filemask="|Project_Notes*.txt"' in manager.build_upload_script(login, str(tmp_path), "/site")
+
+
+@pytest.mark.parametrize("line, shown, address", [
+    ("see https://a.com/x_y_z, ok", "https://a.com/x_y_z", "https://a.com/x_y_z"),
+    ("(https://en.wikipedia.org/wiki/Rack_(x)).", "https://en.wikipedia.org/wiki/Rack_(x)", "https://en.wikipedia.org/wiki/Rack_(x)"),
+    ("**https://a.com/_b_/**", "https://a.com/_b_/", "https://a.com/_b_/"),
+    ("- [ ] \U0001f600 www.a.be!", "www.a.be", "https://www.a.be"),
+    ("mail me@x.com.", "me@x.com", "mailto:me@x.com"),
+    ("[the site](https://a.com)", "the site", "https://a.com"),
+    ("`https://a.com`", None, None),
+    (r"in P:\Hardware, and", r"P:\Hardware", r"P:\Hardware"),
+    (r"D:\_work\_old_\My things\x. Or", r"D:\_work\_old_\My things\x", r"D:\_work\_old_\My things\x"),
+    (r"**\\NAS\music** or I:\ ", r"\\NAS\music", r"\\NAS\music"),
+    ('see "P:\\My things" now', r"P:\My things", r"P:\My things"),
+    (r"[rack](P:\My rack (2))", "rack", r"P:\My rack (2)"),
+    ("~/Music/Sets/2027", "~/Music/Sets/2027", "~/Music/Sets/2027"),
+    ("and/or 1/2 a:b C: x:/", "x:/", "x:/"),
+    ("[no](javascript:x) and www. and foo@bar and notes.txt", None, None),
+])
+def test_links(line, shown, address):
+    line = notes.units(line)
+    links = [(line[s.inner:s.inner_end], s.address) for s in notes.spans(line) if s.kind == "link"]
+    assert links[:1] == ([(shown, address)] if shown else [])
+
+
+def test_what_a_folder_can_be():
+    address, tail = notes.link_at(r"- P:\My things (new), for the rig", 4)
+    assert address == r"P:\My" and notes.paths(address, tail)[-3:] == [r"P:\My things (new", r"P:\My things", r"P:\My"]
+    assert notes.paths(r"P:\My things") == [r"P:\My things"]
+
+
+def test_the_link_at_a_place_and_fat_goes_around_it():
+    text = "one\na https://a.com b"
+    assert [notes.link_at(text, i) for i in (5, 6, 18, 19)] == [[], ["https://a.com", ""], ["https://a.com", ""], []]
+    edits, _start, _end = notes.toggle(text, 10, 10, "bold")
+    assert edits == [(6, 0, "**"), (19, 0, "**")]
