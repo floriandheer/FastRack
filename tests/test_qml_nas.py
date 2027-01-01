@@ -1,4 +1,4 @@
-"""The NAS in the hub: its address in Settings, its menu on the Data page, and Ctrl+K."""
+"""The NAS in the hub: its address in Settings, its two rows in the list of Data, and Ctrl+K."""
 import sys
 from pathlib import Path
 
@@ -8,7 +8,7 @@ pytest.importorskip("PySide6")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "modules")]
 
-from PySide6.QtCore import QObject, Qt
+from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
 
 import shared_nas as nas
@@ -71,16 +71,19 @@ def test_ctrl_k_finds_both_and_asks_for_the_address_first(env, at, opened):
     assert env.hub.frames.settings.section == "paths" and not opened
 
 
-def test_a_click_on_the_column_shows_the_menu(env, opened):
+def test_the_two_rows_in_the_list_of_data(env, opened):
     env.hub.settings.set_nas(r"\\BoxOne", "")
     env.hub.select("DATA", False)
-    QTest.qWait(80)
-    menu = env.window.findChild(QObject, "nasMenu")
-    head = next(i for i in all_items(env.window.contentItem()) if i.objectName() == "location-nas" and i.isVisible())
-    spot = head.mapToScene(head.boundingRect().center()).toPoint()
-    QTest.mouseClick(env.window, Qt.LeftButton, Qt.NoModifier, spot)
-    until(lambda: menu.property("opened"))
-    QTest.keyClick(env.window, Qt.Key_Return)
-    until(lambda: len(opened) == 1)
-    assert not menu.property("visible")
+    env.hub.placeList.fold(False)
+    QTest.qWait(300)
+    for at, what in enumerate(("folder", "web"), 1):
+        row = next(i for i in all_items(env.window.contentItem()) if i.objectName() == f"place-nas-{what}" and i.isVisible())
+        QTest.mouseClick(env.window, Qt.LeftButton, Qt.NoModifier, row.mapToScene(row.boundingRect().center()).toPoint())
+        until(lambda: len(opened) == at)
+    rows = env.hub.placeList.rows
+    assert [r["key"] for r in rows[-2:]] == ["nas-folder", "nas-web"] and [r.get("heading") for r in rows[-2:]] == ["NAS", ""]
+    about = env.hub.look(len(rows) - 1)                     # the arrows only show what it is
+    assert about["button"] == "Open web interface" and "BoxOne" in about["says"]
+    QTest.qWait(100)
+    assert len(opened) == 2
     assert not env.warnings, env.warnings[:5]

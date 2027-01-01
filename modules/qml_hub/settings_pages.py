@@ -222,7 +222,7 @@ class Paths(Page):
             yield row(id, name, [cell("path", "folder", value, 400, hint=usual, called=name)], hint=hint, note=note, tone=tone,
                       words="path folder " + ("boekhouding invoices" if usual else "nas" if "mapped" in id else "base"))
         address, web = s.get_nas()
-        yield head("nas", "NAS", "For its two buttons: on the Data page under NAS, and in Ctrl+K")
+        yield head("nas", "NAS", "For its two buttons: in the list of Data, and in Ctrl+K")
         yield row("nas-address", "Address", [cell("address", "text", address, 400, hint="\\\\NAS or 192.168.1.20", called="Address of the NAS")],
                   hint="Its name or IP address. Shows all its shared folders", words="nas synology network ip smb")
         yield row("nas-web", "Web interface", [cell("web", "text", web, 400, hint="http://192.168.1.20:5000", called="Web interface of the NAS")],

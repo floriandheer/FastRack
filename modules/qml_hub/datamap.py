@@ -226,21 +226,12 @@ class DataMap(DataMapCommands, QObject):
 
     # ----- the NAS
 
-    @staticmethod
-    def _is_nas(location):
-        return location["key"] == "nas" or bool({"nas", "synology"} & set(location["name"].lower().split()))
-
-    @Slot(result="QVariantList")
-    def nasMenu(self):
-        """What a click on the NAS in the map offers: see panel.py."""
+    def nas_rows(self):
+        """Its two buttons, for the list beside the strip: (what, name, icon, hint)."""
         address, web = self.nas_address()
-        rows = []
-        if address:
-            rows.append(button("folder", "Open folder", "\U0001f4c2", f"All shared folders of {address}"))
-        if address or web:
-            rows.append(button("web", "Open web interface", "\U0001f310", web or f"The sign-in page of {address}, in the browser"))
-        return rows + [button("settings", "Change its address\u2026" if rows else "Set its address\u2026", "\u2699", "Settings > Paths", apart=True),
-                       button("locations", "Edit locations\u2026", "\u270f", "The columns of this page")]
+        first = "Fill in the address of your NAS first: Settings > Paths"
+        return [("folder", "Open folder", "\U0001f4c2", f"All shared folders of {address}" if address else first),
+                ("web", "Open web interface", "\U0001f310", f"Its sign-in page, in the browser: {web or address}" if web or address else first)]
 
     @Slot(str)
     def openNas(self, what):
@@ -447,7 +438,7 @@ class DataMap(DataMapCommands, QObject):
 
     @Property("QVariantList", notify=changed)
     def locations(self):
-        return [{"key": l["key"], "icon": l["icon"], "name": l["name"], "nas": self._is_nas(l),
+        return [{"key": l["key"], "icon": l["icon"], "name": l["name"],
                  "hint": l["name"] + (f" ({l['address']})" if l.get("address") else "")
                  + (f": {l['notes']}" if l.get("notes") else "")} for l in self.data["locations"]]
 
