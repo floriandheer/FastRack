@@ -99,3 +99,26 @@ def test_a_note_is_not_published(tmp_path):
     assert "Project_Notes" not in manager.build_upload_script(login, str(tmp_path), "/site")
     notes.save(tmp_path / "Project_Notes.txt", "call them")
     assert '-filemask="|Project_Notes*.txt"' in manager.build_upload_script(login, str(tmp_path), "/site")
+
+
+@pytest.mark.parametrize("line, shown, address", [
+    ("see https://a.com/x_y_z, ok", "https://a.com/x_y_z", "https://a.com/x_y_z"),
+    ("(https://en.wikipedia.org/wiki/Rack_(x)).", "https://en.wikipedia.org/wiki/Rack_(x)", "https://en.wikipedia.org/wiki/Rack_(x)"),
+    ("**https://a.com/_b_/**", "https://a.com/_b_/", "https://a.com/_b_/"),
+    ("- [ ] \U0001f600 www.a.be!", "www.a.be", "https://www.a.be"),
+    ("mail me@x.com.", "me@x.com", "mailto:me@x.com"),
+    ("[the site](https://a.com)", "the site", "https://a.com"),
+    ("`https://a.com`", None, None),
+    ("[no](javascript:x) and www. and foo@bar and notes.txt", None, None),
+])
+def test_links(line, shown, address):
+    line = notes.units(line)
+    links = [(line[s.inner:s.inner_end], s.address) for s in notes.spans(line) if s.kind == "link"]
+    assert links == ([(shown, address)] if shown else [])
+
+
+def test_the_link_at_a_place_and_fat_goes_around_it():
+    text = "one\na https://a.com b"
+    assert [notes.link_at(text, i) for i in (5, 6, 18, 19)] == ["", "https://a.com", "https://a.com", ""]
+    edits, _start, _end = notes.toggle(text, 10, 10, "bold")
+    assert edits == [(6, 0, "**"), (19, 0, "**")]

@@ -1,6 +1,8 @@
 """The box for notes (NoteBox.qml): fat and cursive while you type, and what its buttons do. The marks are in shared_notes.py."""
-from PySide6.QtCore import QObject, Signal, Slot
-from PySide6.QtGui import QColor, QFont, QSyntaxHighlighter, QTextCharFormat, QTextCursor
+import webbrowser
+
+from PySide6.QtCore import QObject, QPointF, Qt, Signal, Slot
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QSyntaxHighlighter, QTextCharFormat, QTextCursor
 from PySide6.QtQuick import QQuickTextDocument
 from PySide6.QtWidgets import QApplication
 
@@ -49,15 +51,16 @@ class NoteStyle(QSyntaxHighlighter):
         for i in range(1, len(line) + 1):
             if i == len(line) or looks[i] != looks[start]:
                 if looks[start]:
-                    self.setFormat(start, i - start, self._format(looks[start]))
+                    self.setFormat(start, i - start, self._format(looks[start], line[start:i]))
                 start = i
 
-    def _format(self, look):
+    def _format(self, look, text):
         out, font = QTextCharFormat(), QFont(self.document().defaultFont())
         if "mark" in look:
             out.setForeground(self._faint)
             if self.currentBlock().blockNumber() != self._line:
-                font.setPixelSize(1)
+                font.setPixelSize(1)            # and no wider than nothing: the address of a link is long
+                font.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, -QFontMetricsF(font).horizontalAdvance(text) / len(text))
                 out.setForeground(QColor(0, 0, 0, 0))
                 out.setFont(font)
                 return out
@@ -65,10 +68,11 @@ class NoteStyle(QSyntaxHighlighter):
         font.setBold(bool(look & {"bold", "heading", "point"}))
         font.setItalic("italic" in look)
         font.setStrikeOut(bool(look & {"strike", "done"}))
+        font.setUnderline("link" in look)
         out.setFont(font)
         if "done" in look:
             out.setForeground(self._faint)
-        elif look & {"point", "code"}:
+        elif look & {"point", "code", "link"}:
             out.setForeground(self._accent)
         return out
 
@@ -104,6 +108,13 @@ class NoteStyle(QSyntaxHighlighter):
         self._do(edits)
         return bool(edits)
 
+    @Slot(float, float, result=str)
+    def linkAt(self, x, y):
+        """The address of the link drawn there, or "". Next to a line's last word is not on it."""
+        document = self.document()          # PySide drops the layout when nothing holds its document
+        position = document.documentLayout().hitTest(QPointF(x, y), Qt.HitTestAccuracy.ExactHit)
+        return shared_notes.link_at(document.toPlainText(), position) if position >= 0 else ""
+
     @Slot(int, int, result="QVariantList")
     def at(self, start, end):
         return shared_notes.at(self.document().toPlainText(), start, end)
@@ -120,6 +131,16 @@ class Notes(QObject):
     @Slot(QQuickTextDocument, result=QObject)
     def style(self, document):
         return NoteStyle(document.textDocument())
+
+    @Slot(str)
+    def openLink(self, address):
+        """In the browser, or the mail program."""
+        try:
+            opened = webbrowser.open(address)
+        except (webbrowser.Error, OSError):
+            opened = False
+        if not opened:
+            self._status(f"Could not open {address}", "error")
 
     @Slot(str)
     def rescue(self, text):

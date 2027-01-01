@@ -114,6 +114,7 @@ These keys work on category project pages. Scope and status are separate. Press 
 | **Ctrl+Shift+X** | Strikethrough. |
 | **Enter** | Continue a list. Press again on an empty item to end the list. |
 | **Ctrl+Z** | Undo an edit. |
+| **Click** on a link | Open a web or mail address. |
 | **Ctrl+S** | Save the note immediately. |
 | **Esc** | Leave the editor and save changes. |
 
