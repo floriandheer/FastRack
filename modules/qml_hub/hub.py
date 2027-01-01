@@ -108,6 +108,7 @@ class Hub(HubCommands, QObject):
         self._data_map = DataMap(self.root, self._forms, self.update_status, self.run_script, self._launch_data_app,
                                  self._app_names, all_tool_refs, self.settings.get_mapped_software_path,
                                  workstation_app_folders, self.settings.get_mapped_hardware_path, scan=live)
+        self._data_map.nas_address, self._data_map.nas_settings = self.settings.get_nas, lambda: self.openSettings("", "Paths")
         self._business = Business(self)
         self._place_list = PlaceList(self)
         self._finder = Finder(self)

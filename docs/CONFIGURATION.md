@@ -35,6 +35,9 @@ Under **Settings → Paths**, set **Active drive** to your project root and **Ac
 full path. If you have no mapped drive, use the same full path for both. Choose **Archive folder**
 for finished projects. Check the resulting paths under **Folder of each category**.
 
+Under **NAS**, fill in the name or IP address of your NAS, like `\\NAS` or `192.168.1.20`. **Web interface** may stay empty
+for a Synology on its usual port. Then open either one under **NAS** in the list of the Data Manager, or type `nas` in **Ctrl+K**.
+
 A category's folder is the active drive (or archive base) plus a subfolder. To use a different
 subfolder, close FastRack and edit `categories` in `rack_config.json`. This example shows the Audio entry inside the existing file.
 

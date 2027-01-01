@@ -7,6 +7,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 import shared_data_map as dm
 import shared_hardware as hw
+import shared_nas
 import shared_pipeline_files as pf
 from data_map_commands import ROLE_COLORS, DataMapCommands
 from shared_logging import get_logger
@@ -46,6 +47,7 @@ class DataMap(DataMapCommands, QObject):
         self.DatasetDialog = lambda *a, **k: self._Form(self._dataset_form, *a, **k)
         self.ListManagerDialog = lambda *a, **k: self._Form(self._list_form, *a, **k)
         self._scanned = not scan
+        self.nas_address, self.nas_settings = lambda: ("", ""), lambda: None        # the hub sets them
 
     class _Form:
         def __init__(self, build, *args, **kwargs):
@@ -221,6 +223,40 @@ class DataMap(DataMapCommands, QObject):
         """In its folder: an installer isn't started from here."""
         if not reveal_path(hw.expand(path)):
             self._status(f"{path} isn't reachable from this machine", "warning")
+
+    # ----- the NAS
+
+    def nas_rows(self):
+        """Its two buttons, for the list beside the strip: (what, name, icon, hint)."""
+        address, web = self.nas_address()
+        first = "Fill in the address of your NAS first: Settings > Paths"
+        return [("folder", "Open folder", "\U0001f4c2", f"All shared folders of {address}" if address else first),
+                ("web", "Open web interface", "\U0001f310", f"Its sign-in page, in the browser: {web or address}" if web or address else first)]
+
+    @Slot(str)
+    def openNas(self, what):
+        """"folder", "web" or "settings"."""
+        address, web = self.nas_address()
+        if what == "settings" or not (address or what == "web" and web):
+            if what != "settings":
+                self._status("Fill in the address of the NAS first", "warning")
+            self.nas_settings()
+            return
+        find, go = ((lambda: shared_nas.find_folder(address), shared_nas.open_folder) if what == "folder" else
+                    (lambda: shared_nas.find_web(address, web), shared_nas.open_web))
+
+        def found(target):
+            if target is None:
+                self._status(f"{'The NAS' if what == 'folder' else 'The web interface of the NAS'} ({address}) doesn't answer. Is it on, and are you on "
+                             "the same network? Its address is in Settings > Paths", "warning")
+                return
+            try:
+                go(target)
+                self._status(f"Opened {target}", "success")
+            except OSError as exc:
+                self._status(f"Couldn't open {target}: {exc}", "error")
+        self._status(f"Looking for {address or web}\u2026")
+        self._in_background(find, found)
 
     # ----- the Hardware page
 

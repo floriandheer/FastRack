@@ -3,17 +3,20 @@
 Both lists are made the same way: the pages, then the tools. Their own first page (the dashboard in
 the code; "Business" and "Data" on screen) has no row: it is what Business or the Data Manager on the
 strip itself shows, and a click there goes back to it. A headed group of tools (Channels, Inventory)
-is one row that folds open, so the list stays short enough not to scroll. The other places have only tools (Hub.tools).
+is one row that folds open, so the list stays short enough not to scroll. Last in the Data Manager come the
+two buttons of the NAS, under a heading. The other places have only tools (Hub.tools).
 """
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 from category_settings import has_settings
+from pipeline_categories import category_color
 from ui_pipeline_categories import PIPELINE_CATEGORIES
 
 LISTED = ("BUSINESS", "DATA")           # the last ones on the strip, wherever Settings > Sidebar has them
 MAP, HARDWARE = "map", "hardware"       # the Data Manager's own pages: its Dashboard, and the devices
 DASHBOARD = "dashboard"                 # that of Business
 GROUP = "group-"                        # and its name: the row of a group
+NAS = "nas-"                            # and what it opens: see DataMap.openNas
 
 
 class PlaceList(QObject):
@@ -112,6 +115,10 @@ class PlaceList(QObject):
                              "group": "", "open": group in self._open_groups})
             if not group or group in self._open_groups:
                 rows.append({"key": tool["key"], "name": tool["name"], "icon": tool["icon"], "count": 0, "hint": tool["hint"], "group": group, "open": False})
+        if self.place == "DATA":
+            for what, name, icon, hint in self._hub.dataMap.nas_rows():
+                rows.append({"key": NAS + what, "name": name, "icon": icon, "count": 0, "hint": hint, "group": "", "open": False,
+                             "heading": "" if rows[-1]["key"].startswith(NAS) else "NAS"})
         return rows
 
     def _turn(self, group):
@@ -130,6 +137,8 @@ class PlaceList(QObject):
         tool = next((t for t in self._tools[self.place] if t["key"] == key), None)
         if key.startswith(GROUP):
             self._turn(key.removeprefix(GROUP))
+        elif key.startswith(NAS):
+            self._hub.dataMap.openNas("settings" if window else key.removeprefix(NAS))
         elif tool:
             self._hub.run_script(self.place, key, tool["sub"] or None, direct_run=tool["direct"] and not window)
         elif self.place == "BUSINESS":
@@ -152,6 +161,8 @@ class PlaceList(QObject):
             names = [t["name"] for t in self._tools[self.place] if t["sub"] == sub]
             return {"name": row["name"], "icon": row["icon"], "color": self._tools[self.place][0]["color"],
                     "says": f"{row['hint']}\n{', '.join(names)}", "button": "Fold" if row["open"] else "Fold open"}
+        if row["key"].startswith(NAS):
+            return {"name": "NAS", "icon": row["icon"], "color": category_color("Data"), "says": row["hint"], "button": row["name"]}
         if self.place == "BUSINESS":
             self._hub.business.open(row["key"])         # also in its own window, which stays where it is
         else:
