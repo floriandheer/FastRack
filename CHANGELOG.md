@@ -5,6 +5,14 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.34.1] - 2027-01-01
+
+### Changed
+- **The list beside the icons keeps the title *Tools* on every category**, instead of repeating the category's name. In Business and the
+  Data Manager it is *Pages*.
+- **No *Dashboard* row in the lists of Business and the Data Manager.** Their first page is now called *Business* and *Data*, and choosing one
+  of them shows it, also by keyboard. With another page open, a click on its icon goes back to the first page; the next click folds the list.
+
 ## [0.34.0] - 2026-12-31
 
 ### Added

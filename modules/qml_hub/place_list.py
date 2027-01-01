@@ -1,6 +1,8 @@
 """The list of Business and of the Data Manager, beside the strip while you are in one of them (Sidebar.qml).
 
-Both lists are made the same way: the Dashboard first, then the other pages and the tools. A headed group of tools (Channels, Inventory)
+Both lists are made the same way: the pages, then the tools. Their own first page (the dashboard in
+the code; "Business" and "Data" on screen) has no row: it is what Business or the Data Manager on the
+strip itself shows, and a click there goes back to it. A headed group of tools (Channels, Inventory)
 is one row that folds open, so the list stays short enough not to scroll. The other places have only tools (Hub.tools).
 """
 from PySide6.QtCore import Property, QObject, Signal, Slot
@@ -8,10 +10,9 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 from category_settings import has_settings
 from ui_pipeline_categories import PIPELINE_CATEGORIES
 
-from .finder import SECTIONS
-
 LISTED = ("BUSINESS", "DATA")           # the last ones on the strip, wherever Settings > Sidebar has them
 MAP, HARDWARE = "map", "hardware"       # the Data Manager's own pages: its Dashboard, and the devices
+DASHBOARD = "dashboard"                 # that of Business
 GROUP = "group-"                        # and its name: the row of a group
 
 
@@ -54,7 +55,7 @@ class PlaceList(QObject):
         if key == "DATA":
             self.show_data(MAP)
         else:
-            self._page("dashboard")
+            self._page(DASHBOARD)
 
     def show_data(self, page):
         """A page of the Data Manager."""
@@ -99,11 +100,9 @@ class PlaceList(QObject):
         if not self.place:
             return []
         if self.place == "BUSINESS":
-            pages = self._hub.business.places
+            pages = [page for page in self._hub.business.places if page["key"] != DASHBOARD]
         else:
-            name, icon, _hint = SECTIONS["dashboard"]
-            pages = [{"key": MAP, "name": name, "icon": icon, "count": 0, "hint": "Where everything is kept, and its copies"},
-                     {"key": HARDWARE, "name": "Hardware", "icon": "\U0001f50c", "count": 0, "hint": "Your devices: their drivers, manuals and mappings"}]
+            pages = [{"key": HARDWARE, "name": "Hardware", "icon": "\U0001f50c", "count": 0, "hint": "Your devices: their drivers, manuals and mappings"}]
         rows, group = [{**page, "group": "", "open": False} for page in pages], ""
         for tool in self._tools[self.place]:
             if tool["header"]:
@@ -161,10 +160,10 @@ class PlaceList(QObject):
 
     @Slot()
     def home(self):
-        """From the list back to the strip: the place's own page shows again, of Business and the Data Manager the Dashboard."""
+        """From the list back to the strip, or to the place by a key: its own page shows, of Business and the Data Manager the Dashboard."""
         self._hub.frames.leave()
         if self.place == "BUSINESS" and not self._hub.business.apart:
-            self._hub.business.open("dashboard")
+            self._hub.business.open(DASHBOARD)
         elif self.place == "DATA":
             self.turn_to(MAP)
 
@@ -186,6 +185,11 @@ class PlaceList(QObject):
             group = next((t["header"] for t in self._tools[self.place] if t["header"] and t["sub"] == (ref[1] or "").upper()), "")
             return ref[2] if row or not group else GROUP + group            # in a folded group: that
         return self._page_of_data if self.place == "DATA" else "" if hub.business.apart else hub.business.active
+
+    @Property(bool, notify=activeChanged)
+    def away(self):
+        """Another page than the Dashboard shows: a click on the place itself goes back to it."""
+        return self.active not in ("", MAP, DASHBOARD)
 
     rows = Property("QVariantList", rows_, notify=changed)
     dataPage = Property(str, lambda s: s._page_of_data, notify=pageChanged)

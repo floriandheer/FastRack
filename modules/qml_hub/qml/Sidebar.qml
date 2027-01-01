@@ -19,7 +19,7 @@ Item {
     signal toolPicked(int index)
     implicitWidth: railWidth + Theme.gap + foldWidth + (folded ? 0 : listWidth)
 
-    // A click on the place you are in folds the list away, and back. On the Overview and in the Sandbox it means something else already.
+    // A click on the place you are in folds the list away, and back. In Business and the Data Manager it goes to their Dashboard first. On the Overview and in the Sandbox it means something else already.
     function press(key, right, shift) {
         const elsewhere = busy          // entered() can close the tool that was only passed
         hub.land()                      // a click goes into the place you were only passing
@@ -28,7 +28,7 @@ Item {
         if (right) {
             if (!paged) hub.select(key, false)
             hub.placeList.openSettings(key)
-        } else if (hub.primaryKey === key && hub.selected.length === 1 && !elsewhere && !shift && key !== "SANDBOX" && key !== "OVERVIEW")
+        } else if (hub.primaryKey === key && hub.selected.length === 1 && !elsewhere && !hub.placeList.away && !shift && key !== "SANDBOX" && key !== "OVERVIEW")
             hub.placeList.fold(!hub.placeList.folded)
         else if (paged) hub.placeList.press(key)
         else hub.select(key, shift)

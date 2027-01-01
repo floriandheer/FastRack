@@ -27,7 +27,7 @@ class TopBar(tk.Frame):
         self._on_section_reload = on_section_reload
 
         # Section title — set by the app when a section is mounted.
-        self.title_var = tk.StringVar(value="Dashboard")
+        self.title_var = tk.StringVar(value="Business")
         tk.Label(
             self, textvariable=self.title_var,
             font=FONTS["h1"], fg=C["text"], bg=C["topbar_bg"],

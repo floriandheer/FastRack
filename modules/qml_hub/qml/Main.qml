@@ -107,7 +107,7 @@ ApplicationWindow {
         if (row) hub.placeList.open(tool, shift); else hub.runTool(tool, shift)
         if (paged && !runs) enter("content"); else look()
     }
-    function go(category) { enter("categories"); hub.select(category, false) }
+    function go(category) { enter("categories"); hub.select(category, false); hub.placeList.home() }
     function arrows(dx, dy, shift) {
         if (panel === "categories") { if (dy) hub.moveCategory(dy); else if (dx > 0) enter("tools") }
         else if (panel === "tools") { if (dx < 0) leaveList(); else toRow(tool + dy) }

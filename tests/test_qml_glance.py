@@ -147,7 +147,7 @@ def test_back_to_the_strip_is_back_to_the_dashboard(env, business, back):
     manager = env.hub.business.invoice_manager
     into_list(env, "BUSINESS")
     for go_in in (False, True):
-        env.window.setProperty("tool", 2)
+        env.window.setProperty("tool", 1)
         env.window.look()
         if go_in:
             key(env, Qt.Key_Return)
@@ -155,10 +155,10 @@ def test_back_to_the_strip_is_back_to_the_dashboard(env, business, back):
         assert manager._active == "outgoing" and env.window.property("panel") == "tools"
         key(env, back)
         assert manager._active == "dashboard" and env.window.property("panel") == "categories"
-        rows = named(env, "place-dashboard"), named(env, "place-outgoing")
+        rows = named(env, "place-compose"), named(env, "place-outgoing")
         assert not any(r.property("on") or r.property("here") for r in rows), "nothing is chosen in the list"
         key(env, Qt.Key_Right)
-        assert env.window.property("tool") == 0 and rows[0].property("on") and rows[0].property("here")
+        assert env.window.property("tool") == 1 and rows[1].property("on") and rows[1].property("here"), "where you were"
     QTest.keyClick(env.window, Qt.Key_Down)         # and right after an arrow
     QTest.keyClick(env.window, back)
     QTest.qWait(90)
@@ -176,7 +176,7 @@ def test_back_to_the_strip_is_back_to_the_dashboard(env, business, back):
 
 def test_folding_the_list_keeps_what_shows(env, business):
     into_list(env, "BUSINESS")
-    env.window.setProperty("tool", 2)
+    env.window.setProperty("tool", 1)
     env.window.look()
     key(env, Qt.Key_Q)
     assert env.hub.business.active == "outgoing" and env.window.property("panel") == "content"
@@ -186,15 +186,14 @@ def test_folding_the_list_keeps_what_shows(env, business):
 def test_data_shows_its_tools_and_its_dashboard_again(env):
     env.window.setProperty("tool", 3)               # of another place
     into_list(env, "DATA")
-    assert env.window.property("tool") == 0 and shown(env) is None
+    assert env.window.property("tool") == 0
+    assert shown(env) is None and env.hub.placeList.rows[0]["key"] == env.hub.placeList.active == "hardware"
     down(env)
-    assert shown(env) is None and env.hub.placeList.rows[1]["key"] == env.hub.placeList.active == "hardware"
-    down(env)
-    assert shown(env) == env.hub.placeList.rows[2]["key"] == env.hub.placeList.active
+    assert shown(env) == env.hub.placeList.rows[1]["key"] == env.hub.placeList.active
     settled(env)
     down(env, Qt.Key_Up)
     assert shown(env) is None and env.hub.placeList.active == "hardware"
-    down(env, Qt.Key_Up)
+    key(env, Qt.Key_Left)
     assert env.hub.placeList.active == "map"
     QTest.qWait(400)                                # Data's rows are made in the background
 

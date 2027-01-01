@@ -24,7 +24,7 @@ RowLayout {
         spacing: 12
         RowLayout {
             spacing: 8
-            PageTitle { objectName: "dataTitle"; text: "Dashboard" }
+            PageTitle { objectName: "dataTitle"; text: "Data" }
             Places { hub: page.hub }
             Text { Layout.fillWidth: true; leftPadding: 8; elide: Text.ElideRight; text: "Where your data lives, and what moves it"; color: Theme.muted; font.pixelSize: 13 }
             FlatButton { visible: main.width >= 480; text: "Refresh"; hint: page.map.scanHint; onHinted: t => page.hint(t); onClicked: page.map.rescan() }

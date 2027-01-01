@@ -145,6 +145,7 @@ These keys work on category project pages. Scope and status are separate. Press 
 
 | Keys | Where | Action |
 | --- | --- | --- |
+| **Shift+B** or **Shift+D** | Anywhere | Open its first page, also from another of its pages. **←** from the list does the same. |
 | **← / →** | Business page | Switch sections before entering the section's controls. |
 | **↓** or **Enter** | Business page | Focus the section's list. **Esc** returns to page navigation. |
 | **Ctrl+D** | Business | Move Business into its own window or put it back in the hub. |

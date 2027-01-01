@@ -559,15 +559,34 @@ def test_business_and_the_data_manager_have_their_pages_in_the_list(env):
     make(env, "WEB", name="StaysSelected")
     picked = env.tracker.selected
     names = lambda: [r["name"] for r in places.rows]
-    for key_, title, view in (("DATA", "Data Manager", "data"), ("BUSINESS", "Business", "business")):
+    for key_, first_row, view in (("DATA", "Hardware", "data"), ("BUSINESS", "Compose", "business")):
         click(env, named(env, "place_" + key_))
-        assert hub.view == view and hub.listTitle == title and names()[0] == "Dashboard"
+        assert hub.view == view and hub.listTitle == "Pages" and names()[0] == first_row and "Dashboard" not in names()
         assert hub.session.project["id"] == picked, "the project stays, for Compose"
         assert hub.tools == [] and named(env, "tools") is None, "its tools are among its pages"
     click(env, named(env, "place-outgoing"))
-    assert places.active == "outgoing"
+    assert places.active == "outgoing" and places.away and not places.folded
+    click(env, named(env, "place_BUSINESS"))
+    assert hub.business.title == hub.business.places[0]["name"] == "Business" and named(env, "businessTitle").property("text") == "Business"
+    assert places.active == "dashboard" and not places.folded, "first back to its Dashboard"
+    click(env, named(env, "place_BUSINESS"))
+    assert places.folded, "and then it folds"
+    click(env, named(env, "place_BUSINESS"))
+    click(env, named(env, "place_DATA"))
+    click(env, named(env, "place-hardware"))
+    assert places.dataPage == "hardware"
+    click(env, named(env, "place_DATA"))
+    assert places.dataPage == "map" and not places.folded and named(env, "dataTitle").property("text") == "Data"
+    for arrive in (lambda: w.go("BUSINESS"), lambda: (hub.select("DATA", False), hub.moveCategory(-1))):       # by a key too
+        hub.business.go("outgoing")
+        hub.select("WEB", False)
+        arrive()
+        assert hub.view == "business" and places.active == "dashboard"
     hub.select("WEB", False)
     assert places.rows == [] and places.active == ""
+    for key_ in ("WEB", "AUDIO", "PHOTO", "OVERVIEW", "SANDBOX"):
+        hub.select(key_, False)
+        assert hub.listTitle == "Tools", key_
     click(env, named(env, "place_BUSINESS"))
     assert places.active == "dashboard", "from another place it opens its Dashboard"
 
@@ -585,7 +604,7 @@ def test_the_tools_of_business_are_in_its_list_the_groups_folded(env):
     from qml_hub.place_list import PlaceList
     hub, dock = env.hub, env.hub.placeList
     names = lambda: [r["name"] for r in dock.rows]
-    pages = ["Dashboard", "Compose", "Outgoing", "Incoming", "Orders", "Companies"]
+    pages = ["Compose", "Outgoing", "Incoming", "Orders", "Companies"]
     hub.select("BUSINESS", False)
     QTest.qWait(40)
     assert names() == [*pages, "Contacts", "Channels", "Inventory"]
@@ -760,11 +779,10 @@ def test_the_keys_go_from_the_strip_into_the_list(env):
     w.go("BUSINESS")
     key(env, Qt.Key_S)
     key(env, Qt.Key_Down)
-    key(env, Qt.Key_Down)
     key(env, Qt.Key_Return)
-    assert at() == ("content", 2) and places.active == "outgoing", "it shows already, so Enter goes into it"
+    assert at() == ("content", 1) and places.active == "outgoing", "it shows already, so Enter goes into it"
     key(env, Qt.Key_A)
-    assert at() == ("tools", 2) and places.active == "outgoing"
+    assert at() == ("tools", 1) and places.active == "outgoing"
     key(env, Qt.Key_Escape)
     assert at()[0] == "categories" and not places.folded
     assert env.warnings == []
