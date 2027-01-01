@@ -36,7 +36,7 @@ TABS = {"General": "dark light mode profile backup always on bottom", "Paths": "
         "Business": "webshop woocommerce orders bookkeeping quarter folders invoices numbering test mode", "Websites": "publish ftp login password server host winscp", "Photo": "affinity template", "Sidebar": "pipeline categories sections folder templates",
         "Startup apps": "autostart start with Windows monitors", "Workstation apps": "programs install catalog",
         "Setup": "environment install dependencies shortcut new computer"}
-SECTIONS = {"dashboard": ("Dashboard", "\u25a3", "Invoices and money at a glance"), "compose": ("Compose", "\u2795", "Write a new invoice"),
+SECTIONS = {"dashboard": ("Business", "\u25a3", "Invoices and money at a glance"), "compose": ("Compose", "\u2795", "Write a new invoice"),
             "outgoing": ("Outgoing", "\U0001f4e4", "Invoices you sent"),
             "incoming": ("Incoming", "\U0001f4e5", "Invoices and receipts you got: costs, expenses"),
             "orders": ("Orders", "\U0001f6d2", "Orders of the webshop"), "companies": ("Companies", "\U0001f3e2", "Your own companies")}
@@ -326,16 +326,25 @@ class Finder(QObject):
         hub, out = self._hub, []
         for key in hub._keys:
             category = PIPELINE_CATEGORIES[key]
-            out.append(Entry(PAGE, "Page", category["name"], lambda key=key: (hub.select(key, False), hub.placeList.home()), icon=category["icon"], color=self._color(key),
-                             more="dashboard data map" if key == "DATA" else "", text=category["description"], does="go there", panel="content"))
+            out.append(Entry(PAGE, "Page", category["name"], lambda key=key: self._to_page(key), icon=category["icon"], color=self._color(key),
+                             more={"DATA": "dashboard data map", "BUSINESS": "dashboard"}.get(key, ""), text=category["description"], does="go there", panel="content"))
         if "DATA" in hub._keys:
             out.append(Entry(PAGE, "Page", "Hardware", lambda: hub.show_device(""), about="Data Manager", icon="\U0001f50c", color=self._color("DATA"),
                              more="devices data manager", text="Your devices: their drivers, manuals and mappings", does="go there", panel="content"))
         if "BUSINESS" in hub._keys:
             for key, (name, icon, text) in SECTIONS.items():
+                if key == "dashboard":          # Business itself, above
+                    continue
                 out.append(Entry(PAGE, "Page", name, lambda key=key: hub.business.go(key), about="Business", icon=icon, color=self._color("BUSINESS"),
                                  more="Business", text=text, does="go there", panel="content"))
         return out
+
+    def _to_page(self, key):
+        """A place's own page, also of Business in its own window."""
+        if key == "BUSINESS":
+            self._hub.business.go("dashboard")
+        else:
+            self._hub.select(key, False)
 
     def _categories(self):
         """Of every category its folders, notes and settings, and a new project in it."""

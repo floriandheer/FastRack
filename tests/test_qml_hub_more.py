@@ -567,6 +567,7 @@ def test_business_and_the_data_manager_have_their_pages_in_the_list(env):
     click(env, named(env, "place-outgoing"))
     assert places.active == "outgoing" and places.away and not places.folded
     click(env, named(env, "place_BUSINESS"))
+    assert hub.business.title == hub.business.places[0]["name"] == "Business" and named(env, "businessTitle").property("text") == "Business"
     assert places.active == "dashboard" and not places.folded, "first back to its Dashboard"
     click(env, named(env, "place_BUSINESS"))
     assert places.folded, "and then it folds"
@@ -575,7 +576,7 @@ def test_business_and_the_data_manager_have_their_pages_in_the_list(env):
     click(env, named(env, "place-hardware"))
     assert places.dataPage == "hardware"
     click(env, named(env, "place_DATA"))
-    assert places.dataPage == "map" and not places.folded
+    assert places.dataPage == "map" and not places.folded and named(env, "dataTitle").property("text") == "Data"
     for arrive in (lambda: w.go("BUSINESS"), lambda: (hub.select("DATA", False), hub.moveCategory(-1))):       # by a key too
         hub.business.go("outgoing")
         hub.select("WEB", False)

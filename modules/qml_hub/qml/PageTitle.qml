@@ -5,12 +5,11 @@ import QtQuick.Layouts
 // when you go from one place to the next.
 Text {
     id: title
-    readonly property real column: Math.max(implicitWidth, Math.ceil(Math.max(one.advanceWidth, other.advanceWidth)) + 2)
+    readonly property real column: Math.max(implicitWidth, Math.ceil(longest.advanceWidth) + 2)
     Layout.fillWidth: true
     Layout.preferredWidth: column; Layout.maximumWidth: column; Layout.minimumWidth: parent.width < 360 ? Math.min(implicitWidth, 60) : column
     elide: Text.ElideRight; textFormat: Text.PlainText
     color: Theme.fg
     font { pixelSize: 22; bold: true }
-    TextMetrics { id: one; font: title.font; text: "Dashboard" }
-    TextMetrics { id: other; font: title.font; text: "Companies" }
+    TextMetrics { id: longest; font: title.font; text: "Companies" }
 }

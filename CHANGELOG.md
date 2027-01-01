@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **The list beside the icons keeps the title *Tools* on every category**, instead of repeating the category's name. In Business and the
   Data Manager it is *Pages*.
-- **No *Dashboard* row in the lists of Business and the Data Manager.** Choosing one of them shows its Dashboard, also by keyboard. With another
-  page open, a click on its icon goes back to the Dashboard; the next click folds the list.
+- **No *Dashboard* row in the lists of Business and the Data Manager.** Their first page is now called *Business* and *Data*, and choosing one
+  of them shows it, also by keyboard. With another page open, a click on its icon goes back to the first page; the next click folds the list.
 
 ## [0.34.0] - 2026-12-31
 

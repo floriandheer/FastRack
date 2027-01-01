@@ -22,7 +22,7 @@ from invoice_manager.widgets.card import Card
 
 
 class DashboardSection(Section):
-    title = "Dashboard"
+    title = "Business"
     sidebar_key = "dashboard"
     sidebar_icon = "▣"
 
@@ -337,4 +337,4 @@ class DashboardSection(Section):
         self.nav_to("outgoing")
 
     def summary(self) -> str:
-        return f"Dashboard · year {self.state.year}"
+        return f"Business · year {self.state.year}"

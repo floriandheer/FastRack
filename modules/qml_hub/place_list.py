@@ -1,6 +1,7 @@
 """The list of Business and of the Data Manager, beside the strip while you are in one of them (Sidebar.qml).
 
-Both lists are made the same way: the pages, then the tools. Their Dashboard has no row: it is what Business or the Data Manager on the
+Both lists are made the same way: the pages, then the tools. Their own first page (the dashboard in
+the code; "Business" and "Data" on screen) has no row: it is what Business or the Data Manager on the
 strip itself shows, and a click there goes back to it. A headed group of tools (Channels, Inventory)
 is one row that folds open, so the list stays short enough not to scroll. The other places have only tools (Hub.tools).
 """
