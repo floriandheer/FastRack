@@ -326,7 +326,7 @@ class Finder(QObject):
         hub, out = self._hub, []
         for key in hub._keys:
             category = PIPELINE_CATEGORIES[key]
-            out.append(Entry(PAGE, "Page", category["name"], lambda key=key: hub.select(key, False), icon=category["icon"], color=self._color(key),
+            out.append(Entry(PAGE, "Page", category["name"], lambda key=key: (hub.select(key, False), hub.placeList.home()), icon=category["icon"], color=self._color(key),
                              more="dashboard data map" if key == "DATA" else "", text=category["description"], does="go there", panel="content"))
         if "DATA" in hub._keys:
             out.append(Entry(PAGE, "Page", "Hardware", lambda: hub.show_device(""), about="Data Manager", icon="\U0001f50c", color=self._color("DATA"),

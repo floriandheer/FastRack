@@ -300,6 +300,7 @@ class Hub(HubCommands, QObject):
         target = self._keys.index(self.primary) + by if self.primary in self._keys else 0      # Settings took it off
         if 0 <= target < len(self._keys):
             self._pick(self._keys[target], False, walking=True)
+            self._place_list.home()
 
     @Slot()
     def land(self):
@@ -815,7 +816,7 @@ class Hub(HubCommands, QObject):
     scopes = Property("QVariantList", lambda s: sorted(s.session.scopes), notify=scopesChanged)
     sidebar = Property("QVariantList", lambda s: s._sidebar, notify=selectionChanged)
     tools = Property("QVariantList", lambda s: s._tools, notify=toolsChanged)
-    listTitle = Property(str, lambda s: PIPELINE_CATEGORIES[s.primary]["name"] if s.view in ("business", "data") else "Tools",
+    listTitle = Property(str, lambda s: "Pages" if s.view in ("business", "data") else "Tools",
                           notify=selectionChanged)
     hasSettings = Property(bool, lambda s: has_category_settings(s.primary), notify=selectionChanged)
     hint = Property(str, lambda s: s._hint, notify=hintChanged)
