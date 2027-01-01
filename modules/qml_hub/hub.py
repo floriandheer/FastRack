@@ -815,7 +815,7 @@ class Hub(HubCommands, QObject):
     scopes = Property("QVariantList", lambda s: sorted(s.session.scopes), notify=scopesChanged)
     sidebar = Property("QVariantList", lambda s: s._sidebar, notify=selectionChanged)
     tools = Property("QVariantList", lambda s: s._tools, notify=toolsChanged)
-    listTitle = Property(str, lambda s: PIPELINE_CATEGORIES[s.primary]["name"] if len(s.session.categories) == 1 else "Tools",
+    listTitle = Property(str, lambda s: PIPELINE_CATEGORIES[s.primary]["name"] if s.view in ("business", "data") else "Tools",
                           notify=selectionChanged)
     hasSettings = Property(bool, lambda s: has_category_settings(s.primary), notify=selectionChanged)
     hint = Property(str, lambda s: s._hint, notify=hintChanged)

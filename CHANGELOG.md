@@ -5,6 +5,12 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.34.1] - 2027-01-01
+
+### Changed
+- **The list beside the icons keeps the title *Tools* on every category**, instead of repeating the category's name. Business and the
+  Data Manager keep their own name there, because their list holds pages.
+
 ## [0.34.0] - 2026-12-31
 
 ### Added

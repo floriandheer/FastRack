@@ -568,6 +568,9 @@ def test_business_and_the_data_manager_have_their_pages_in_the_list(env):
     assert places.active == "outgoing"
     hub.select("WEB", False)
     assert places.rows == [] and places.active == ""
+    for key_ in ("WEB", "AUDIO", "PHOTO", "OVERVIEW", "SANDBOX"):
+        hub.select(key_, False)
+        assert hub.listTitle == "Tools", key_
     click(env, named(env, "place_BUSINESS"))
     assert places.active == "dashboard", "from another place it opens its Dashboard"
 
