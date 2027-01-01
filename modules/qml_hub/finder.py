@@ -373,6 +373,11 @@ class Finder(QObject):
         if "SANDBOX" in hub._keys:
             out.append(Entry(NEW, "New project", "New quick project", hub.new_quick, about="Sandbox", icon="\u2795", color=self._color("SANDBOX"),
                              more="small temporary sandbox create add", text="Only a name: no client, category or steps", does="give it a name"))
+        address, web = hub.settings.get_nas()
+        for what, name, icon, text in (("folder", "NAS folder", "\U0001f4c2", "All its shared folders"), ("web", "NAS web interface", "\U0001f310", "Its sign-in page, in the browser")):
+            there = web if what == "web" and web else address
+            out.append(Entry(FOLDER, "NAS", name, lambda what=what: hub.dataMap.openNas(what), about=there or "no address yet", icon=icon, more="synology network storage dsm",
+                             text=text, does="open it" if there else "fill in its address", other=lambda: hub.dataMap.openNas("settings"), also="change its address"))
         out.append(Entry(FOLDER, "Folder", "Logs folder", hub.openLogs, icon="\U0001f4c2", text="What FastRack and its tools wrote down (Ctrl+L)"))
         return out
 

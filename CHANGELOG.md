@@ -5,6 +5,15 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.36.0] - 2027-01-01
+
+### Added
+- **Open your NAS with one click.** On the Data page, a click on *NAS* above its column offers *Open folder*, which shows all its shared
+  folders in Explorer or Finder, and *Open web interface*, which opens its sign-in page in the browser. Both are in Ctrl+K too: type `nas`.
+  When the NAS is off or you are on another network, FastRack says so after a few seconds and keeps working meanwhile.
+- **Its addresses are in Settings > Paths**, for each computer: a name or an IP address, and if you like another address for the web
+  interface, QuickConnect for example. They stay on your computer, and FastRack keeps no password of the NAS.
+
 ## [0.35.0] - 2027-01-01
 
 ### Added

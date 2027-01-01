@@ -60,6 +60,7 @@ RowLayout {
                     model: list.cols ? page.map.locations : []
                     Rectangle {
                         id: head
+                        objectName: "location-" + modelData.key
                         required property var modelData
                         required property int index
                         x: list.nameWidth + index * list.cellWidth; width: list.cellWidth; height: 52
@@ -67,7 +68,14 @@ RowLayout {
                         Column { anchors.centerIn: parent
                             Glyph { anchors.horizontalCenter: parent.horizontalCenter; text: head.modelData.icon; size: 15 }
                             Text { width: head.width - 6; horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight; textFormat: Text.PlainText; text: head.modelData.name; color: Theme.fg; font.pixelSize: 12 } }
-                        MouseArea { id: headArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onEntered: page.hint(head.modelData.hint); onExited: page.hint(""); onClicked: page.map.editList("locations", head.modelData.key) }
+                        MouseArea { id: headArea; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onEntered: page.hint(head.modelData.hint); onExited: page.hint(""); 
+                                    onClicked: {
+                                        if (!head.modelData.nas) return page.map.editList("locations", head.modelData.key)
+                                        nasMenu.location = head.modelData.key
+                                        nasMenu.rows = page.map.nasMenu()
+                                        const p = head.mapToItem(main, 0, head.height)
+                                        nasMenu.openAt(p.x, p.y)
+                                    } }
                     }
                 }
                 Text { anchors { right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter } text: "SETUP"; color: Theme.muted; font { pixelSize: 11; bold: true } }
@@ -132,6 +140,14 @@ RowLayout {
                       Text { text: role.modelData.label; color: Theme.muted; font.pixelSize: 12 }
                       HoverHandler { onHoveredChanged: page.hint(hovered ? role.modelData.hint : "") } } }
         }
+    }
+    MoreMenu {          // a click on the NAS, in the heading of the list
+        id: nasMenu
+        property string location: ""
+        objectName: "nasMenu"
+        onHinted: t => page.hint(t)
+        onClosedAgain: page.touched()
+        onChosen: command => command === "locations" ? page.map.editList("locations", location) : page.map.openNas(command)
     }
     }
 

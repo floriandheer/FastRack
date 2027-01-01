@@ -7,6 +7,7 @@ from PySide6.QtCore import Property, QObject, Signal, Slot
 
 import shared_data_map as dm
 import shared_hardware as hw
+import shared_nas
 import shared_pipeline_files as pf
 from data_map_commands import ROLE_COLORS, DataMapCommands
 from shared_logging import get_logger
@@ -46,6 +47,7 @@ class DataMap(DataMapCommands, QObject):
         self.DatasetDialog = lambda *a, **k: self._Form(self._dataset_form, *a, **k)
         self.ListManagerDialog = lambda *a, **k: self._Form(self._list_form, *a, **k)
         self._scanned = not scan
+        self.nas_address, self.nas_settings = lambda: ("", ""), lambda: None        # the hub sets them
 
     class _Form:
         def __init__(self, build, *args, **kwargs):
@@ -221,6 +223,49 @@ class DataMap(DataMapCommands, QObject):
         """In its folder: an installer isn't started from here."""
         if not reveal_path(hw.expand(path)):
             self._status(f"{path} isn't reachable from this machine", "warning")
+
+    # ----- the NAS
+
+    @staticmethod
+    def _is_nas(location):
+        return location["key"] == "nas" or bool({"nas", "synology"} & set(location["name"].lower().split()))
+
+    @Slot(result="QVariantList")
+    def nasMenu(self):
+        """What a click on the NAS in the map offers: see panel.py."""
+        address, web = self.nas_address()
+        rows = []
+        if address:
+            rows.append(button("folder", "Open folder", "\U0001f4c2", f"All shared folders of {address}"))
+        if address or web:
+            rows.append(button("web", "Open web interface", "\U0001f310", web or f"The sign-in page of {address}, in the browser"))
+        return rows + [button("settings", "Change its address\u2026" if rows else "Set its address\u2026", "\u2699", "Settings > Paths", apart=True),
+                       button("locations", "Edit locations\u2026", "\u270f", "The columns of this page")]
+
+    @Slot(str)
+    def openNas(self, what):
+        """"folder", "web" or "settings"."""
+        address, web = self.nas_address()
+        if what == "settings" or not (address or what == "web" and web):
+            if what != "settings":
+                self._status("Fill in the address of the NAS first", "warning")
+            self.nas_settings()
+            return
+        find, go = ((lambda: shared_nas.find_folder(address), shared_nas.open_folder) if what == "folder" else
+                    (lambda: shared_nas.find_web(address, web), shared_nas.open_web))
+
+        def found(target):
+            if target is None:
+                self._status(f"{'The NAS' if what == 'folder' else 'The web interface of the NAS'} ({address}) doesn't answer. Is it on, and are you on "
+                             "the same network? Its address is in Settings > Paths", "warning")
+                return
+            try:
+                go(target)
+                self._status(f"Opened {target}", "success")
+            except OSError as exc:
+                self._status(f"Couldn't open {target}: {exc}", "error")
+        self._status(f"Looking for {address or web}\u2026")
+        self._in_background(find, found)
 
     # ----- the Hardware page
 
@@ -402,7 +447,7 @@ class DataMap(DataMapCommands, QObject):
 
     @Property("QVariantList", notify=changed)
     def locations(self):
-        return [{"key": l["key"], "icon": l["icon"], "name": l["name"],
+        return [{"key": l["key"], "icon": l["icon"], "name": l["name"], "nas": self._is_nas(l),
                  "hint": l["name"] + (f" ({l['address']})" if l.get("address") else "")
                  + (f": {l['notes']}" if l.get("notes") else "")} for l in self.data["locations"]]
 

@@ -361,6 +361,13 @@ class RackSettings:
             "enabled": True,
             "folder": "",
             "keep": 30
+        },
+        # NAS: its name or IP address, and the address of its web interface.
+        # Empty web = the usual port of a Synology at that address. See
+        # shared_nas.py.
+        "nas": {
+            "address": "",
+            "web": ""
         }
     }
 
@@ -570,6 +577,9 @@ class RackSettings:
         if isinstance(loaded.get("profile_backup"), dict):
             result["profile_backup"].update(loaded["profile_backup"])
 
+        if isinstance(loaded.get("nas"), dict):
+            result["nas"].update(loaded["nas"])
+
         # Per-category settings sections ("photo", ... - see category_settings.py)
         from category_settings import CATEGORY_SETTINGS
         for category in CATEGORY_SETTINGS:
@@ -684,6 +694,16 @@ class RackSettings:
         in AppData under PipelineManager/global_invoice/invoices.sqlite.
         """
         return (self.config.get("business") or {}).get("invoice_db_path", "")
+
+    def get_nas(self) -> Tuple[str, str]:
+        """(address, web interface) of the NAS, each "" when not filled in."""
+        nas = self.config.get("nas") or {}
+        return nas.get("address") or "", nas.get("web") or ""
+
+    def set_nas(self, address: str, web: str):
+        """Save the address of the NAS and of its web interface."""
+        self.config["nas"] = {"address": address, "web": web}
+        self._save()
 
     def _profile_backup(self) -> Dict:
         return self.config.get("profile_backup") or {}
