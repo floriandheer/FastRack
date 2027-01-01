@@ -189,8 +189,9 @@ def panel(env):
 
 
 def test_a_click_on_a_tool_shows_it_in_the_bar(env, one_click, panel, monkeypatch):
-    from qml_hub import jobs
+    from qml_hub import jobs, music_tools
     monkeypatch.setattr(jobs.Jobs, "STAYS", 300)
+    monkeypatch.setattr(music_tools.MusicSync, "next_", classmethod(lambda _cls, _side: None))      # with a next step it would stay
     one_click.run()
     program = Program.started[0]
     assert program.env["FASTRACK_JOB"] == "1" and Path(program.command[0]).name.lower().startswith("python") and "pythonw" not in program.command[0].lower()

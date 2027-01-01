@@ -42,6 +42,7 @@ class Job(QObject):
         self.address_, self.opened, self.tidy, self.wants, self.opens = "", "", 0, None, []
         self.result = self.problem = self.error = self.reached = ""
         self.attention, self.in_bar, self.overdue = False, True, False
+        self.side = self.next_ = None   # which way it went, and what usually comes after that: see Frame.next_()
         self.number, self.started_, self.took_ = next(self._numbers), time.time(), 0.0
         self.log_ = LinesModel(self.LINES, self)
         self.program = None
@@ -116,6 +117,10 @@ class Job(QObject):
         self.address_ = ""
         self.changed.emit()
 
+    def offer(self, after):
+        self.next_ = after
+        self.changed.emit()
+
     id = Property(str, lambda s: str(s.number), constant=True)
     name = Property(str, lambda s: s.title, constant=True)
     about = Property(str, lambda s: s.about_, constant=True)
@@ -128,6 +133,7 @@ class Job(QObject):
     text = Property(str, lambda s: s.words, notify=changed)
     part = Property(float, lambda s: s.part_, notify=changed)           # 0 to 1, -1: not known
     address = Property(str, lambda s: s.address_, notify=changed)
+    next = Property(str, lambda s: s.next_[0] if s.next_ else "", notify=changed)       # a button: start the tool that comes after it
     took = Property(float, lambda s: s.took_, notify=changed)           # seconds
     lastLine = Property(str, lambda s: s.log_.rows[-1]["line"].strip() if s.log_.rows else "", notify=changed)
 
@@ -137,6 +143,7 @@ class Jobs(QObject):
     currentChanged = Signal()   # the one the panel shows
     showAsked = Signal()        # open the panel
     ended = Signal(QObject)
+    followAsked = Signal(object)        # start the tool that comes after it: what Frame.next_() gave
     _came = Signal()
 
     STAYS = 10_000              # ms that a success stays in the bar
@@ -162,6 +169,7 @@ class Jobs(QObject):
             return now
         for old in self._all:
             old.in_bar = old.in_bar and old.key != key
+        self._drop(key)
         job = Job(self, key, title, about, icon, color, project, again, window)
         self._all.append(job)
         self._forget()
@@ -230,7 +238,9 @@ class Jobs(QObject):
         self.ended.emit(job)
 
     def _fade(self, job):
-        """Not while its panel is open."""
+        """Not while its panel is open, nor while it has a button for what comes next: you may not have been looking."""
+        if job.next_:
+            return
         job.overdue = True
         if not (self._looking and self._current is job):
             self.remove(job.id)
@@ -293,6 +303,20 @@ class Jobs(QObject):
             job.in_bar = False
             self._forget()
             self.changed.emit()
+
+    @Slot(str)
+    def follow(self, job_id):
+        """Start the tool that comes after it."""
+        job = self._by_id(job_id)
+        if job is not None and job.next_:
+            self.followAsked.emit(job.next_)
+
+    def _drop(self, key):
+        """The tool with this key starts, so nothing in the bar has to offer it any more."""
+        for job in self._all:
+            if job.next_ and "/".join(job.next_[1]) == key:
+                job.in_bar = False
+                job.offer(None)
 
     @Slot(str)
     def again(self, job_id):

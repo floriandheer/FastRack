@@ -13,8 +13,8 @@ Popup {
     // The last one is the green one, if there is one: what you most likely want now.
     readonly property var buttons: !job ? [] : [["copy", "Copy output"]].concat(
         job.hasWindow ? [["window", "Open its window"]] : [], state_ === "running" ? [["stop", "Stop"]] : running ? [] : [["again", "Run again"]],
-        job.address ? [["browser", "Open in the browser"]] : [])
-    readonly property bool green: !!job && (!!job.address || state_ === "failed" || state_ === "stopped")
+        job.address ? [["browser", "Open in the browser"]] : [], job.next ? [["next", job.next]] : [])
+    readonly property bool green: !!job && (!!job.address || !!job.next || state_ === "failed" || state_ === "stopped")
     property int choice: -1
     property double closedAt: 0
     property double changedAt: 0        // when the job in it got other buttons
@@ -27,6 +27,7 @@ Popup {
         else if (what === "again") { if (Date.now() - changedAt > 500) jobs.again(job.id) }     // else it was meant for Stop, which was there
         else if (what === "copy") jobs.copy(job.id)
         else if (what === "browser") jobs.openAddress(job.id)
+        else if (what === "next") { const id = job.id; close(); jobs.follow(id) }
         else { const id = job.id; close(); jobs.openWindow(id) }
     }
     function start() {

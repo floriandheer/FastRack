@@ -1,7 +1,6 @@
 """The pages of the music tools: what each one shows and starts (frames.py)."""
 import datetime
 import os
-import shutil
 import sys
 import xml.etree.ElementTree as ET
 
@@ -19,6 +18,7 @@ from traktor_sync_playlists import playlists_in
 
 from .frames import Found, Frame, frame_for, option, row, seen, size
 
+DRIVE_SYNC = ("AUDIO", "DJ", "traktor_drive_sync")       # its place in pipeline_categories.py
 XML = (("XML", "*.xml"),)
 
 
@@ -109,18 +109,8 @@ class DriveSync(Frame):
                          f"{before}There is no music in it.", done=bool(same), warn=not same, facts=facts if same else {"bundle": where})
         says = (f"{before}{many(len(copies), 'song')} to copy, {size(total)}" if copies else f"{before}No songs to copy") + (
             f", {same} {there} already" if same else "") + (f", {len(gone)} to delete" if gone else "")
-        disk = to
-        while disk and not os.path.isdir(disk) and os.path.dirname(disk) != disk:
-            disk = os.path.dirname(disk)
-        try:
-            free = shutil.disk_usage(disk).free
-        except OSError:
-            free = None
-        if free is not None and free < total:           # a newer version needs its own room only: this can be a little too careful
-            return Found(rows, f"{says}. That may not fit: {size(free)} is free", warn=True, facts=facts)
-        if len(gone) > 25 and len(gone) > same:
-            return Found(rows, f"{says}. That is most of the drive: is the DJ Library the right one?", warn=True, facts=facts)
-        return Found(rows, says, facts=facts)
+        doubt = drive_sync.doubt(copies, gone, same, to)
+        return Found(rows, f"{says}. {doubt}" if doubt else says, warn=bool(doubt), facts=facts)
 
     def verb(self, chosen):
         facts, coming = self.found.facts, self.values["side"] == "import"
@@ -135,6 +125,10 @@ class DriveSync(Frame):
 
     def order(self, chosen):
         return {"side": self.values["side"], "bundle": self.found.facts["bundle"]}
+
+
+def _same_path(one, other):
+    return bool(one and other) and os.path.normcase(os.path.abspath(one)) == os.path.normcase(os.path.abspath(other))
 
 
 class PlaylistPage(Frame):
@@ -168,6 +162,22 @@ class PlaylistPage(Frame):
             config.settings.playlist_presets[self.LAST] = {"playlists": list(chosen), "mode": "include"}
             config.update_settings(active_preset=self.LAST)
             self.values["preset"] = self.LAST
+
+    @staticmethod
+    def for_drive(saved, drive):
+        """Does Traktor Drive Sync, with its settings `drive`, take along what this tool exports with `saved`?"""
+        return False
+
+    @classmethod
+    def side_now(cls):
+        return "import" if getattr(cls.TOOL.ConfigManager().settings, "last_mode", "") == "import" else "export"
+
+    @classmethod
+    def next_(cls, side):
+        """Traktor Drive Sync, to the drive and with its settings of the last time."""
+        if side == "export" and cls.for_drive(cls.TOOL.ConfigManager().settings, drive_sync.ConfigManager().settings):
+            return "Sync to drive", DRIVE_SYNC, {"side": "export", "unseen": True}
+        return None
 
     def also_(self):
         """Save what is ticked. Playlists are chosen on its first side only."""
@@ -272,6 +282,10 @@ class MusicSync(PlaylistPage):
         return (f"To {now['dj_library']}" + ("  \u00b7  for another computer" if now["target"] == "External" else "") + f"  \u00b7  {now['preset']}"
                 + (extra if extra else ("  \u00b7  every song again" if now["overwrite"] else "") + ("  \u00b7  takes out the rest" if now["delete_removed"] else "")))
 
+    @staticmethod
+    def for_drive(saved, drive):
+        return _same_path(music_config.destination(saved, saved.target_os)[0], drive.export_library)      # not the folder for another computer
+
     def chooses_(self):
         return self.values["side"] == "export"
 
@@ -372,6 +386,10 @@ class PlaylistSync(PlaylistPage):
     def store(self, name):
         if name != "import_file":       # for this time only
             super().store(name)
+
+    @staticmethod
+    def for_drive(saved, drive):
+        return drive.export_playlists       # it takes the same playlists out of Traktor itself, not the file made here
 
     def settled(self):
         now, facts = self.values, self.found.facts

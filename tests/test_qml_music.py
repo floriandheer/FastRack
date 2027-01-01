@@ -194,6 +194,168 @@ def test_playlists_to_another_computer(env, page, tmp_path, monkeypatch):
     assert "Peak (from " in text and "HD/:Users/:me/:DJ/:b" in text and "C:/:Music" not in text and len(list(mac.parent.glob("*.bak-*"))) == 1
 
 
+# ----- On to the drive
+
+def done(frame, page, **said):
+    Program.started[-1].say(**{"result": "2 copied", "attention": False, **said})
+    Program.started[-1].finish()
+    until(lambda: not frame.running)
+    page.ready(frame)
+
+
+@pytest.fixture
+def drive(env, library):
+    """Traktor Drive Sync, last used to import, for the same DJ Library."""
+    from qml_hub.music_tools import drive_sync
+    files(library / "DJ Library", A_dot_flac=1000, B_dot_flac=1000)
+    (library / "DJ Library.xml").write_text("<plist/>")
+    (library / "drive").mkdir()
+    settings = lambda **new: drive_sync.ConfigManager().update_settings(**new)      # noqa: E731
+    settings(last_mode="import", mode_locked=False, export_library=str(library / "DJ Library"), export_xml=str(library / "DJ Library.xml"),
+             export_bundle=str(library / "drive/DJ Transfer"), export_playlists=True, export_prune=False)
+    yield settings
+    Path(drive_sync.CONFIG_FILE).unlink(missing_ok=True)
+
+
+def test_after_the_songs_on_to_the_drive(env, page, drive, library):
+    frame = page("sync_playlists")
+    buttons = lambda: [a[1] for a in frame.also]        # noqa: E731
+    assert words(env, "toolGo") == "Export 2 playlists"
+    frame.go()
+    done(frame, page, attention=True)
+    assert words(env, "toolGo") == "Export 2 playlists", "something went wrong: look at that first"
+    frame.go()
+    assert words(env, "toolGo") == "Stop"
+    done(frame, page)
+    assert words(env, "toolGo") == "Sync to drive" and buttons() == ["Export 2 playlists", "Save as preset\u2026"]
+    frame.tick("2 Peak")
+    assert words(env, "toolGo") == "Export 1 playlist" and buttons() == ["Save as preset\u2026"], "another choice, so that comes first"
+    frame.go()
+    done(frame, page)
+    count = len(Program.started)
+    frame.pressAlso("repeat")
+    assert len(Program.started) == count + 1 and frame.running and "Export 1 playlist" not in buttons()
+    done(frame, page)
+    key(env, Qt.Key_R)
+    assert len(Program.started) == count + 2 and "DriveSync" in " ".join(Program.started[-1].command), "it starts at once"
+    assert env.hub.frames.current is frame and words(env, "toolGo") == "Export 1 playlist", "and you stay where you are"
+    assert [j.title for j in env.hub.jobs.shown] == ["Traktor Drive Sync"] and env.hub.jobs.shown[0].state_ == "running"
+    code, told, err = script(Program.started[-1])
+    assert code == 0 and told["result"].startswith("2 copied"), err
+    assert sorted(p.name for p in (library / "drive/DJ Transfer/DJ Library").iterdir()) == ["A.flac", "B.flac"], "out, though its last time was in"
+    Program.started[-1].finish()
+    until(lambda: not env.hub.jobs.running)
+    assert env.warnings == []
+
+
+def test_on_to_the_drive_with_a_doubt(env, page, drive, library):
+    """Nobody saw what it will do, so it starts only when nothing is odd."""
+    from qml_hub.music_tools import DRIVE_SYNC, MusicSync
+    after = MusicSync.next_("export")
+    there = library / "drive/DJ Transfer/DJ Library"
+    files(there, **{f"old{i}_dot_flac": 1 for i in range(40)})
+    drive(export_prune=True)
+    env.hub.frames.follow(after)
+    code, told, _err = script(Program.started[-1])
+    assert code == 1 and "most of the drive" in told["why"] and len(list(there.iterdir())) == 40, "nothing is deleted"
+    Program.started[-1].say(window=told["window"], why=told["why"])
+    Program.started[-1].finish()
+    until(lambda: env.hub.frames.current is not None)
+    frame = env.hub.frames.current
+    page.ready(frame)
+    assert frame.ref == DRIVE_SYNC and frame.now["side"] == "export" and "most of the drive" in frame.says and frame.warns
+    assert words(env, "toolGo") == "Export 2 songs, delete 40", "here you can go on"
+    env.hub.frames.leave()
+
+    drive(export_prune=False, export_bundle=str(library / "unplugged/DJ Transfer"))
+    env.hub.frames.follow(after)
+    code, told, _err = script(Program.started[-1])
+    assert code == 1 and "Connect the drive" in told["problem"] and not (library / "unplugged").exists()
+    Program.started[-1].say(problem=told["problem"])
+    Program.started[-1].code = 1
+    Program.started[-1]._came()
+    until(lambda: not env.hub.jobs.running)
+    [job] = [j for j in env.hub.jobs.shown if j.title == "Traktor Drive Sync"]
+    assert job.state_ == "failed" and env.hub.frames.current is None
+    count = len(Program.started)
+    env.hub.jobs.again(job.id)
+    assert len(Program.started) == count + 1 and env.hub.frames.current is None, "once it's connected"
+    Program.started[-1].finish()
+    until(lambda: not env.hub.jobs.running)
+    assert env.warnings == []
+
+
+def test_no_drive_after_an_export_it_does_not_take(env, page, drive, library):
+    frame = page("sync_playlists")
+    drive(export_library=str(library / "Elsewhere"))
+    frame.go()
+    done(frame, page)
+    assert words(env, "toolGo") == "Export 2 playlists"
+
+
+def test_after_the_playlists_on_to_the_drive(env, page, drive, tmp_path):
+    from qml_hub.music_tools import playlist_sync
+    pc = nml(tmp_path / "pc/collection.nml", "C:", "/:Music/:DJ/:", ["a"], {"Peak": ["a"]})
+    playlist_sync.ConfigManager().update_settings(collection_nml_path=str(pc), last_mode="export", mode_locked=False)
+    drive(export_playlists=False)
+    frame = page("traktor_playlist_sync")
+    frame.go()
+    done(frame, page)
+    assert words(env, "toolGo") == "Export 1 playlist", "the drive is set to go without them"
+    drive(export_playlists=True)
+    frame.popOut()
+    frame.go()
+    done(frame, page)
+    assert frame.green == "Sync to drive"
+    frame.go()
+    assert "DriveSync" in " ".join(Program.started[-1].command) and env.hub.frames.open_ones == [frame] and env.warnings == []
+    Program.started[-1].finish()
+    until(lambda: not env.hub.jobs.running)
+
+
+def test_one_click_offers_the_drive_in_the_bar(env, page, drive, monkeypatch):
+    from qml_hub.music_tools import music_config
+    from test_qml_hub_more import click
+    drop = lambda: [env.hub.jobs.remove(j.id) for j in env.hub.jobs.shown]      # noqa: E731
+    monkeypatch.setattr(env.hub.jobs, "STAYS", 30)
+    button = lambda: named(env, "jobNext")      # noqa: E731
+
+    def one_click(**said):
+        env.hub.frames.leave()
+        env.hub.select("AUDIO", False)
+        env.hub.refreshTools()
+        env.hub.runTool(next(i for i, t in enumerate(env.hub.tools) if t["key"] == "sync_playlists"), False)
+        Program.started[-1].say(**{"result": "2 copied", "attention": False, **said})
+        Program.started[-1].finish()
+        until(lambda: not env.hub.jobs.running)
+        QTest.qWait(120)
+    drop()
+    one_click(attention=True)
+    assert button() is None and len(env.hub.jobs.shown) == 1
+    music_config.ConfigManager().update_settings(last_mode="import")
+    one_click()
+    assert button() is None and env.hub.jobs.shown == [], "an import has nothing for the drive"
+    music_config.ConfigManager().update_settings(last_mode="export")
+    one_click()
+    assert button() is not None and env.hub.frames.current is None, "it stays, longer than another success"
+    env.hub.select("PHOTO", False)
+    count = len(Program.started)
+    click(env, button())
+    assert len(Program.started) == count + 1 and "DriveSync" in " ".join(Program.started[-1].command) and env.hub.frames.current is None
+    assert button() is None and [j.title for j in env.hub.jobs.shown] == ["Traktor Drive Sync"] and env.warnings == []
+    Program.started[-1].say(done=3, total=10, text="")
+    assert env.hub.jobs.shown[0].words == "3 of 10"
+    Program.started[-1].finish()
+    until(lambda: not env.hub.jobs.running)
+    one_click()
+    assert button() is not None
+    env.hub.runTool(next(i for i, t in enumerate(env.hub.tools) if t["key"] == "traktor_drive_sync"), False)
+    QTest.qWait(50)
+    assert button() is None, "it runs already"
+    Program.started[-1].finish()
+    until(lambda: not env.hub.jobs.running)
+
+
 # ----- Traktor Stems
 
 @pytest.fixture
