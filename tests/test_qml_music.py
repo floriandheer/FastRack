@@ -194,6 +194,85 @@ def test_playlists_to_another_computer(env, page, tmp_path, monkeypatch):
     assert "Peak (from " in text and "HD/:Users/:me/:DJ/:b" in text and "C:/:Music" not in text and len(list(mac.parent.glob("*.bak-*"))) == 1
 
 
+# ----- On to the drive
+
+def done(frame, page, **said):
+    Program.started[-1].say(**{"result": "2 copied", "attention": False, **said})
+    Program.started[-1].finish()
+    until(lambda: not frame.running)
+    page.ready(frame)
+
+
+@pytest.fixture
+def drive(env, library):
+    """Traktor Drive Sync, last used to import, for the same DJ Library."""
+    from qml_hub.music_tools import drive_sync
+    files(library / "DJ Library", A_dot_flac=1000, B_dot_flac=1000)
+    (library / "DJ Library.xml").write_text("<plist/>")
+    (library / "drive").mkdir()
+    settings = lambda **new: drive_sync.ConfigManager().update_settings(**new)      # noqa: E731
+    settings(last_mode="import", mode_locked=False, export_library=str(library / "DJ Library"), export_xml=str(library / "DJ Library.xml"),
+             export_bundle=str(library / "drive/DJ Transfer"), export_playlists=True, export_prune=False)
+    yield settings
+    Path(drive_sync.CONFIG_FILE).unlink(missing_ok=True)
+
+
+def test_after_the_songs_on_to_the_drive(env, page, drive):
+    frame = page("sync_playlists")
+    buttons = lambda: [a[1] for a in frame.also]        # noqa: E731
+    assert words(env, "toolGo") == "Export 2 playlists"
+    frame.go()
+    done(frame, page, attention=True)
+    assert words(env, "toolGo") == "Export 2 playlists", "something went wrong: look at that first"
+    frame.go()
+    assert words(env, "toolGo") == "Stop"
+    done(frame, page)
+    assert words(env, "toolGo") == "Sync to drive" and buttons() == ["Export 2 playlists", "Save as preset\u2026"]
+    frame.tick("2 Peak")
+    assert words(env, "toolGo") == "Export 1 playlist" and buttons() == ["Save as preset\u2026"], "another choice, so that comes first"
+    frame.go()
+    done(frame, page)
+    count = len(Program.started)
+    frame.pressAlso("repeat")
+    assert len(Program.started) == count + 1 and frame.running and "Export 1 playlist" not in buttons()
+    done(frame, page)
+    key(env, Qt.Key_R)
+    there = env.hub.frames.current
+    page.ready(there)
+    assert words(env, "toolTitle") == "Traktor Drive Sync" and there.now["side"] == "export" and words(env, "toolGo") == "Export 2 songs"
+    assert len(Program.started) == count + 1, "you see what will be copied first"
+    key(env, Qt.Key_R)
+    assert len(Program.started) == count + 2 and "DriveSync" in " ".join(Program.started[-1].command) and env.warnings == []
+
+
+def test_no_drive_after_an_export_it_does_not_take(env, page, drive, library):
+    frame = page("sync_playlists")
+    drive(export_library=str(library / "Elsewhere"))
+    frame.go()
+    done(frame, page)
+    assert words(env, "toolGo") == "Export 2 playlists"
+
+
+def test_after_the_playlists_on_to_the_drive(env, page, drive, tmp_path):
+    from qml_hub.music_tools import playlist_sync
+    pc = nml(tmp_path / "pc/collection.nml", "C:", "/:Music/:DJ/:", ["a"], {"Peak": ["a"]})
+    playlist_sync.ConfigManager().update_settings(collection_nml_path=str(pc), last_mode="export", mode_locked=False)
+    drive(export_playlists=False)
+    frame = page("traktor_playlist_sync")
+    frame.go()
+    done(frame, page)
+    assert words(env, "toolGo") == "Export 1 playlist", "the drive is set to go without them"
+    drive(export_playlists=True)
+    frame.popOut()
+    frame.go()
+    done(frame, page)
+    assert frame.green == "Sync to drive"
+    frame.go()
+    there = next(f for f in env.hub.frames.open_ones if f is not frame)
+    page.ready(there)
+    assert there.title == "Traktor Drive Sync" and there.popped and there.now["side"] == "export" and env.warnings == []
+
+
 # ----- Traktor Stems
 
 @pytest.fixture

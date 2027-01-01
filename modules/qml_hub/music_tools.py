@@ -19,6 +19,7 @@ from traktor_sync_playlists import playlists_in
 
 from .frames import Found, Frame, frame_for, option, row, seen, size
 
+DRIVE_SYNC = ("AUDIO", "DJ", "traktor_drive_sync")       # its place in pipeline_categories.py
 XML = (("XML", "*.xml"),)
 
 
@@ -137,6 +138,10 @@ class DriveSync(Frame):
         return {"side": self.values["side"], "bundle": self.found.facts["bundle"]}
 
 
+def _same_path(one, other):
+    return bool(one and other) and os.path.normcase(os.path.abspath(one)) == os.path.normcase(os.path.abspath(other))
+
+
 class PlaylistPage(Frame):
     """A tool that takes a number of playlists. What is ticked comes from a preset; another choice is remembered as LAST."""
     TOOL = None                         # the module with its ConfigManager
@@ -168,6 +173,24 @@ class PlaylistPage(Frame):
             config.settings.playlist_presets[self.LAST] = {"playlists": list(chosen), "mode": "include"}
             config.update_settings(active_preset=self.LAST)
             self.values["preset"] = self.LAST
+
+    def for_drive(self, drive):
+        """Does Traktor Drive Sync, with these settings, take along what this tool exports?"""
+        return False
+
+    def next_(self):
+        # last_mode too: one click on its name does that side, whatever side the page shows.
+        if self.values["side"] != "export" or self.saved.last_mode == "import" or not self.for_drive(drive_sync.ConfigManager().settings):
+            return ""
+        return "Sync to drive"
+
+    def follow(self):
+        """To the page of Traktor Drive Sync, which shows what will be copied before anything is."""
+        popped = self.popped_
+        page = self._frames.open(DRIVE_SYNC)
+        page.put("side", "export")
+        if popped and not page.popped_:
+            page.popOut()           # where you are, and not in the hub behind it
 
     def also_(self):
         """Save what is ticked. Playlists are chosen on its first side only."""
@@ -272,6 +295,9 @@ class MusicSync(PlaylistPage):
         return (f"To {now['dj_library']}" + ("  \u00b7  for another computer" if now["target"] == "External" else "") + f"  \u00b7  {now['preset']}"
                 + (extra if extra else ("  \u00b7  every song again" if now["overwrite"] else "") + ("  \u00b7  takes out the rest" if now["delete_removed"] else "")))
 
+    def for_drive(self, drive):
+        return _same_path(self.values["dj_library"], drive.export_library)      # not the folder for another computer
+
     def chooses_(self):
         return self.values["side"] == "export"
 
@@ -372,6 +398,9 @@ class PlaylistSync(PlaylistPage):
     def store(self, name):
         if name != "import_file":       # for this time only
             super().store(name)
+
+    def for_drive(self, drive):
+        return drive.export_playlists       # it takes the same playlists out of Traktor itself, not the file made here
 
     def settled(self):
         now, facts = self.values, self.found.facts

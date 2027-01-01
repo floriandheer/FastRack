@@ -123,6 +123,7 @@ class Frame(QObject):
         self.found, self.busy, self.popped_, self._at_it = Found(), True, False, False
         self._off, self._known, self._turn, self._said, self._turned = set(), set(), 0, ("", ""), 0.0
         self.find_ = ""
+        self._next = ""                 # what the button says after a job that went well: see next_()
         self.job = frames.jobs.find(self.key)
         self.rows_ = RowsModel(("key", "name", "about", "detail", "path", "on"), self, id_key="key")
         self._looked.connect(self._accept)
@@ -172,6 +173,14 @@ class Frame(QObject):
     def press(self, key):
         """One of also_() was pressed."""
 
+    def next_(self):
+        """What usually comes after the job that just went well: the button says this, and then does follow(). "": nothing. What the
+        button said before is a smaller one beside it, and choosing something else brings it back."""
+        return ""
+
+    def follow(self):
+        """The button was pressed while it said next_()."""
+
     def ask(self, chosen):
         """(title, question) to answer with Yes before it starts, when these rows are more than you may have meant. None: no question."""
         return None
@@ -214,6 +223,7 @@ class Frame(QObject):
     @Slot()
     def reread(self):
         """F5."""
+        self._next = ""
         self.refresh()
 
     @Slot(int, object)
@@ -261,7 +271,7 @@ class Frame(QObject):
         """A setting changed."""
         if self.running_ or self.values.get(name) == value:
             return
-        self.values[name], self._said = value, ("", "")
+        self.values[name], self._said, self._next = value, ("", ""), ""
         self.keep(name)
         if name == "side":
             self.forget()
@@ -292,14 +302,14 @@ class Frame(QObject):
     @Slot(str)
     def tick(self, key):
         if not self.running_ and self.chooses_():
-            self._off = self._known - {key} if self.ONE else self._off ^ {key}
+            self._off, self._next = self._known - {key} if self.ONE else self._off ^ {key}, ""
             self._draw()
 
     @Slot()
     def tickAll(self):
         if not self.running_ and self.chooses_() and not self.ONE:
             shown = {r["key"] for r in self._shown()}
-            self._off = self._off - shown if self._off & shown else self._off | shown
+            self._off, self._next = self._off - shown if self._off & shown else self._off | shown, ""
             self._draw()
 
     @Slot(str)
@@ -310,7 +320,13 @@ class Frame(QObject):
 
     @Slot(str)
     def pressAlso(self, key):
-        if not self.running_ and not self.busy:
+        if self.running_ or self.busy:
+            return
+        if key == "repeat":
+            self._next = ""
+            self.changed.emit()
+            self.go()
+        else:
             self.press(key)
 
     @Slot(int)
@@ -327,6 +343,9 @@ class Frame(QObject):
         if self.running_:
             self._frames.jobs.stop(self.job.id)
             return
+        if self._next:
+            self.follow()
+            return
         chosen = self.chosen
         if self.busy or not self.verb(len(chosen)):
             return
@@ -339,7 +358,7 @@ class Frame(QObject):
 
     def launch(self, order):
         """Starts the script with this order. For press() too, when a smaller button is a job."""
-        self._turned, self._said = time.monotonic(), ("", "")
+        self._turned, self._said, self._next = time.monotonic(), ("", ""), ""
         self.job = self._frames.run(self.ref, self.project, order)
         self.job.changed.connect(self.changed)
         self.changed.emit()
@@ -348,6 +367,7 @@ class Frame(QObject):
         """Its job has: say how it went, and look what there is now."""
         self._turned, self.job = time.monotonic(), None
         self._said = (job.words, {"failed": "error", "attention": "warning", "stopped": "warning"}.get(job.state_, "good"))
+        self._next = self.next_() if job.state_ == "done" else ""
         self.refresh()
 
     @Slot()
@@ -382,7 +402,13 @@ class Frame(QObject):
     def button(self):
         if self.running_:
             return "Stopping\u2026" if self.job.state_ == "stopping" else "Stop"
-        return self.verb(len(self.chosen)) or self.idle()
+        return self._next or self.verb(len(self.chosen)) or self.idle()
+
+    @property
+    def beside(self):
+        """The smaller buttons. What the big one said before it said what comes next is the first."""
+        again = self.verb(len(self.chosen)) if self._next and not self.running_ else ""
+        return [*([["repeat", again, "Do this once more"]] if again else []), *(list(a) for a in self.also_())]
 
     file = Property(str, lambda s: "ToolFrame.qml", constant=True)
     title = Property(str, lambda s: s.script["name"], constant=True)
@@ -400,7 +426,7 @@ class Frame(QObject):
     opensUnfolded = Property(bool, lambda s: s.UNFOLDED, constant=True)
     hasSheet = Property(bool, lambda s: s.sheet_([]) is not None, constant=True)
     sheet = Property("QVariantList", lambda s: s.sheet_(s.chosen) or [], notify=sheeted)
-    also = Property("QVariantList", lambda s: [list(a) for a in s.also_()], notify=changed)
+    also = Property("QVariantList", lambda s: s.beside, notify=changed)
     moreHint = Property(str, lambda s: s.MORE, constant=True)
     rows = Property(QObject, lambda s: s.rows_, constant=True)
     popped = Property(bool, lambda s: s.popped_, notify=changed)
@@ -412,7 +438,7 @@ class Frame(QObject):
     warns = Property(bool, lambda s: s.found.warn, notify=changed)
     picked = Property(int, lambda s: len(s.chosen), notify=changed)
     green = Property(str, lambda s: s.button, notify=changed)
-    can = Property(bool, lambda s: s.running_ and s.job.state_ == "running" or not s.running_ and not s.busy and bool(s.verb(len(s.chosen))), notify=changed)
+    can = Property(bool, lambda s: s.running_ and s.job.state_ == "running" or not s.running_ and bool(s._next or not s.busy and s.verb(len(s.chosen))), notify=changed)
     running = Property(bool, lambda s: s.running_, notify=changed)
     progress = Property(str, lambda s: s.job.words if s.running_ else "", notify=changed)
     part = Property(float, lambda s: s.job.part_ if s.running_ else -1.0, notify=changed)

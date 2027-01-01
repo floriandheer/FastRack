@@ -5,6 +5,14 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.35.0] - 2027-01-01
+
+### Added
+- **From Traktor Music Sync or Traktor Playlist Sync straight on to the drive.** After an export that went well, the green button on their
+  page is *Sync to drive*. It opens Traktor Drive Sync on its *Export* side, which shows what will be copied. Exporting once more is the
+  smaller button beside it, and choosing other playlists or settings makes it the green one again. Traktor Drive Sync by itself still
+  only does the drive.
+
 ## [0.34.1] - 2027-01-01
 
 ### Changed
