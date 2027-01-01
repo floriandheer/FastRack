@@ -18,10 +18,12 @@ Row {
             readonly property bool looks: job.state === "failed" || job.state === "attention"       // for you to look at
             readonly property color tone: ({failed: Theme.error, attention: Theme.warning, done: Theme.good})[job.state] || (job.address ? Theme.good : Theme.muted)
             readonly property string sign: ({failed: "!", attention: "!", done: "\u2713"})[job.state] || (job.address ? "\u25cf" : "")
-            readonly property real free: bar.most - name.x - 34
+            readonly property real tail: 34 + (next.visible ? next.width + 8 : 0)       // the cross, and the button for what comes next
+            readonly property real most: bar.shown.length === 1 ? Math.min(Math.max(bar.most, bar.room), bar.most + tail - 34) : bar.most
+            readonly property real free: most - name.x - tail
             readonly property real wanted: words.text ? 10 + says.advanceWidth + 2 : 0      // for the words after the name
             objectName: "job"
-            width: Math.min(bar.most, name.x + name.width + wanted + 34)
+            width: Math.min(most, name.x + name.width + wanted + tail)
             height: 26; radius: 5; clip: true
             color: area.containsMouse ? Theme.lit(Theme.button) : Theme.button
             border { width: looks ? 1 : 0; color: tone }
@@ -35,7 +37,7 @@ Row {
             }
             Text {
                 id: words
-                anchors { left: name.right; leftMargin: 10; right: parent.right; rightMargin: 26; verticalCenter: parent.verticalCenter }
+                anchors { left: name.right; leftMargin: 10; right: parent.right; rightMargin: chip.tail - 8; verticalCenter: parent.verticalCenter }
                 elide: Text.ElideRight; textFormat: Text.PlainText
                 text: [chip.sign, chip.job.text].filter(x => x).join(" "); color: chip.tone; font.pixelSize: 12
             }
@@ -55,6 +57,23 @@ Row {
                 onEntered: bar.hub.set_hint(chip.looks ? chip.job.text : chip.job.lastLine || "Show what it says (J)")
                 onExited: bar.hub.set_hint("")
                 onClicked: bar.hub.jobs.show(chip.job.id)
+            }
+            Rectangle {
+                id: next
+                objectName: "jobNext"
+                visible: chip.job.next !== ""
+                anchors { right: parent.right; rightMargin: 28; verticalCenter: parent.verticalCenter }
+                width: nextText.implicitWidth + 18; height: 20; radius: 5
+                color: nextArea.containsMouse ? Theme.lit(Theme.raised) : Theme.raised       // grey: the page has the green one
+                border.color: Theme.muted
+                Text { id: nextText; anchors.centerIn: parent; text: chip.job.next; color: Theme.fg; font { pixelSize: 12; bold: true } }
+                MouseArea {
+                    id: nextArea
+                    anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                    onEntered: bar.hub.set_hint("Shows what will be copied first")
+                    onExited: bar.hub.set_hint("")
+                    onClicked: { bar.hub.set_hint(""); bar.hub.jobs.follow(chip.job.id) }
+                }
             }
             Text {
                 objectName: "jobEnd"

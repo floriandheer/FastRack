@@ -123,7 +123,7 @@ class Frame(QObject):
         self.found, self.busy, self.popped_, self._at_it = Found(), True, False, False
         self._off, self._known, self._turn, self._said, self._turned = set(), set(), 0, ("", ""), 0.0
         self.find_ = ""
-        self._next = ""                 # what the button says after a job that went well: see next_()
+        self._next = None               # what comes after the job that just went well: see next_()
         self.job = frames.jobs.find(self.key)
         self.rows_ = RowsModel(("key", "name", "about", "detail", "path", "on"), self, id_key="key")
         self._looked.connect(self._accept)
@@ -173,13 +173,17 @@ class Frame(QObject):
     def press(self, key):
         """One of also_() was pressed."""
 
-    def next_(self):
-        """What usually comes after the job that just went well: the button says this, and then does follow(). "": nothing. What the
-        button said before is a smaller one beside it, and choosing something else brings it back."""
-        return ""
+    @classmethod
+    def side_now(cls):
+        """The side that one click on its name does. For a tool with a next_()."""
+        return None
 
-    def follow(self):
-        """The button was pressed while it said next_()."""
+    @classmethod
+    def next_(cls, side):
+        """What usually comes after a job of this side that went well: (what the button says, ref of the tool, its settings), or None.
+        The button opens that tool and starts nothing; the bar at the bottom has it too. What the button said before is a smaller one
+        beside it, and choosing something else brings it back."""
+        return None
 
     def ask(self, chosen):
         """(title, question) to answer with Yes before it starts, when these rows are more than you may have meant. None: no question."""
@@ -223,7 +227,7 @@ class Frame(QObject):
     @Slot()
     def reread(self):
         """F5."""
-        self._next = ""
+        self._next = None
         self.refresh()
 
     @Slot(int, object)
@@ -271,7 +275,7 @@ class Frame(QObject):
         """A setting changed."""
         if self.running_ or self.values.get(name) == value:
             return
-        self.values[name], self._said, self._next = value, ("", ""), ""
+        self.values[name], self._said, self._next = value, ("", ""), None
         self.keep(name)
         if name == "side":
             self.forget()
@@ -302,14 +306,14 @@ class Frame(QObject):
     @Slot(str)
     def tick(self, key):
         if not self.running_ and self.chooses_():
-            self._off, self._next = self._known - {key} if self.ONE else self._off ^ {key}, ""
+            self._off, self._next = self._known - {key} if self.ONE else self._off ^ {key}, None
             self._draw()
 
     @Slot()
     def tickAll(self):
         if not self.running_ and self.chooses_() and not self.ONE:
             shown = {r["key"] for r in self._shown()}
-            self._off, self._next = self._off - shown if self._off & shown else self._off | shown, ""
+            self._off, self._next = self._off - shown if self._off & shown else self._off | shown, None
             self._draw()
 
     @Slot(str)
@@ -323,7 +327,7 @@ class Frame(QObject):
         if self.running_ or self.busy:
             return
         if key == "repeat":
-            self._next = ""
+            self._next = None
             self.changed.emit()
             self.go()
         else:
@@ -344,7 +348,7 @@ class Frame(QObject):
             self._frames.jobs.stop(self.job.id)
             return
         if self._next:
-            self.follow()
+            self._frames.follow(self._next, self.popped_)
             return
         chosen = self.chosen
         if self.busy or not self.verb(len(chosen)):
@@ -358,7 +362,7 @@ class Frame(QObject):
 
     def launch(self, order):
         """Starts the script with this order. For press() too, when a smaller button is a job."""
-        self._turned, self._said, self._next = time.monotonic(), ("", ""), ""
+        self._turned, self._said, self._next = time.monotonic(), ("", ""), None
         self.job = self._frames.run(self.ref, self.project, order)
         self.job.changed.connect(self.changed)
         self.changed.emit()
@@ -367,7 +371,7 @@ class Frame(QObject):
         """Its job has: say how it went, and look what there is now."""
         self._turned, self.job = time.monotonic(), None
         self._said = (job.words, {"failed": "error", "attention": "warning", "stopped": "warning"}.get(job.state_, "good"))
-        self._next = self.next_() if job.state_ == "done" else ""
+        self._next = job.next_
         self.refresh()
 
     @Slot()
@@ -402,7 +406,7 @@ class Frame(QObject):
     def button(self):
         if self.running_:
             return "Stopping\u2026" if self.job.state_ == "stopping" else "Stop"
-        return self._next or self.verb(len(self.chosen)) or self.idle()
+        return self._next[0] if self._next else self.verb(len(self.chosen)) or self.idle()
 
     @property
     def beside(self):
@@ -460,6 +464,7 @@ class Frames(QObject):
         self._inside, self._under, self._popped = None, None, []
         self._glanced = None            # shown because the keyboard passes its name in the list. You are not in it yet: see glance()
         jobs.ended.connect(self._ended)
+        jobs.followAsked.connect(self.follow)
 
     @property
     def open_ones(self):
@@ -475,6 +480,8 @@ class Frames(QObject):
         command = [console_python(), script["path"], *([self._folder_of(project)] if project else []), *shared_job.write_order(**order)]
         job = self.jobs.start(key_of(ref, project), script["name"], command, about=(project.get("project_name") or "") if project else "",
                               icon=script["icon"], color=color_of(ref), project=project["id"] if project else "", again=self.opener(ref, project))
+        if job.side is None:
+            job.side = order.get("side")
         if project:
             project_focus.note_activity(project, f"Ran {script['name']}")
         return job
@@ -572,6 +579,9 @@ class Frames(QObject):
 
     def join(self, job):
         """This job was started by one click on its name: its page, if that is open, shows it too."""
+        if job.side is None:
+            tool = self._tool_of(job)
+            job.side = tool.side_now() if tool else None
         for frame in self.open_ones:
             if frame.key == job.key and frame.job is None:
                 frame.job = job
@@ -592,7 +602,27 @@ class Frames(QObject):
             if frame.LOOK_AGAIN and not frame.running_ and not frame._at_it:
                 frame.refresh(quiet=True)
 
+    @staticmethod
+    def _tool_of(job):
+        """The Frame class of its tool, if that has a page."""
+        from ui_pipeline_categories import resolve_tool_ref
+        found = resolve_tool_ref(tuple(job.key.split("/"))) if job.key.count("/") == 2 else None
+        return FRAMES.get(Path(found[3]["path"]).stem) if found else None
+
+    def follow(self, after, popped=False):
+        """To the tool that comes next: see Frame.next_(). popped: you are in a window of its own, so this gets one too."""
+        _label, ref, values = after
+        self.jobs.followed(ref)
+        page = self.open(ref)
+        for name, value in values.items():
+            page.put(name, value)
+        if popped and not page.popped_:
+            page.popOut()
+
     def _ended(self, job):
+        tool = self._tool_of(job) if job.state_ == "done" else None
+        if tool:
+            job.offer(tool.next_(job.side))
         for frame in self.open_ones:
             if frame.key == job.key:
                 frame.ended(job)

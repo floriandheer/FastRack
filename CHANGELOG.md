@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   page is *Sync to drive*. It opens Traktor Drive Sync on its *Export* side, which shows what will be copied. Exporting once more is the
   smaller button beside it, and choosing other playlists or settings makes it the green one again. Traktor Drive Sync by itself still
   only does the drive.
+- **The same button in the bar at the bottom**, for one click on the name of one of these two, and in the panel of the job (J). It stays there
+  until you use it, click it away or start Traktor Drive Sync.
 
 ## [0.34.1] - 2027-01-01
 

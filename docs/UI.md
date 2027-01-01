@@ -9,7 +9,7 @@ Use this guide when changing the [Qt Quick hub](../modules/qml_hub). For the key
 3. **Keep navigation predictable.** The sidebar shows places and an adjacent list of tools or sections. Moving through the list previews an item. Only an explicit action should run a tool. Preserve the user's panel layout when changing pages.
 4. **Show details on the right.** Use the same panel for projects, datasets, sandbox files and invoices. Keep common actions, progress and notes visible. Put secondary actions in **More** and the right-click menu.
 5. **Use a shared tool layout.** In `ToolFrame.qml`, put settings above the list or result and the main action at the bottom right. Offer a preview where useful. Show **Stop** while a job runs. In `NewProject.qml`, use one labelled row per field and keep widths stable as the user types.
-6. **Report jobs in the bottom bar.** Show progress and let users inspect output. Dismiss successes automatically and keep failures visible until dismissed.
+6. **Report jobs in the bottom bar.** Show progress and let users inspect output. Dismiss successes automatically, unless they offer a next step such as *Sync to drive*, and keep failures visible until dismissed.
 7. **Save settings automatically.** Use the searchable `SettingsPage.qml`. Offer undo and explain unavailable paths beside the affected setting.
 8. **Make destructive actions explicit.** Use red and name what will be lost, including the count. Prefer the Recycle Bin for files. Ask for confirmation before an irreversible action.
 

@@ -273,6 +273,47 @@ def test_after_the_playlists_on_to_the_drive(env, page, drive, tmp_path):
     assert there.title == "Traktor Drive Sync" and there.popped and there.now["side"] == "export" and env.warnings == []
 
 
+def test_one_click_offers_the_drive_in_the_bar(env, page, drive, monkeypatch):
+    from qml_hub.music_tools import music_config
+    from test_qml_hub_more import click
+    drop = lambda: [env.hub.jobs.remove(j.id) for j in env.hub.jobs.shown]      # noqa: E731
+    monkeypatch.setattr(env.hub.jobs, "STAYS", 30)
+    button = lambda: named(env, "jobNext")      # noqa: E731
+
+    def one_click(**said):
+        env.hub.frames.leave()
+        env.hub.select("AUDIO", False)
+        env.hub.refreshTools()
+        env.hub.runTool(next(i for i, t in enumerate(env.hub.tools) if t["key"] == "sync_playlists"), False)
+        Program.started[-1].say(**{"result": "2 copied", "attention": False, **said})
+        Program.started[-1].finish()
+        until(lambda: not env.hub.jobs.running)
+        QTest.qWait(120)
+    drop()
+    one_click(attention=True)
+    assert button() is None and len(env.hub.jobs.shown) == 1
+    music_config.ConfigManager().update_settings(last_mode="import")
+    one_click()
+    assert button() is None and env.hub.jobs.shown == [], "an import has nothing for the drive"
+    music_config.ConfigManager().update_settings(last_mode="export")
+    one_click()
+    assert button() is not None and env.hub.frames.current is None, "it stays, longer than another success"
+    env.hub.select("PHOTO", False)
+    count = len(Program.started)
+    click(env, button())
+    there = env.hub.frames.current
+    page.ready(there)
+    assert there.title == "Traktor Drive Sync" and there.now["side"] == "export" and len(Program.started) == count
+    assert button() is None and env.hub.jobs.shown == [] and env.warnings == []
+    one_click()
+    assert button() is not None
+    env.hub.runTool(next(i for i, t in enumerate(env.hub.tools) if t["key"] == "traktor_drive_sync"), False)
+    QTest.qWait(50)
+    assert button() is None, "it runs already"
+    Program.started[-1].finish()
+    until(lambda: not env.hub.jobs.running)
+
+
 # ----- Traktor Stems
 
 @pytest.fixture
