@@ -128,12 +128,12 @@ Item {
             onReleased: e => {
                 const from = pressed
                 pressed = null
-                if (from && from.link && Math.abs(e.x - from.x) < 4 && Math.abs(e.y - from.y) < 4) { deselect(); box.hub.notes.openLink(from.link) }
+                if (from && from.link.length && Math.abs(e.x - from.x) < 4 && Math.abs(e.y - from.y) < 4) { deselect(); box.hub.notes.openLink(from.link[0], from.link[1]) }
                 else if (!readOnly && selectionStart === selectionEnd) box.style.tick(positionAt(e.x, e.y))
             }
             HoverHandler {
                 id: pointer
-                readonly property string link: hovered ? area.linkAt(point.position.x, point.position.y) : ""
+                readonly property string link: hovered ? area.linkAt(point.position.x, point.position.y)[0] || "" : ""
                 cursorShape: link ? Qt.PointingHandCursor : Qt.IBeamCursor
                 onLinkChanged: box.hub.set_hint(link)
             }

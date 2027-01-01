@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a click opens it in your browser or mail program. `[the name](https://...)` shows only the name. While the mouse is on a link, the line
   at the bottom says where it goes. It works in the notes of projects and of sandbox files. To change a link, click beside it and
   use the arrow keys.
+- **So are folders**: `P:\Work`, `\\NAS\music`, `~/Music`, `/Users/...` and `/Volumes/...` open in Explorer or Finder. A file is shown in
+  its folder. With a space in the last name only its first word is underlined, but the click finds the whole folder. Put it between `"` and
+  all of it is.
 
 ### Fixed
 - Bold, italic and strikethrough leave an address in a note whole: underscores in it no longer disappear, and the buttons mark all of it.
