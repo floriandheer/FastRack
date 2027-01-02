@@ -3,8 +3,8 @@
 Both lists are made the same way: the pages, then the tools. Their own first page (the dashboard in
 the code; "Business" and "Data" on screen) has no row: it is what Business or the Data Manager on the
 strip itself shows, and a click there goes back to it. A headed group of tools (Channels, Inventory)
-is one row that folds open, so the list stays short enough not to scroll. Last in the Data Manager come the
-two buttons of the NAS, under a heading. The other places have only tools (Hub.tools).
+is one row that folds open, so the list stays short enough not to scroll. Last in the Data Manager come its
+Set up, which is about all its pages, and the two buttons of the NAS, under a heading. The other places have only tools (Hub.tools).
 """
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
@@ -33,7 +33,7 @@ class PlaceList(QObject):
         self._tools = {key: hub.tool_rows(key) for key in LISTED}
         config = hub.config_manager.config
         self._open_groups, self._folded = list(config.get("sidebar_groups") or []), bool(config.get("sidebar_folded"))
-        self._shown, self._page_of_data, self._before_setup = None, GLANCE, GLANCE
+        self._shown, self._page_of_data = None, GLANCE
         hub.selectionChanged.connect(self.look)
         hub.frames.changed.connect(self.activeChanged)
         hub.business.drawn.connect(self.look)
@@ -81,15 +81,6 @@ class PlaceList(QObject):
             self.activeChanged.emit()
             self._hub.scopesChanged.emit()          # the folder button's text
 
-    @Slot()
-    def setUp(self):
-        """The map with all places, and back to the page it was opened from."""
-        if self._page_of_data == SETUP:
-            self.show_data(self._before_setup)
-        else:
-            self._before_setup = self._page_of_data
-            self.show_data(SETUP)
-
     def go(self, key):
         """A page of Business, by a key."""
         self._page(key)
@@ -133,6 +124,7 @@ class PlaceList(QObject):
             if not group or group in self._open_groups:
                 rows.append({"key": tool["key"], "name": tool["name"], "icon": tool["icon"], "count": 0, "hint": tool["hint"], "group": group, "open": False})
         if self.place == "DATA":
+            rows.append({"key": SETUP, "name": "Set up", "icon": "\U0001f6e0\ufe0f", "count": 0, "hint": "Where everything lives: all places, groups, locations and transports", "group": "", "open": False})
             for what, name, icon, hint in self._hub.dataMap.nas_rows():
                 rows.append({"key": NAS + what, "name": name, "icon": icon, "count": 0, "hint": hint, "group": "", "open": False,
                              "heading": "" if rows[-1]["key"].startswith(NAS) else "NAS"})

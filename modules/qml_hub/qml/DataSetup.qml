@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Behind the gear beside the title: every dataset with every place, what moves it, and the lists of groups, locations and transports.
+// Set up, the last of the pages: every dataset with every place, what moves it, and the lists of groups, locations and transports.
 
 RowLayout {
     id: page
@@ -16,7 +16,6 @@ RowLayout {
     function more(point) { if (point) panel.pointer = point; panel.openMore(!!point) }
     function refresh() { map.rescan() }
     function show() { const i = list.model.findIndex(r => r.key === map.selectedKey); if (i >= 0) list.positionViewAtIndex(i, ListView.Contain) }
-    function leave() { hub.placeList.setUp() }
     function hint(t) { hub.set_hint(t) }
 
     Item {          // as narrow as the panels leave it, so that these stay in the window
@@ -27,7 +26,7 @@ RowLayout {
         spacing: 12
         RowLayout {
             spacing: 8
-            PageTitle { objectName: "setupTitle"; text: "Settings" }
+            PageTitle { objectName: "setupTitle"; text: "Set up" }
             Text { Layout.fillWidth: true; leftPadding: 8; elide: Text.ElideRight; text: "Where your data lives, and what moves it"; color: Theme.muted; font.pixelSize: 13 }
             FlatButton { visible: main.width >= 480; text: "Refresh"; hint: page.map.scanHint; onHinted: t => page.hint(t); onClicked: page.map.rescan() }
             // With little room: a click on a group, a location or a transport opens the same lists.
@@ -35,7 +34,6 @@ RowLayout {
             FlatButton { visible: main.width >= 680; text: "Locations"; onClicked: page.map.editList("locations", "") }
             FlatButton { visible: main.width >= 680; text: "Transports"; onClicked: page.map.editList("transports", "") }
             FlatButton { text: "+ Dataset"; onClicked: page.map.newDataset("") }
-            FlatButton { objectName: "setupDone"; text: "Done"; base: Theme.accent; hint: "Back to where you were (Esc)"; onHinted: t => page.hint(t); onClicked: page.hub.placeList.setUp() }
         }
         Flow {
             Layout.fillWidth: true

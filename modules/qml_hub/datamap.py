@@ -1,6 +1,6 @@
 """The Data Manager. Its rules are in data_map_commands.py, and when something was last copied in data_dates.py.
 
-Its pages: the first one (DataGlance.qml, all at a glance), Collections (DataPage.qml, what is yours), Software (the same file), Hardware (HardwarePage.qml) and, behind Set up, the map with all
+Its pages: the first one (DataGlance.qml, all at a glance), Collections (DataPage.qml, what is yours), Software (the same file), Hardware (HardwarePage.qml) and, last of them, Set up: the map with all
 places (DataSetup.qml). They share one selection and one panel (DataPanel.qml); forms edit it.
 """
 import json

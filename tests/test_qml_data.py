@@ -134,17 +134,16 @@ def test_a_note_is_not_written_over_a_map_that_cannot_be_read(env, page):
         del page.data.data["_load_error"]
 
 
-def test_set_up_is_beside_the_title_of_every_page(env, page):
+def test_set_up_is_the_last_of_the_pages(env, page):
     places = env.hub.placeList
-    for where, title in (("home", "glanceTitle"), ("collections", "dataTitle"), ("software", "dataTitle"), ("hardware", "hardwareTitle")):
-        places.show_data(where)
-        QTest.qWait(80)
-        click(env, named(env, "settingsButton"))
-        QTest.qWait(80)
-        assert places.dataPage == "setup" and named(env, "setupTitle")
-        QTest.keyClick(env.window, Qt.Key_Escape)
-        QTest.qWait(80)
-        assert places.dataPage == where and named(env, title), "back to where you were"
+    names = [r["key"] for r in places.rows]
+    assert names[:3] == ["collections", "software", "hardware"] and names[names.index("setup") + 1:] == ["nas-folder", "nas-web"]
+    click(env, named(env, "place-setup"))
+    QTest.qWait(80)
+    assert places.dataPage == places.active == "setup" and named(env, "setupTitle").property("text") == "Set up" and not places.folded
+    click(env, named(env, "place_DATA"))
+    QTest.qWait(80)
+    assert places.dataPage == "home" and named(env, "glanceTitle")
 
 
 def test_software_has_its_own_page_with_the_same_panel(env, page):

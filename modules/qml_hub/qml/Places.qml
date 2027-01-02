@@ -6,7 +6,6 @@ Row {
     required property var hub
     property bool compact: Theme.compact        // little room: only the icons
     spacing: 6
-    readonly property bool inData: hub.view === "data"        // the Data Manager keeps its own behind this: DataSetup.qml
 
     component Place: Rectangle {
         id: place
@@ -35,6 +34,6 @@ Row {
             hint: usable ? "Open this category's folder  \u00b7  G or 0" : "The Data Manager has no folder of its own"; onClicked: places.hub.openCategoryFolder() }
     Place { objectName: "notesButton"; icon: "\ud83d\udcdd"; ink: Theme.star; text: places.hub.notesLabel
             hint: "Open this category's notes  \u00b7  ."; onClicked: places.hub.openNotes() }
-    Place { objectName: "settingsButton"; visible: places.hub.hasSettings || places.inData; icon: "\u2699"; ink: Theme.muted; text: places.hub.settingsLabel || "Settings"
-            hint: places.inData ? "Where your data lives: all places, groups, locations and transports" : "This category's settings"; onClicked: places.inData ? places.hub.placeList.setUp() : places.hub.openSettings(places.hub.primaryKey) }
+    Place { objectName: "settingsButton"; visible: places.hub.hasSettings; icon: "\u2699"; ink: Theme.muted; text: places.hub.settingsLabel
+            hint: "This category's settings"; onClicked: places.hub.openSettings(places.hub.primaryKey) }
 }

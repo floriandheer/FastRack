@@ -156,7 +156,6 @@ These keys work on category project pages. Scope and status are separate. Press 
 | **Arrows** | Data Manager | Move through the rows of the page: what needs a look, Collections, Software or Hardware. |
 | **Enter** | Data Manager | Edit the selected row. |
 | **N** | Data Manager | Write in its note. It saves by itself; **Esc** goes back to the rows. |
-| **Esc** | Data Manager, its settings | Back to the page you were on. |
 | **Shift+Enter** | Dataset list | Open **More** for the selection. |
 | **G** or **0** | Hardware | Open the hardware folder. |
 

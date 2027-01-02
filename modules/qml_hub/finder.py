@@ -335,8 +335,8 @@ class Finder(QObject):
                              more="data manager datasets backup music notes", text="What is yours, and when it was last copied", does="go there", panel="content"))
             out.append(Entry(PAGE, "Page", "Software", lambda: hub.placeList.show_data("software"), about="Data Manager", icon="\u2699", color=self._color("DATA"),
                              more="programs presets settings data manager", text="What your programs work from: presets, settings, plugins", does="go there", panel="content"))
-            out.append(Entry(PAGE, "Page", "Settings of the Data Manager", lambda: hub.placeList.show_data("setup"), about="Data Manager", icon="\u2699", color=self._color("DATA"),
-                             more="set up groups locations transports places map", text="Where your data lives, and what moves it", does="go there", panel="content"))
+            out.append(Entry(PAGE, "Page", "Set up the Data Manager", lambda: hub.placeList.show_data("setup"), about="Data Manager", icon="\u2699", color=self._color("DATA"),
+                             more="settings groups locations transports places map", text="Where your data lives, and what moves it", does="go there", panel="content"))
         if "BUSINESS" in hub._keys:
             for key, (name, icon, text) in SECTIONS.items():
                 if key == "dashboard":          # Business itself, above

@@ -52,7 +52,7 @@ How everything has to look and work is in [UI.md](UI.md).
   Business and the Data Manager (`place_list.py`). Those two are made the same way: the pages, then the tools; their own first page (the dashboard in the code) is titled *Business* or *Data* and has no row. A headed
   group of tools (`tools_header`: Channels, Inventory) is one row that folds open. A place without either says so there: only you
   fold the list, a change of place never does. The list and the panel on the right are islands of the same kind (`FoldStrip.qml`, `Theme.gap`, `Theme.round`). No animation when it folds: that would lay out the project grid again at every step. Q and the narrow strip between the two, with its arrow, fold the list (`sidebar_folded`), never the strip.
-- The Data Manager opens with all at a glance (`DataGlance.qml`, fed by `DataMap.glance`), titled *Data*. Its pages are *Collections* and *Software* (both `DataPage.qml`), *Hardware* (`HardwarePage.qml`) and, behind the gear beside the title, the map
+- The Data Manager opens with all at a glance (`DataGlance.qml`, fed by `DataMap.glance`), titled *Data*. Its pages are *Collections* and *Software* (both `DataPage.qml`), *Hardware* (`HardwarePage.qml`) and, last in the list, *Set up*: the map
   with all places (`DataSetup.qml`). They have one panel (`DataPanel.qml`). Which one shows is `PlaceList.dataPage`; `Hub.view` is "data" for all.
   When something was last copied is in `data_dates.py`: a copying tool calls `data_dates.note()` when it went well, the rest is read on a thread
   (`gather`), and `state` only compares. What is in a device's folder is read by `shared_hardware.py`.
