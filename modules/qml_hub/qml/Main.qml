@@ -214,7 +214,7 @@ ApplicationWindow {
                 case Qt.Key_S: root.panel === "side" ? root.side.move(0, 1) : root.enter("tools"); break
                 case Qt.Key_A: root.enter(root.panel === "side" ? "content" : root.panel === "content" ? root.listOpen ? root.lastLeft : "categories" : root.panel); break
                 case Qt.Key_D: root.enter(root.working ? "content" : root.panel === "content" ? "side" : root.panel === "side" ? "side" : "content"); break
-                case Qt.Key_Escape: if (root.panel === "tools") root.leaveList(); else if (root.working) hub.frames.current.close(); else if (root.panel === "side") root.enter("content"); else event.accepted = false; break
+                case Qt.Key_Escape: if (root.panel === "tools") root.leaveList(); else if (root.working) hub.frames.current.close(); else if (root.panel === "side") root.enter("content"); else if (root.page && root.page.leave) root.page.leave(); else event.accepted = false; break
                 case Qt.Key_Q: hub.placeList.fold(root.listOpen); if (!root.listOpen && root.panel === "tools") root.enter("content"); break
                 case Qt.Key_E: hub.tracker.setSetting("details_collapsed", root.sideOpen); break
                 case Qt.Key_T: if (hub.view === "projects") hub.tracker.setSetting("view_mode", hub.tracker.gridView ? "list" : "grid"); else if (root.page && root.page.toggleView) root.page.toggleView(); break
@@ -347,7 +347,7 @@ ApplicationWindow {
             Loader {
                 id: extra
                 anchors.fill: parent
-                readonly property string file: ({business: "BusinessPage.qml", sandbox: "SandboxPage.qml", data: root.hub.placeList.dataPage === "hardware" ? "HardwarePage.qml" : "DataPage.qml"})[root.hub.view] || ""
+                readonly property string file: ({business: "BusinessPage.qml", sandbox: "SandboxPage.qml", data: ({hardware: "HardwarePage.qml", setup: "DataSetup.qml"})[root.hub.placeList.dataPage] || "DataPage.qml"})[root.hub.view] || ""
                 active: file !== "" && root.shown       // not while this loads: Business is drawn by tkqt.py, which gets the window after that
                 onFileChanged: if (file) setSource(file, {hub: root.hub})
                 Component.onCompleted: if (file) setSource(file, {hub: root.hub})

@@ -12,9 +12,11 @@ from category_settings import has_settings
 from pipeline_categories import category_color
 from ui_pipeline_categories import PIPELINE_CATEGORIES
 
+from .datamap import HARDWARE, MAP, SETUP, SOFTWARE
+
 LISTED = ("BUSINESS", "DATA")           # the last ones on the strip, wherever Settings > Sidebar has them
-MAP, HARDWARE = "map", "hardware"       # the Data Manager's own pages: its Dashboard, and the devices
 DASHBOARD = "dashboard"                 # that of Business
+ON_PAGE = {"software_sync": SOFTWARE, "software_launcher": SOFTWARE}       # tools that are buttons on a page, not rows
 GROUP = "group-"                        # and its name: the row of a group
 NAS = "nas-"                            # and what it opens: see DataMap.openNas
 
@@ -45,6 +47,7 @@ class PlaceList(QObject):
         """What is shown is only drawn again when it is something else: a row that is made again loses the mouse."""
         if self.place != "DATA" and self._page_of_data != MAP:
             self._page_of_data = MAP
+            self._hub.dataMap.turn_to(MAP)
             self.pageChanged.emit()
         now = self.rows_()
         if now != self._shown:
@@ -67,13 +70,17 @@ class PlaceList(QObject):
         self.turn_to(page)
 
     def turn_to(self, page):
-        if page == HARDWARE:
-            self._hub.dataMap.pick_device()
+        self._hub.dataMap.turn_to(page)
         if page != self._page_of_data and self.place == "DATA":
             self._page_of_data = page
             self.pageChanged.emit()
             self.activeChanged.emit()
             self._hub.scopesChanged.emit()          # the folder button's text
+
+    @Slot()
+    def setUp(self):
+        """The map with all places, and back."""
+        self.show_data(MAP if self._page_of_data == SETUP else SETUP)
 
     def go(self, key):
         """A page of Business, by a key."""
@@ -105,7 +112,8 @@ class PlaceList(QObject):
         if self.place == "BUSINESS":
             pages = [page for page in self._hub.business.places if page["key"] != DASHBOARD]
         else:
-            pages = [{"key": HARDWARE, "name": "Hardware", "icon": "\U0001f50c", "count": 0, "hint": "Your devices: their drivers, manuals and mappings"}]
+            pages = [{"key": SOFTWARE, "name": "Software", "icon": "\u2699\ufe0f", "count": 0, "hint": "What your programs work from: presets, settings, plugins"},
+                     {"key": HARDWARE, "name": "Hardware", "icon": "\U0001f50c", "count": 0, "hint": "Your devices: their drivers, manuals and mappings"}]
         rows, group = [{**page, "group": "", "open": False} for page in pages], ""
         for tool in self._tools[self.place]:
             if tool["header"]:
@@ -194,6 +202,8 @@ class PlaceList(QObject):
                 return ""
             row = next((r for r in self.rows_() if r["key"] == ref[2]), None)
             group = next((t["header"] for t in self._tools[self.place] if t["header"] and t["sub"] == (ref[1] or "").upper()), "")
+            if ref[2] in ON_PAGE:
+                return ON_PAGE[ref[2]]
             return ref[2] if row or not group else GROUP + group            # in a folded group: that
         return self._page_of_data if self.place == "DATA" else "" if hub.business.apart else hub.business.active
 

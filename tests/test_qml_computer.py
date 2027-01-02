@@ -1,6 +1,7 @@
 """The pages of the tools that look after the computer (qml_hub/computer_tools.py)."""
 import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,8 @@ from test_qml_frames import files, fresh, windows_tool, words  # noqa: F401 (fre
 from test_qml_hub import Program, clean, env  # noqa: F401 (fixtures)
 from test_qml_hub_more import click, named
 from test_qml_more_tools import settled, shown
+
+import data_dates
 
 
 @pytest.fixture
@@ -131,6 +134,7 @@ def test_music_to_the_cloud(env, tmp_path, monkeypatch, bar):
         settled(frame)
         assert [(r["name"], r["about"], r["detail"]) for r in frame.rows.rows] == [("New song.flac", "copied", "30Mi")] and words(env, "toolGo") == "Back up 1 file"
         assert computer_tools.cloud.run_order() == 0 and bar["text"] == "1 copied" and "'copy'" in log.read_text().splitlines()[-1]
+        assert time.time() - data_dates.runs()[data_dates.CLOUD] < 60, "the Data Manager shows when"
         frame.put("delete_excluded", True)
         settled(frame)
         click(env, named(env, "toolAlso-look"))
@@ -161,7 +165,7 @@ def test_settings_of_programs(env, tmp_path, monkeypatch, bar):
         return [(r["name"], r["about"], r["on"]) for r in frame.rows.rows]
     assert rows() == [("Blender 4.3", "config, not on the NAS yet", True), ("Blender 4.3", "scripts, newer on the NAS", False)] and words(env, "toolGo") == "Back up 1 folder"
     assert computer_tools.software.run_order(**frame.order(frame.chosen)) == 0 and (nas / "Blender/4.3/config/a.json").exists()
-    assert bar["text"] == "1 folder with settings copied, 1 file"
+    assert bar["text"] == "1 folder with settings copied, 1 file" and "software_sync/blender" in data_dates.runs()
     frame.put("side", "in")
     settled(frame)
     assert rows() == [("Blender 4.3", "config, the same", False), ("Blender 4.3", "scripts, newer on the NAS", True)] and words(env, "toolGo") == "Restore 1 folder"

@@ -327,10 +327,14 @@ class Finder(QObject):
         for key in hub._keys:
             category = PIPELINE_CATEGORIES[key]
             out.append(Entry(PAGE, "Page", category["name"], lambda key=key: self._to_page(key), icon=category["icon"], color=self._color(key),
-                             more={"DATA": "dashboard data map", "BUSINESS": "dashboard"}.get(key, ""), text=category["description"], does="go there", panel="content"))
+                             more={"DATA": "dashboard data map backup", "BUSINESS": "dashboard"}.get(key, ""), text=category["description"], does="go there", panel="content"))
         if "DATA" in hub._keys:
             out.append(Entry(PAGE, "Page", "Hardware", lambda: hub.show_device(""), about="Data Manager", icon="\U0001f50c", color=self._color("DATA"),
                              more="devices data manager", text="Your devices: their drivers, manuals and mappings", does="go there", panel="content"))
+            out.append(Entry(PAGE, "Page", "Software", lambda: hub.placeList.show_data("software"), about="Data Manager", icon="\u2699", color=self._color("DATA"),
+                             more="programs presets settings data manager", text="What your programs work from: presets, settings, plugins", does="go there", panel="content"))
+            out.append(Entry(PAGE, "Page", "Set up the Data Manager", lambda: hub.placeList.show_data("setup"), about="Data Manager", icon="\u2699", color=self._color("DATA"),
+                             more="groups locations transports places map", text="Where your data lives, and what moves it", does="go there", panel="content"))
         if "BUSINESS" in hub._keys:
             for key, (name, icon, text) in SECTIONS.items():
                 if key == "dashboard":          # Business itself, above

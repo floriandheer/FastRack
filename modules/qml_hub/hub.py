@@ -29,7 +29,8 @@ from .behind import StayBehind
 from .business import Business
 from .creation import Creation
 from .datamap import DataMap
-from .place_list import HARDWARE, LISTED, MAP, PlaceList
+from .datamap import HARDWARE, SOFTWARE
+from .place_list import LISTED, MAP, PlaceList
 from .finder import Finder
 from .forms import Forms, choices
 from .frames import Frames, has_frame
@@ -108,6 +109,11 @@ class Hub(HubCommands, QObject):
         self._data_map = DataMap(self.root, self._forms, self.update_status, self.run_script, self._launch_data_app,
                                  self._app_names, all_tool_refs, self.settings.get_mapped_software_path,
                                  workstation_app_folders, self.settings.get_mapped_hardware_path, scan=live)
+        data = self._data_map
+        data.settings, data.projects, data.show_project = self.settings, lambda: self._tracker.db.data["projects"], self.showProject
+        data.ask, data.flush_notes = self._dialogs.ask, self._tracker.notes.flush.emit
+        data.start_job = lambda ref, order: self._frames.join(self._frames.run(ref, None, order))
+        self._jobs.ended.connect(data.job_ended)
         self._data_map.nas_address, self._data_map.nas_settings = self.settings.get_nas, lambda: self.openSettings("", "Paths")
         self._business = Business(self)
         self._place_list = PlaceList(self)
@@ -500,8 +506,8 @@ class Hub(HubCommands, QObject):
         if self.view == "sandbox":
             self.open_folder(self._sandbox.root_path)
             return
-        if self._place_list.dataPage == HARDWARE and self.view == "data":
-            self.open_folder(self.settings.get_mapped_hardware_path())
+        if self._place_list.dataPage in (HARDWARE, SOFTWARE) and self.view == "data":
+            self.open_folder(self.settings.get_mapped_hardware_path() if self._place_list.dataPage == HARDWARE else self.settings.get_mapped_software_path())
             return
         statuses = self._tracker._get_active_statuses()
         path = PIPELINE_CATEGORIES[self.primary].get("folder_path")
@@ -640,6 +646,8 @@ class Hub(HubCommands, QObject):
             self._overview.refresh()
         else:
             self._tracker.sites.refresh()
+        if self.view == "data":
+            self._data_map.shown()
         if self.view == "sandbox":
             self._sandbox.refresh()         # a file was saved in another program
 
@@ -794,7 +802,7 @@ class Hub(HubCommands, QObject):
 
     @Property(str, notify=scopesChanged)
     def folderLabel(self):
-        if self.view == "data" and self._place_list.dataPage == HARDWARE:
+        if self.view == "data" and self._place_list.dataPage in (HARDWARE, SOFTWARE):
             return self._place("folder")
         if not PIPELINE_CATEGORIES[self.primary].get("folder_path"):
             return ""

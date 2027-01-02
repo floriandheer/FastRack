@@ -73,6 +73,7 @@ RCLONE_DEFAULT_OPTIONS = [
 # LOGGING SETUP
 # ============================================================================
 
+import data_dates
 import shared_job
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_json_store import read_json, write_json
@@ -1333,6 +1334,7 @@ class MusicBeeBackupApp:
                 elapsed = (datetime.datetime.now() - start_time).total_seconds()
 
                 if success:
+                    data_dates.note(data_dates.CLOUD)
                     self.root.after(0, lambda: self._log("\n" + "="*50, "success"))
                     self.root.after(0, lambda: self._log(f"{mode_name.upper()} COMPLETED SUCCESSFULLY!", "success"))
                     self.root.after(0, lambda: self._log("="*50, "success"))
@@ -1511,6 +1513,7 @@ class MusicBeeBackupApp:
                 elapsed = (datetime.datetime.now() - start_time).total_seconds()
 
                 if success:
+                    data_dates.note(data_dates.CLOUD)
                     self.root.after(0, lambda: self._log("\n" + "="*50, "success"))
                     self.root.after(0, lambda: self._log("COPY COMPLETED SUCCESSFULLY!", "success"))
                     self.root.after(0, lambda: self._log("="*50, "success"))
@@ -1661,6 +1664,8 @@ def run_order() -> int:
         why = wrong[-1].split(" ERROR ", 1)[1].strip(" :") if wrong else "rclone stopped"
         shared_job.problem(f"The backup didn't work: {why[:200]}")
         return 1
+    if ok:
+        data_dates.note(data_dates.CLOUD)
     shared_job.result("Everything was in the cloud already" if told == "nothing to do" else told, attention=not ok)
     return 0
 

@@ -186,7 +186,7 @@ class SoftwareSync(Frame):
                 says, moves = f"{e['profile']}, {self.SAYS[e['status']]}", {"from": e["source" if out else "mapped"], "to": [e["mapped" if out else "source"]]}
             if fits:
                 rows.append(row(e["key"], e["name"], says, "", moves["from"], on=on))
-                there[e["key"]] = {"name": f"{e['name']} {e['profile']}", "patterns": e["patterns"], **moves}
+                there[e["key"]] = {"name": f"{e['name']} {e['profile']}", "program": e["key"].split("/")[0], "patterns": e["patterns"], **moves}
         empty = {"out": "No program with settings to keep is here.", "in": "There are no copies on the NAS for the programs here.", "up": "Every version has its settings."}[side]
         return Found(rows, "" if any(r["on"] for r in rows) else "All of these are up to date", empty, facts={"copies": there})
 
@@ -201,7 +201,7 @@ class SoftwareSync(Frame):
         return {"out": "Back up", "in": "Restore", "up": "Copy"}[self.values["side"]]
 
     def order(self, chosen):
-        return {"copies": [self.found.facts["copies"][key] for key in chosen]}
+        return {"side": self.values["side"], "copies": [self.found.facts["copies"][key] for key in chosen]}
 
 
 @frame_for("PipelineScript_Global_SoftwareLauncher")

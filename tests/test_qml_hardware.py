@@ -131,6 +131,9 @@ def test_the_dashboard_is_back_after_leaving(env, hardware):
     assert env.hub.placeList.dataPage == "map"
     env.window.enter("tools")
     QTest.qWait(120)
+    assert env.hub.placeList.dataPage == "software"
+    key(env, Qt.Key_Down)
+    QTest.qWait(120)
     assert env.hub.placeList.dataPage == "hardware"
     env.window.leaveList()
     assert env.hub.placeList.dataPage == "map"

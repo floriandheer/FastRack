@@ -34,6 +34,7 @@ import subprocess
 import tempfile
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+import data_dates
 import shared_job
 from traktor_sync_playlists import playlists_in
 from shared_window_icon import apply_category_icon
@@ -3504,6 +3505,8 @@ def run_headless(wanted: Optional[Dict[str, Any]] = None) -> bool:
         return False
     counts = dict(app.counts)
     playlists, left = counts.pop("playlists", 0), counts.pop("left", 0)
+    if music and counts and not counts.get("failed"):
+        data_dates.note(data_dates.PHONE)
     shared_job.result(shared_job.numbers(**counts) + (f" \u00b7 {shared_job.many(playlists, 'playlist')}" if music else "")
                       + (f" \u00b7 {shared_job.many(left, 'extra file')} not removed, that is a lot: open its window to choose" if left else ""),
                       attention=bool(left or counts.get("failed")))

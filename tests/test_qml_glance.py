@@ -187,9 +187,11 @@ def test_data_shows_its_tools_and_its_dashboard_again(env):
     env.window.setProperty("tool", 3)               # of another place
     into_list(env, "DATA")
     assert env.window.property("tool") == 0
-    assert shown(env) is None and env.hub.placeList.rows[0]["key"] == env.hub.placeList.active == "hardware"
+    assert shown(env) is None and env.hub.placeList.rows[0]["key"] == env.hub.placeList.active == "software"
     down(env)
-    assert shown(env) == env.hub.placeList.rows[1]["key"] == env.hub.placeList.active
+    assert shown(env) is None and env.hub.placeList.active == "hardware"
+    down(env)
+    assert shown(env) == env.hub.placeList.rows[2]["key"] == env.hub.placeList.active
     settled(env)
     down(env, Qt.Key_Up)
     assert shown(env) is None and env.hub.placeList.active == "hardware"

@@ -239,6 +239,7 @@ def test_traktor_drive_sync(bar, tmp_path):
                                     "export_bundle": str(drive), "export_playlists": False, "export_prune": True}))
     try:
         assert bar.run("Audio_TraktorDriveSync", "--auto-run").words == "12 copied"
+        assert "traktor_drive_sync" in json.loads((PROFILE / "data_runs.json").read_text())
         (library / "0.flac").unlink()
         (library / "new.flac").write_text("y")
         assert bar.run("Audio_TraktorDriveSync", "--auto-run").words == "1 copied, 11 unchanged, 1 removed"

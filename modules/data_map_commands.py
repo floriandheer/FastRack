@@ -101,7 +101,7 @@ class DataMapCommands:
         was_hardware = ds is not None and dm.group_kind(self.data, ds) == "hardware"
         if result == "delete":
             self.data["datasets"] = [d for d in self.data["datasets"] if d["key"] != ds["key"]]
-            self.selected = self.data["datasets"][0]["key"] if self.data["datasets"] else None
+            self.selected = self._first()
             message = f"{ds['name']} removed"
             if ds.get("folder") and not was_hardware:
                 # Else the next scan adds it right back. The files stay.

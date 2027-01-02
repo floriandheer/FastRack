@@ -559,7 +559,7 @@ def test_business_and_the_data_manager_have_their_pages_in_the_list(env):
     make(env, "WEB", name="StaysSelected")
     picked = env.tracker.selected
     names = lambda: [r["name"] for r in places.rows]
-    for key_, first_row, view in (("DATA", "Hardware", "data"), ("BUSINESS", "Compose", "business")):
+    for key_, first_row, view in (("DATA", "Software", "data"), ("BUSINESS", "Compose", "business")):
         click(env, named(env, "place_" + key_))
         assert hub.view == view and hub.listTitle == "Pages" and names()[0] == first_row and "Dashboard" not in names()
         assert hub.session.project["id"] == picked, "the project stays, for Compose"
