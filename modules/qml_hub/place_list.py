@@ -3,8 +3,8 @@
 Both lists are made the same way: the pages, then the tools. Their own first page (the dashboard in
 the code; "Business" and "Data" on screen) has no row: it is what Business or the Data Manager on the
 strip itself shows, and a click there goes back to it. A headed group of tools (Channels, Inventory)
-is one row that folds open, so the list stays short enough not to scroll. Last in the Data Manager come the
-two buttons of the NAS, under a heading. The other places have only tools (Hub.tools).
+is one row that folds open, so the list stays short enough not to scroll. Last in the Data Manager come its
+Set up, which is about all its pages, and the two buttons of the NAS, under a heading. The other places have only tools (Hub.tools).
 """
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
@@ -12,9 +12,11 @@ from category_settings import has_settings
 from pipeline_categories import category_color
 from ui_pipeline_categories import PIPELINE_CATEGORIES
 
+from .datamap import COLLECTIONS, HARDWARE, GLANCE, SETUP, SOFTWARE
+
 LISTED = ("BUSINESS", "DATA")           # the last ones on the strip, wherever Settings > Sidebar has them
-MAP, HARDWARE = "map", "hardware"       # the Data Manager's own pages: its Dashboard, and the devices
 DASHBOARD = "dashboard"                 # that of Business
+ON_PAGE = {"software_sync": SOFTWARE, "software_launcher": SOFTWARE}       # tools that are buttons on a page, not rows
 GROUP = "group-"                        # and its name: the row of a group
 NAS = "nas-"                            # and what it opens: see DataMap.openNas
 
@@ -31,7 +33,7 @@ class PlaceList(QObject):
         self._tools = {key: hub.tool_rows(key) for key in LISTED}
         config = hub.config_manager.config
         self._open_groups, self._folded = list(config.get("sidebar_groups") or []), bool(config.get("sidebar_folded"))
-        self._shown, self._page_of_data = None, MAP
+        self._shown, self._page_of_data = None, GLANCE
         hub.selectionChanged.connect(self.look)
         hub.frames.changed.connect(self.activeChanged)
         hub.business.drawn.connect(self.look)
@@ -43,8 +45,9 @@ class PlaceList(QObject):
 
     def look(self):
         """What is shown is only drawn again when it is something else: a row that is made again loses the mouse."""
-        if self.place != "DATA" and self._page_of_data != MAP:
-            self._page_of_data = MAP
+        if self.place != "DATA" and self._page_of_data != GLANCE:
+            self._page_of_data = GLANCE
+            self._hub.dataMap.turn_to(GLANCE)
             self.pageChanged.emit()
         now = self.rows_()
         if now != self._shown:
@@ -56,7 +59,7 @@ class PlaceList(QObject):
     def press(self, key):
         """A click on Business or the Data Manager on the strip: its Dashboard. The selected project stays, so Compose starts with it."""
         if key == "DATA":
-            self.show_data(MAP)
+            self.show_data(GLANCE)
         else:
             self._page(DASHBOARD)
 
@@ -66,9 +69,12 @@ class PlaceList(QObject):
             self._hub.select("DATA", False)
         self.turn_to(page)
 
+    @Slot(str)
+    def showPage(self, page):
+        self.show_data(page)
+
     def turn_to(self, page):
-        if page == HARDWARE:
-            self._hub.dataMap.pick_device()
+        self._hub.dataMap.turn_to(page)
         if page != self._page_of_data and self.place == "DATA":
             self._page_of_data = page
             self.pageChanged.emit()
@@ -105,7 +111,9 @@ class PlaceList(QObject):
         if self.place == "BUSINESS":
             pages = [page for page in self._hub.business.places if page["key"] != DASHBOARD]
         else:
-            pages = [{"key": HARDWARE, "name": "Hardware", "icon": "\U0001f50c", "count": 0, "hint": "Your devices: their drivers, manuals and mappings"}]
+            pages = [{"key": COLLECTIONS, "name": "Collections", "icon": "\U0001f4da", "count": 0, "hint": "What is yours: your music, notes, books and websites, and when they were last copied"},
+                     {"key": SOFTWARE, "name": "Software", "icon": "\u2699\ufe0f", "count": 0, "hint": "What your programs work from: presets, settings, plugins"},
+                     {"key": HARDWARE, "name": "Hardware", "icon": "\U0001f50c", "count": 0, "hint": "Your devices: their drivers, manuals and mappings"}]
         rows, group = [{**page, "group": "", "open": False} for page in pages], ""
         for tool in self._tools[self.place]:
             if tool["header"]:
@@ -116,6 +124,7 @@ class PlaceList(QObject):
             if not group or group in self._open_groups:
                 rows.append({"key": tool["key"], "name": tool["name"], "icon": tool["icon"], "count": 0, "hint": tool["hint"], "group": group, "open": False})
         if self.place == "DATA":
+            rows.append({"key": SETUP, "name": "Set up", "icon": "\U0001f6e0\ufe0f", "count": 0, "hint": "Where everything lives: all places, groups, locations and transports", "group": "", "open": False})
             for what, name, icon, hint in self._hub.dataMap.nas_rows():
                 rows.append({"key": NAS + what, "name": name, "icon": icon, "count": 0, "hint": hint, "group": "", "open": False,
                              "heading": "" if rows[-1]["key"].startswith(NAS) else "NAS"})
@@ -176,7 +185,7 @@ class PlaceList(QObject):
         if self.place == "BUSINESS" and not self._hub.business.apart:
             self._hub.business.open(DASHBOARD)
         elif self.place == "DATA":
-            self.turn_to(MAP)
+            self.turn_to(GLANCE)
 
     def shown_row(self):
         key = self.active or (self._hub.business.active if self.place == "BUSINESS" else "")
@@ -194,13 +203,15 @@ class PlaceList(QObject):
                 return ""
             row = next((r for r in self.rows_() if r["key"] == ref[2]), None)
             group = next((t["header"] for t in self._tools[self.place] if t["header"] and t["sub"] == (ref[1] or "").upper()), "")
+            if ref[2] in ON_PAGE:
+                return ON_PAGE[ref[2]]
             return ref[2] if row or not group else GROUP + group            # in a folded group: that
         return self._page_of_data if self.place == "DATA" else "" if hub.business.apart else hub.business.active
 
     @Property(bool, notify=activeChanged)
     def away(self):
         """Another page than the Dashboard shows: a click on the place itself goes back to it."""
-        return self.active not in ("", MAP, DASHBOARD)
+        return self.active not in ("", GLANCE, DASHBOARD)
 
     rows = Property("QVariantList", rows_, notify=changed)
     dataPage = Property(str, lambda s: s._page_of_data, notify=pageChanged)

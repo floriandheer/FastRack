@@ -890,6 +890,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
             {
                 "key": "software_sync",
                 "platforms": ["win32"],
+                "show_in_tools": False,       # on the Software page
                 "name": "Software Config Sync",
                 "module": "PipelineScript_Global_SoftwareSync",
                 "description": "Auto-detect software versions, back up/restore configs to NAS, and migrate configs to new versions",
@@ -898,6 +899,7 @@ CATEGORIES: Dict[str, Dict[str, Any]] = {
             {
                 "key": "software_launcher",
                 "platforms": ["win32"],
+                "show_in_tools": False,       # on the Software page
                 "name": "Software Launcher",
                 "module": "PipelineScript_Global_SoftwareLauncher",
                 "description": "Download, update, and launch portable software tools from GitHub releases",

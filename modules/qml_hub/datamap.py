@@ -1,15 +1,22 @@
-"""The Data Manager's map. Its rules are in data_map_commands.py; DataPage.qml shows it, and forms edit it."""
+"""The Data Manager. Its rules are in data_map_commands.py, and when something was last copied in data_dates.py.
+
+Its pages: the first one (DataGlance.qml, all at a glance), Collections (DataPage.qml, what is yours), Software (the same file), Hardware (HardwarePage.qml) and, last of them, Set up: the map with all
+places (DataSetup.qml). They share one selection and one panel (DataPanel.qml); forms edit it.
+"""
 import json
 import os
 import threading
 
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
+import data_dates as dates
+import data_glance
 import shared_data_map as dm
 import shared_hardware as hw
 import shared_nas
 import shared_pipeline_files as pf
 from data_map_commands import ROLE_COLORS, DataMapCommands
+from shared_job import many
 from shared_logging import get_logger
 from shared_open_path import reveal_path
 from ui_pipeline_categories import resolve_tool_ref
@@ -18,6 +25,9 @@ from .forms import choices
 from .panel import button
 
 logger = get_logger("pipeline")
+GLANCE, COLLECTIONS, SOFTWARE, HARDWARE, SETUP = "home", "collections", "software", "hardware", "setup"      # the pages
+KINDS = {GLANCE: ("data",), COLLECTIONS: ("data",), SOFTWARE: ("software",), HARDWARE: ("hardware",), SETUP: tuple(dm.GROUP_KINDS)}
+TONES = {"ok": "good", "due": "warning", "none": "muted"}        # in Theme.qml
 
 
 def _tool(ref):
@@ -28,6 +38,8 @@ class DataMap(DataMapCommands, QObject):
     changed = Signal()
     selectionChanged = Signal()
     scanned = Signal()              # the folders have been read
+    datesChanged = Signal()
+    glanceChanged = Signal()
 
     def __init__(self, loop, forms, status, run_tool, launch_app, app_names, tool_refs, software, app_folders, hardware,
                  map_file=None, scan=True):
@@ -46,7 +58,14 @@ class DataMap(DataMapCommands, QObject):
         self.PlaceDialog = lambda *a, **k: self._Form(self._place_form, *a, **k)
         self.DatasetDialog = lambda *a, **k: self._Form(self._dataset_form, *a, **k)
         self.ListManagerDialog = lambda *a, **k: self._Form(self._list_form, *a, **k)
-        self._scanned = not scan
+        self._scanned, self._live = not scan, scan
+        self.changed.connect(self.datesChanged)
+        self.datesChanged.connect(self.glanceChanged)
+        self.page = GLANCE
+        self._around, self._looking = {}, False         # what data_glance.around() saw
+        self._facts, self._shown, self._reading, self._again = {}, None, False, False      # what data_dates.gather() saw
+        self.settings, self.projects, self.show_project = None, lambda: [], lambda _pid: None                # the hub sets these, and the next
+        self.start_job, self.open_page, self.ask, self.flush_notes = None, None, None, lambda: None
         self.nas_address, self.nas_settings = lambda: ("", ""), lambda: None        # the hub sets them
 
     class _Form:
@@ -64,14 +83,210 @@ class DataMap(DataMapCommands, QObject):
         if not self._scanned:
             self._scanned = True
             self.rescan_pipeline()
+        if self._live:
+            self.read_dates()
+            self.look_around()
+
+    # ----- the first page
+
+    def look_around(self):
+        """Apart from the dates: a NAS that is off takes some seconds to be sure of."""
+        if self._looking:
+            return
+        self._looking = True
+        settings, nas = self.settings, self.nas_address()[0]
+
+        def work():
+            try:
+                return data_glance.around(settings, nas)
+            except Exception as why:
+                logger.warning(f"Data Manager: can't see what is around: {why}")
+                return self._around
+
+        def then(seen):
+            self._looking = False
+            if seen != self._around:
+                self._around = seen
+                self.glanceChanged.emit()
+        self._in_background(work, then)
+
+    @Property("QVariantMap", notify=glanceChanged)
+    def glance(self):
+        late = [self._row(d) for d in self._on_page(GLANCE)]
+        says, tone, about = "Looking\u2026", "muted", ""
+        if late:
+            says, tone = f"{many(len(late), 'thing')} need{'s' if len(late) == 1 else ''} a look", "warning"
+        elif self._facts:
+            says, tone, about = "Nothing is late", "good", "As far as FastRack can see"
+        rows = {page: [(d, self.state(d)) for d in self._on_page(page)] for page in (COLLECTIONS, SOFTWARE)}
+
+        def card(page, name, icon, what):
+            overdue = sum(s["tone"] == "due" for _d, s in rows[page])
+            return {"key": page, "name": name, "icon": icon, "count": many(len(rows[page]), what), "says": f"{overdue} need{'s' if overdue == 1 else ''} a look" if overdue else "Nothing late" if self._facts else "",
+                    "tone": "warning" if overdue else "good"}
+        new = len(self._new_folders())
+        cards = [card(COLLECTIONS, "Collections", "\U0001f4da", "item"), card(SOFTWARE, "Software", "\u2699\ufe0f", "program"),
+                 {"key": HARDWARE, "name": "Hardware", "icon": "\U0001f50c", "count": many(len(self._devices()), "device"), "says": f"{many(new, 'new folder')} to add" if new else "", "tone": "muted"}]
+        names = {tool: name for d in self.data["datasets"] for tool, name in self._copiers(d).items()}
+        around = []
+        if self._around.get("nas"):
+            on = self._around["nas"] == "on"
+            around.append({"text": "NAS", "says": "On" if on else "Doesn't answer", "tone": "good" if on else "muted"})
+        if "syncthing" in self._facts:
+            said = dates.state({"places": []}, "data", self._facts, (), {}, True)
+            around.append({"text": "Syncthing", "says": said["text"].removeprefix("Syncthing is ").capitalize(), "tone": TONES[said["tone"]]})
+        return {"says": says, "tone": tone, "about": about, "late": late, "pages": cards, "recent": data_glance.recent(self._facts, names), "around": around,
+                "drives": self._around.get("drives", [])}
+
+    # ----- when it was last copied
+
+    def read_dates(self):
+        """Look on a thread, and once more when it is asked meanwhile."""
+        if self._reading:
+            self._again = True
+            return
+        self._reading = True
+        refs = {tuple(t[:3]) for d in self.data["datasets"] for t in self._tools(d)}
+        projects, settings = [dict(p) for p in self.projects()], self.settings
+        syncthing = any(self._by_syncthing(d) for d in self.data["datasets"])
+
+        def then(facts):
+            self._reading = False
+            self._facts = facts
+            rows = self._data_rows(), self._software_rows()
+            if rows != self._shown:         # made again, a list forgets how far it was scrolled
+                self._shown = rows
+                self.datesChanged.emit()
+                self.selectionChanged.emit()
+                if self.page == GLANCE and not self.selected:
+                    self.select(self._first() or "")
+            if self._again:
+                self._again = False
+                self.read_dates()
+        self._in_background(lambda: dates.gather(settings, projects, syncthing, any(r[1] == dates.SOFTWARE for r in refs)), then)
+
+    def job_ended(self, job):
+        """A tool may have copied something."""
+        if self._live and job.key.split("/")[-1] in (*dates.BACKUPS, *dates.EXPORTS, dates.SOFTWARE, "devbackup_wordpress", "publish_static"):
+            self.read_dates()
+
+    def _by_syncthing(self, ds):
+        moved = {p["transport"] for p in ds["places"]}
+        return any(t["key"] in moved and "syncthing" in (t["key"] + t["name"]).lower() for t in self.data["transports"])
+
+    def _copiers(self, ds):
+        """{key: name} of the tools that copy this dataset, on this computer."""
+        return {tool[1]: tool[3]["name"] for tool in self._tools(ds) if tool[1] in (*dates.BACKUPS, *dates.EXPORTS)}
+
+    def state(self, ds):
+        return dates.state(ds, dm.group_kind(self.data, ds), self._facts, self._copiers(ds), {l["key"]: l["name"] for l in self.data["locations"]}, self._by_syncthing(ds))
+
+    def _late(self):
+        """The late ones that one click can back up: [(dataset, what does it)]."""
+        out = [(d, self.state(d)) for d in self.data["datasets"]]
+        return [(d, s["does"]) for d, s in out if s["tone"] == "due" and s["does"]]
+
+    def _ready_for_resolume(self):
+        """On a thread: (what it does, why not now)."""
+        import PipelineScript_RealTime_ResolumeSync as resolume
+        import shared_mirror
+        config = resolume.ResolumeSyncConfig()
+        here, there = config.get("local_path"), config.get("nas_path")
+        if resolume.ResolumeSyncEngine.running_resolume_processes():
+            return "", "Resolume is open. Close it first"
+        if not os.path.isdir(here):
+            return "", f"there is no folder {here}"
+        if not os.path.isdir(there):
+            return "", f"{there} isn't there. Is the NAS on?"
+        plan = shared_mirror.compare(here, there, resolume.EXCLUDE_DIRS, resolume.EXCLUDE_FILES)
+        if len(plan.gone) > 25 and len(plan.gone) > plan.same:
+            return "", f"it would delete {len(plan.gone)} files on the NAS. Look at its page first"
+        return f"{many(len(plan.copies), 'file')} to the NAS" + (f", {len(plan.gone)} deleted there" if plan.gone else ""), ""
+
+    @Slot()
+    def backUpDue(self):
+        """Says what it will do, and starts it after your click."""
+        late = self._late()
+        if not late or self._pipeline_busy:
+            return
+        self._pipeline_busy = True
+        self._status("Looking what there is to back up\u2026")
+
+        def work():
+            try:
+                return self._ready_for_resolume() if any(does == dates.RESOLUME for _d, does in late) else ("", "")
+            except OSError as why:
+                return "", f"its folders can't be compared: {why}"
+
+        def then(resolume):
+            self._pipeline_busy = False
+            go, not_now, start, copies = [], [], [], []
+            for ds, does in late:
+                if does == dates.RESOLUME and not resolume[0]:
+                    not_now.append(f"{ds['name']}: {resolume[1]}")
+                    continue
+                if does == dates.SOFTWARE:
+                    mine = [c for c in dates.program_of(ds, self._facts)[1]["copies"] if c not in copies]
+                    copies += mine
+                    go.append(f"{ds['name']}: its settings to the NAS")
+                else:
+                    go.append(f"{ds['name']}: " + {dates.CLOUD: "what is new, to the cloud", dates.RESOLUME: resolume[0], "profile": "to its backup folder"}[does])
+                    start.append(does)
+            message = "\n".join(go) + ("\n\nNot now:\n" + "\n".join(not_now) if not_now else "")
+            if not go:
+                self._status("Nothing is backed up. " + "; ".join(not_now), "warning")
+                return
+            if self.ask("message", f"Back up {len(go)} {'thing' if len(go) == 1 else 'things'}?", message, buttons=("Back up", "Cancel"), level="question") != 0:
+                return
+            if copies:
+                self.start_job(["DATA", None, dates.SOFTWARE], {"side": "out", "copies": copies})
+            for does in dict.fromkeys(start):
+                if does == "profile":
+                    self.back_up_profile()
+                else:
+                    ref = {dates.CLOUD: ["DATA", None, dates.CLOUD], dates.RESOLUME: ["REALTIME", None, dates.RESOLUME]}[does]
+                    self.start_job(ref, {"side": "push"} if does == dates.RESOLUME else {})
+        self._in_background(work, then)
+
+    def back_up_profile(self):
+        import profile_backup
+        settings = self.settings
+        root, why = profile_backup.resolve_root(settings.get_profile_backup_folder(), settings.get_active_base())
+        if root is None:
+            self._status(why, "warning")
+            return
+        keep = settings.get_profile_backup_keep()
+        self._status("Backing up FastRack's own data\u2026")
+
+        def work():
+            try:
+                return f"FastRack itself: backed up to {profile_backup.back_up(root, keep).path}", "success"
+            except (OSError, profile_backup.BackupError) as why:
+                return f"FastRack itself could not be backed up: {why}", "error"
+
+        def then(said):
+            self._status(*said)
+            self.read_dates()
+        self._in_background(work, then)
 
     # ----- what DataMapCommands calls back
 
     def refresh(self):
         if dm.find(self.data["datasets"], self.selected or "") is None:
-            self.selected = self.data["datasets"][0]["key"] if self.data["datasets"] else None
+            self.selected = self._first()
         self.changed.emit()
         self.selectionChanged.emit()
+
+    def _first(self):
+        """The first dataset of the page that shows."""
+        return next((d["key"] for d in self._on_page()), None)
+
+    def _on_page(self, page=""):
+        page = page or self.page
+        if page == GLANCE:            # only what is late
+            return [d for d in self.data["datasets"] if self.state(d)["tone"] == "due"]
+        kinds = KINDS[page]
+        return [d for d in self.data["datasets"] if dm.group_kind(self.data, d) in kinds]
 
     def _refresh_row_links(self):
         self.changed.emit()
@@ -119,12 +334,13 @@ class DataMap(DataMapCommands, QObject):
                       pipeline_root="", hardware_folders=None, hardware_root="", group_kinds=None, start=0):
         ds = dict(dataset or {"key": "", "places": [], "tools": [], "group": group or (groups[0][0] if groups else "")})
         device = ("program_dir", "settings_dir", "configure", "utility")
-        text = ("name", "icon", "app", "description", "folder", "notes", *device)
+        text = ("name", "icon", "app", "description", "folder", "notes", "due", *device)
         fields = [{"name": "name", "label": "Name", "kind": "text"}, {"name": "icon", "label": "Icon", "kind": "short"}]
         if groups:
             fields.append({"name": "group", "label": "Group", "kind": "pick", "choices": choices(groups)})
         fields += [{"name": "app", "label": "App", "kind": "suggest", "choices": choices((n, n) for n in app_names)},
-                   {"name": "description", "label": "Description", "kind": "text"}]
+                   {"name": "description", "label": "Description", "kind": "text"},
+                   {"name": "due", "label": "Late after", "kind": "pick", "only": ["data", "software"], "choices": choices(dates.LIMITS)}]
         for kinds, label, folders, root in ((("data", "software"), "Pipeline folder", pipeline_folders, pipeline_root),
                                             (("hardware",), "Device folder", hardware_folders, hardware_root)):
             if folders is not None:
@@ -145,7 +361,7 @@ class DataMap(DataMapCommands, QObject):
             return "delete"
         if action != "save" or not v["name"].strip():
             return None
-        ds.update({k: v[k].strip() for k in ("name", "icon", "app", "description", "notes")},
+        ds.update({k: v[k].strip() for k in ("name", "icon", "app", "description", "notes", "due")},
                   tools=[json.loads(t) for t in v["tools"]])
         if groups:
             ds["group"] = v["group"]
@@ -192,7 +408,8 @@ class DataMap(DataMapCommands, QObject):
 
     @Slot(int)
     def step(self, delta):
-        keys = [d["key"] for _g, sets in dm.grouped_datasets(self.data) for d in sets]
+        """To the next row of the page."""
+        keys = [d["key"] for d in self._on_page()]
         if keys:
             at = keys.index(self.selected) if self.selected in keys else 0
             self.select(keys[max(0, min(len(keys) - 1, at + delta))])
@@ -203,10 +420,13 @@ class DataMap(DataMapCommands, QObject):
 
     @Slot(str)
     def editDataset(self, key):
+        self.flush_notes()
         self._edit_dataset(self._dataset(key))
 
     @Slot(str)
     def newDataset(self, group):
+        if not group and dm.group_kind(self.data, self._dataset(self.selected or "")) not in KINDS[self.page]:
+            group = next((g["key"] for g in self.data["groups"] if g["kind"] in KINDS[self.page]), "")
         self._new_dataset(group or None)
 
     @Slot(str, str)
@@ -331,17 +551,33 @@ class DataMap(DataMapCommands, QObject):
     def newDevice(self):
         self._new_dataset(self._group())
 
-    @Slot(int)
-    def stepDevice(self, delta):
-        keys = [d["key"] for d in self._devices()]
-        if keys:
-            self.select(keys[max(0, min(len(keys) - 1, keys.index(self.selected) + delta))] if self.selected in keys else keys[0])
+    def turn_to(self, page):
+        """This page shows: its panel is about something on it."""
+        if page != self.page:
+            self.flush_notes()
+        self.page = page
+        keys = [d["key"] for d in self._on_page()]
+        if self.selected not in keys:
+            self.select(keys[0] if keys else "")
 
-    def pick_device(self):
-        """The Hardware page shows: its panel is about a device."""
-        keys = [d["key"] for d in self._devices()]
-        if self.selected not in keys and keys:
-            self.select(keys[0])
+    # ----- notes
+
+    @Slot(str, str, str, result=bool)
+    def saveNote(self, key, text, _base):
+        """Typed in the panel. False: it is not saved, and stays in the box."""
+        ds = self._dataset(key)
+        if ds is None or self.data.get("_load_error"):
+            self._status(f"Could not save the note: {self.data.get('_load_error') or 'its dataset is gone'}", "error")
+            return False
+        was, ds["notes"] = ds.get("notes", ""), text.rstrip()
+        try:
+            dm.save(self.data, self._map_file)
+        except OSError as why:
+            ds["notes"] = was
+            self._status(f"Could not save the note of {ds['name']}: {why}", "error")
+            return False
+        self.selectionChanged.emit()
+        return True
 
     def _for_app(self, ds):
         """The devices that work with this software: the Denon, for Traktor."""
@@ -367,7 +603,9 @@ class DataMap(DataMapCommands, QObject):
 
     @Slot()
     def rescan(self):
+        self.flush_notes()
         self.reload()
+        self.read_dates()
         self.rescan_pipeline(announce=True)
 
     @Slot()
@@ -392,8 +630,10 @@ class DataMap(DataMapCommands, QObject):
             self._run_tool(self._tools(ds)[int(what)], other)
         elif kind == "path":
             self._open(what)
+        elif kind == "site":
+            self.show_project(what)
         else:
-            {"edit": lambda: self._edit_dataset(ds), "launch": self.launch}[kind]()
+            {"edit": lambda: self.editDataset(ds["key"]), "launch": self.launch, "profile": self.back_up_profile}[kind]()
 
     @Slot()
     def createFolder(self):
@@ -420,6 +660,50 @@ class DataMap(DataMapCommands, QObject):
         hint += "".join(f"  \u00b7  {place[k]}" for k in ("path", "notes") if place[k])
         return {"location": location["key"], "glyph": glyph, "color": ROLE_COLORS.get(place["role"], "#a5b1c2"),
                 "text": transport["name"] if transport else role, "hint": hint.replace("\n", " ")}
+
+    def _row(self, ds):
+        state = self.state(ds)
+        return {"key": ds["key"], "icon": ds["icon"], "name": ds["name"], "state": state["text"], "tone": TONES[state["tone"]], "hint": state["hint"]}
+
+    def _where(self, ds):
+        """Where it is, in a few words."""
+        if ds.get("watch"):
+            sites = self._facts.get("websites") or []
+            return "This computer and its backup folder" if ds["watch"] == "profile" else ", ".join(s["name"] for s in sites) or "Your own websites"
+        names = {l["key"]: l["name"] for l in self.data["locations"]}
+        return ", ".join(names[l["key"]] for l in self.data["locations"] if dm.place_at(ds, l["key"]))
+
+    def _data_rows(self):
+        """The Data page: what is yours. With several such groups each has its name above it."""
+        groups = [(g, sets) for g, sets in dm.grouped_datasets(self.data) if g is None or g["kind"] == "data"]
+        out = []
+        for group, sets in groups:
+            if len(groups) > 1:
+                out.append({"group": group["key"], "name": group["name"].upper()})
+            out += [{**self._row(ds), "where": self._where(ds)} for ds in sets]
+        return out
+
+    def _software_rows(self):
+        out = []
+        for ds in self._on_page(SOFTWARE):
+            folder, what = self._pipeline.get(ds.get("folder", "").lower()), "No folder yet"
+            if folder is not None:
+                names = [e.name for e in folder.entries]
+                what = ", ".join(names[:3]) + (f" and {len(names) - 3} more" if len(names) > 3 else "") or "Empty"
+            elif ds.get("folder"):
+                what = {"ok": "Its folder isn't there (renamed or moved?)", "offline": "Its folder can't be reached"}.get(self._pipeline_state, "")
+            out.append({**self._row(ds), "where": what, "links": [{"text": t, "path": p, "hint": h} for t, p, h in self._row_link_targets(ds)]})
+        return out
+
+    @Property("QVariantList", constant=True)
+    def softwareTools(self):
+        """The buttons above the Software page, for what there is on this computer."""
+        found = [(key, resolve_tool_ref(["DATA", None, key])) for key in (dates.SOFTWARE, "software_launcher")]
+        return [{"key": key, "text": tool[3]["name"], "icon": tool[3]["icon"], "hint": tool[3]["description"]} for key, tool in found if tool]
+
+    @Slot(str)
+    def useTool(self, key):
+        self._run_tool(resolve_tool_ref(["DATA", None, key]), False)
 
     @Property("QVariantList", notify=changed)
     def rows(self):
@@ -504,6 +788,10 @@ class DataMap(DataMapCommands, QObject):
         for group in (tools, links):
             if group:
                 group[0] = {**group[0], "apart": True}
+        if ds.get("watch") == "profile":
+            tools = [button("profile", "Back up now", "\U0001f4be", "Settings, projects and invoices, to the backup folder")]
+        elif ds.get("watch") == "websites":
+            tools = [button(f"site:{s['pid']}", f"Show {s['name']}", "\U0001f310", "Its page, to back it up or publish it") for s in self._facts.get("websites") or []][:3]
         green = (tools + (links[:1] if device else []) + app + [edit])[0]
         return {"green": green, "usual": [{**edit, "icon": ""}] + tools[1:3], "more": [edit, *app, *tools, *links]}
 
@@ -520,13 +808,20 @@ class DataMap(DataMapCommands, QObject):
                 role = dm.ROLES[place["role"]][1]
                 places.append({"key": location["key"], "icon": location["icon"], "name": location["name"], "color": ROLE_COLORS.get(place["role"], "#a5b1c2"), "path": place["path"],
                                "role": role + (f" via {transport['name']}" if transport else ""), "notes": place["notes"]})
-        return {"key": ds["key"], "icon": ds["icon"], "name": ds["name"], "sub": ds.get("description", ""),
+        state, names = self.state(ds), self._copiers(ds)
+        copied = [{"text": s["name"], "when": dates.said(s["when"]) or "Never", "site": s["pid"]} for s in self._facts.get("websites") or []] if ds.get("watch") == "websites" else [
+            {**c, "site": ""} for c in dates.copies(ds, self._facts, names, names)] or ([{"text": "", "when": state["text"], "site": ""}] if state["text"] else [])
+        return {"state": {"text": state["text"], "hint": state["hint"], "tone": TONES[state["tone"]]}, "copied": copied, "watched": bool(ds.get("watch")),
+                "key": ds["key"], "icon": ds["icon"], "name": ds["name"], "sub": ds.get("description", ""),
                 "notes": ds.get("notes", ""), "gaps": self._warnings(ds), "places": places,
                 "files": self._files(ds), "device": self._is_hardware(ds),
                 "devices": [{"text": d["name"], "icon": d["icon"] or hw.device_icon(d["name"]), "path": self._folder_path(d)} for d in self._for_app(ds)],
                 **self._buttons(ds)}
 
     selectedKey = Property(str, lambda s: s.selected or "", notify=selectionChanged)
+    dataRows = Property("QVariantList", _data_rows, notify=datesChanged)
+    softwareRows = Property("QVariantList", _software_rows, notify=datesChanged)
+    due = Property(int, lambda s: len(s._late()), notify=datesChanged)
     scanHint = Property(str, lambda s: s._pipeline_hint(), notify=changed)
     deviceRows = Property("QVariantList", devices, notify=changed)
     newDevices = Property(int, lambda s: len(s._new_folders()), notify=changed)

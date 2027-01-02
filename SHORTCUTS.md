@@ -153,8 +153,9 @@ These keys work on category project pages. Scope and status are separate. Press 
 | **R** | Outgoing invoices | Run the selected invoice's green action. |
 | **Ctrl+A** | Contacts, when importing project clients | Select all candidates. **Enter** adds the selected clients as contacts. |
 | **Enter** or **Esc** | Invoice line item dialog | Accept the item or cancel the edit. |
-| **Arrows** | Data Manager | Move through datasets or devices. |
-| **Enter** | Data Manager | Edit the selected dataset or device. |
+| **Arrows** | Data Manager | Move through the rows of the page: what needs a look, Collections, Software or Hardware. |
+| **Enter** | Data Manager | Edit the selected row. |
+| **N** | Data Manager | Write in its note. It saves by itself; **Esc** goes back to the rows. |
 | **Shift+Enter** | Dataset list | Open **More** for the selection. |
 | **G** or **0** | Hardware | Open the hardware folder. |
 
@@ -169,6 +170,8 @@ In the sidebar, **↑ / ↓** previews a tool. **Enter** can run it immediately.
 | **Ctrl+A** | Select all or none in a multi-select list. |
 | **← / →** | Switch modes when offered, such as export and import. |
 | **Enter** | Open the highlighted row where supported. From search, **Enter** or **↓** returns to the list. |
+| **← / →** | In Display Profiles, go to the other monitor. |
+| **Shift+Enter** | Open **More** in a tool that has it, such as Display Profiles. |
 | **R** or **Ctrl+Enter** | Run the tool's main action. Check the button label before pressing it. After an export in Traktor Music Sync or Traktor Playlist Sync it is *Sync to drive*. |
 | **Ctrl+D** | Pop the tool out into a separate window or put it back. |
 | **Esc** | Return to the list from a field. From the list, close the tool. |

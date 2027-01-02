@@ -7,6 +7,7 @@ Window {
     required property var hub
     required property var frame
     property bool done: false
+    signal left()
     objectName: "toolWindow"
     transientParent: null
     title: frame.title + (frame.about ? " \u00b7 " + frame.about : "")
@@ -19,6 +20,7 @@ Window {
         if (done) return
         done = true
         if (active) hub.takeKeys()
+        own.left()
         own.destroy()
     }
     onClosing: if (!done) frame.close()

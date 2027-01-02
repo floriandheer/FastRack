@@ -1,6 +1,7 @@
 """The pages of the tools that look after the computer (qml_hub/computer_tools.py)."""
 import os
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,8 @@ from test_qml_frames import files, fresh, windows_tool, words  # noqa: F401 (fre
 from test_qml_hub import Program, clean, env  # noqa: F401 (fixtures)
 from test_qml_hub_more import click, named
 from test_qml_more_tools import settled, shown
+
+import data_dates
 
 
 @pytest.fixture
@@ -44,8 +47,8 @@ def test_empty_folders_go_but_not_those_of_git(env, cleaner, tmp_path, bar):
     for folder in ("empty/inside/deeper", "keep/also", ".git/refs/tags", "keep/linked"):
         (mess / folder).mkdir(parents=True)
     frame = shown(env, ("DATA", None, "global_cleanup"))
-    assert words(env, "toolTitle") == "Global Cleanup" and "Choose the folder" in words(env, "toolEmpty")
-    frame.put("folder", str(mess))
+    assert words(env, "toolTitle") == "Global Cleanup" and "Drop one or more folders here" in words(env, "toolEmpty")
+    frame.take([str(mess)])
     settled(frame)
     assert [r["name"].replace(os.sep, "/") for r in frame.rows.rows] == ["empty", "keep/also", "keep/linked"]
     frame.tick(str(mess / "keep/linked"))
@@ -59,7 +62,7 @@ def test_folders_in_folders(env, cleaner, tmp_path, bar):
     mess = tmp_path / "mess"
     files(mess, a__x__y__x__deep_dot_txt=1, b__one__fine_dot_txt=1, c__p__q__r__s_dot_txt=1)
     frame = shown(env, ("DATA", None, "global_cleanup"))
-    frame.put("folder", str(mess))
+    frame.take([str(mess)])
     settled(frame)
     assert "There are no empty folders" in words(env, "toolEmpty")
     frame.put("side", "nested")
@@ -77,7 +80,7 @@ def test_leftovers_and_old_temporary_files(env, cleaner, tmp_path, bar):
     for name in ("app/a.tmp", "app/b.tmp", "one.log"):
         os.utime(tmp / name, (1e9, 1e9))
     frame = shown(env, ("DATA", None, "global_cleanup"))
-    frame.put("folder", str(mess))
+    frame.take([str(mess)])
     frame.put("side", "files")
     settled(frame)
     assert words(env, "toolGo") == "Delete 2 files"
@@ -88,9 +91,59 @@ def test_leftovers_and_old_temporary_files(env, cleaner, tmp_path, bar):
     frame.put("side", "temp")
     settled(frame)
     assert [(r["name"], r["about"], r["detail"]) for r in frame.rows.rows] == [("app", "2 files", "20 bytes"), ("one.log", "", "5 bytes")]
-    assert words(env, "toolGo") == "Delete the old files" and "older than 7 days" in words(env, "toolSettled")
+    assert words(env, "toolGo") == "Delete the old files" and words(env, "toolSettled") == str(tmp)
+    assert named(env, "tool-days") is not None and named(env, "toolSettings") is None
     frame.tick("one.log")
     assert cleaner.run_order(**frame.order(frame.chosen)) == 0 and bar["text"] == "2 files deleted" and names(tmp) == ["new.tmp", "one.log"]
+
+
+def dragged(env, *paths, let_go=True):
+    """Paths from Explorer or Finder, over the middle of the window."""
+    from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
+    from PySide6.QtGui import QDragEnterEvent, QDropEvent
+    from PySide6.QtWidgets import QApplication
+    mime, at = QMimeData(), QPoint(env.window.width() * 2 // 3, env.window.height() // 2)
+    mime.setUrls([QUrl.fromLocalFile(str(p)) for p in paths])
+    enter = QDragEnterEvent(at, Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(env.window, enter)
+    if let_go:
+        QApplication.sendEvent(env.window, QDropEvent(QPointF(at), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    return mime
+
+
+def test_folders_dropped_on_the_page(env, cleaner, tmp_path, bar):
+    one, two, more = tmp_path / "one", tmp_path / "two; too", tmp_path / "more" / "one"
+    files(one, Thumbs_dot_db=1, sub__Thumbs_dot_db=1)
+    files(two, Thumbs_dot_db=1)
+    for folder in (one / "bare", two / "bare", more / "bare", tmp_path / "tmp"):
+        folder.mkdir(parents=True)
+    frame = shown(env, ("DATA", None, "global_cleanup"))
+
+    def listed():
+        settled(frame)
+        return [r["name"].replace(os.sep, "/") for r in frame.rows.rows]
+    dragged(env, one / "Thumbs.db")
+    assert frame.values["folders"] == []                     # a file is not a folder
+    dragged(env, one, two, one / "sub", one / "Thumbs.db")
+    assert listed() == ["one/bare", "two; too/bare"] and [l[1] for l in frame.labels] == ["one", "two; too"]
+    click(env, named(env, "toolLabelOff"))                  # of the last one
+    assert listed() == ["bare"] and [l[1] for l in frame.labels] == ["one"] and two.exists()
+    dragged(env, one, two)
+    settled(frame)
+    frame.put("side", "files")
+    assert listed() == ["one/Thumbs.db", "one/sub/Thumbs.db", "two; too/Thumbs.db"]        # what is in "sub" only once
+    assert cleaner.run_order(**frame.order(frame.chosen)) == 0 and bar["text"] == "3 files deleted"
+    frame.put("side", "temp")
+    settled(frame)
+    assert frame.labels == []                                # they are not what it cleans on this side
+    dragged(env, one, more)
+    assert frame.values["side"] == "empty"
+    assert [Path(name) for name in listed()] == [one / "bare", one / "sub", more / "bare"]   # the same name twice: in full
+    dragged(env, two)
+    assert listed() == ["bare"] and frame.chosen == [str(two / "bare")]
+    assert cleaner.run_order(**frame.order(frame.chosen)) == 0 and not (two / "bare").exists() and (one / "bare").exists()
+    dragged(env, two)
+    assert listed() == [] and two.exists()
 
 
 # ----- Sync to Cloud
@@ -131,6 +184,7 @@ def test_music_to_the_cloud(env, tmp_path, monkeypatch, bar):
         settled(frame)
         assert [(r["name"], r["about"], r["detail"]) for r in frame.rows.rows] == [("New song.flac", "copied", "30Mi")] and words(env, "toolGo") == "Back up 1 file"
         assert computer_tools.cloud.run_order() == 0 and bar["text"] == "1 copied" and "'copy'" in log.read_text().splitlines()[-1]
+        assert time.time() - data_dates.runs()[data_dates.CLOUD] < 60, "the Data Manager shows when"
         frame.put("delete_excluded", True)
         settled(frame)
         click(env, named(env, "toolAlso-look"))
@@ -161,7 +215,7 @@ def test_settings_of_programs(env, tmp_path, monkeypatch, bar):
         return [(r["name"], r["about"], r["on"]) for r in frame.rows.rows]
     assert rows() == [("Blender 4.3", "config, not on the NAS yet", True), ("Blender 4.3", "scripts, newer on the NAS", False)] and words(env, "toolGo") == "Back up 1 folder"
     assert computer_tools.software.run_order(**frame.order(frame.chosen)) == 0 and (nas / "Blender/4.3/config/a.json").exists()
-    assert bar["text"] == "1 folder with settings copied, 1 file"
+    assert bar["text"] == "1 folder with settings copied, 1 file" and "software_sync/blender" in data_dates.runs()
     frame.put("side", "in")
     settled(frame)
     assert rows() == [("Blender 4.3", "config, the same", False), ("Blender 4.3", "scripts, newer on the NAS", True)] and words(env, "toolGo") == "Restore 1 folder"

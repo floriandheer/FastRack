@@ -170,7 +170,7 @@ def test_back_to_the_strip_is_back_to_the_dashboard(env, business, back):
     key(env, Qt.Key_Return)
     key(env, Qt.Key_A)
     key(env, back)
-    assert shown(env) is None and env.hub.placeList.active == "map"
+    assert shown(env) is None and env.hub.placeList.active == "home"
     QTest.qWait(400)
 
 
@@ -187,14 +187,18 @@ def test_data_shows_its_tools_and_its_dashboard_again(env):
     env.window.setProperty("tool", 3)               # of another place
     into_list(env, "DATA")
     assert env.window.property("tool") == 0
-    assert shown(env) is None and env.hub.placeList.rows[0]["key"] == env.hub.placeList.active == "hardware"
+    assert shown(env) is None and env.hub.placeList.rows[0]["key"] == env.hub.placeList.active == "collections"
     down(env)
-    assert shown(env) == env.hub.placeList.rows[1]["key"] == env.hub.placeList.active
+    assert shown(env) is None and env.hub.placeList.active == "software"
+    down(env)
+    assert shown(env) is None and env.hub.placeList.active == "hardware"
+    down(env)
+    assert shown(env) == env.hub.placeList.rows[3]["key"] == env.hub.placeList.active
     settled(env)
     down(env, Qt.Key_Up)
     assert shown(env) is None and env.hub.placeList.active == "hardware"
     key(env, Qt.Key_Left)
-    assert env.hub.placeList.active == "map"
+    assert env.hub.placeList.active == "home"
     QTest.qWait(400)                                # Data's rows are made in the background
 
 
@@ -216,7 +220,7 @@ def test_a_tool_in_its_own_window_stays_there(env):
 def test_titles_and_their_buttons_are_in_one_place(env, business, width):
     env.window.resize(width, 900)
     seen = {}
-    for category, title in (("WEB", "projectsTitle"), ("PHOTO", "projectsTitle"), ("SANDBOX", "sandboxTitle"), ("BUSINESS", "businessTitle"), ("DATA", "dataTitle")):
+    for category, title in (("WEB", "projectsTitle"), ("PHOTO", "projectsTitle"), ("SANDBOX", "sandboxTitle"), ("BUSINESS", "businessTitle"), ("DATA", "glanceTitle")):
         env.hub.select(category, False)
         QTest.qWait(400 if category == "DATA" else 80)
 

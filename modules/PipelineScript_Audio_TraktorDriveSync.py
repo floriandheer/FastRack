@@ -27,6 +27,7 @@ from dataclasses import dataclass, asdict
 from tkinter import filedialog, messagebox, ttk
 from typing import Callable, Optional
 
+import data_dates
 import shared_job
 from shared_window_icon import apply_category_icon
 from shared_logging import get_logger, setup_logging as setup_shared_logging
@@ -172,6 +173,8 @@ def run_export(settings: DriveSyncSettings, log: Log):
         )
     m = result.music
     log(f"\nDone: {bundle.copy_summary(m)}, {m.pruned} removed, {m.errors} error(s).")
+    if not m.errors:
+        data_dates.note(data_dates.DRIVE)
     return result, playlist_file is not None
 
 

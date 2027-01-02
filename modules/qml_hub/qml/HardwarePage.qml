@@ -10,7 +10,7 @@ RowLayout {
     property alias side: panel
     signal touched()
     spacing: 0
-    function move(dx, dy) { map.stepDevice(dy || dx); show() }
+    function move(dx, dy) { map.step(dy || dx); show() }
     function activate() { if (map.onDevice) map.editDataset(map.selectedKey) }
     function refresh() { map.rescan() }
     function show() { const i = list.model.findIndex(r => r.key && r.key === map.selectedKey); if (i >= 0) list.positionViewAtIndex(i, ListView.Contain) }

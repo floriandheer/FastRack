@@ -19,6 +19,7 @@ from tkinter import ttk, messagebox
 from shared_window_icon import apply_category_icon
 from typing import Dict, List, Optional, Tuple
 
+import data_dates
 import shared_job
 from shared_logging import get_logger, setup_logging as setup_shared_logging
 from shared_form_keyboard import FormKeyboardMixin, FORM_COLORS
@@ -234,9 +235,9 @@ def entries(programs: Dict) -> List[Dict]:
     return out
 
 
-def run_order(copies: List[Dict]) -> int:
-    """Copies the settings chosen on the page in FastRack (qml_hub/computer_tools.py): {name, from, to: [folders], patterns} of each."""
-    done, files, failed = 0, 0, []
+def run_order(copies: List[Dict], side: str = "") -> int:
+    """Copies the settings chosen on the page in FastRack (qml_hub/computer_tools.py): {name, program, from, to: [folders], patterns} of each."""
+    done, files, failed, wrong = 0, 0, [], set()
     for i, copy in enumerate(copies):
         shared_job.progress(i, len(copies), copy["name"])
         try:
@@ -249,6 +250,10 @@ def run_order(copies: List[Dict]) -> int:
             logger.error(f"{copy['name']}: {why}")
             print(f"{copy['name']}: {why}")
             failed.append(copy["name"])
+            wrong.add(copy.get("program"))
+    kept = {c["program"] for c in copies if c.get("program")} - wrong if side == "out" else ()
+    if kept:
+        data_dates.note(*(f"{data_dates.SOFTWARE}/{program}" for program in sorted(kept)))
     shared_job.result(f"{shared_job.many(done, 'folder')} with settings copied, {shared_job.many(files, 'file')}"
                       + (f". Not copied: {', '.join(failed)}. Is that program still open?" if failed else ""), attention=bool(failed))
     return 0

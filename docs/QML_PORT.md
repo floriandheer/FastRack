@@ -52,8 +52,10 @@ How everything has to look and work is in [UI.md](UI.md).
   Business and the Data Manager (`place_list.py`). Those two are made the same way: the pages, then the tools; their own first page (the dashboard in the code) is titled *Business* or *Data* and has no row. A headed
   group of tools (`tools_header`: Channels, Inventory) is one row that folds open. A place without either says so there: only you
   fold the list, a change of place never does. The list and the panel on the right are islands of the same kind (`FoldStrip.qml`, `Theme.gap`, `Theme.round`). No animation when it folds: that would lay out the project grid again at every step. Q and the narrow strip between the two, with its arrow, fold the list (`sidebar_folded`), never the strip.
-- The Data Manager has two pages of its own, *Data* (`DataPage.qml`) and *Hardware* (`HardwarePage.qml`), with one panel (`DataPanel.qml`). Which one
-  shows is `PlaceList.dataPage`; `Hub.view` is "data" for both. What is in a device's folder is read by `shared_hardware.py`.
+- The Data Manager opens with all at a glance (`DataGlance.qml`, fed by `DataMap.glance`), titled *Data*. Its pages are *Collections* and *Software* (both `DataPage.qml`), *Hardware* (`HardwarePage.qml`) and, last in the list, *Set up*: the map
+  with all places (`DataSetup.qml`). They have one panel (`DataPanel.qml`). Which one shows is `PlaceList.dataPage`; `Hub.view` is "data" for all.
+  When something was last copied is in `data_dates.py`: a copying tool calls `data_dates.note()` when it went well, the rest is read on a thread
+  (`gather`), and `state` only compares. What is in a device's folder is read by `shared_hardware.py`.
 - A click on Business or the Data Manager opens its first page; a click on the place you are in folds its list, unless a tool, a form or
   another page than that (`PlaceList.away`) is open there.
 - A category's folder, notes and settings are buttons beside the title of its page (`Places.qml`), on every page that has them.
@@ -191,7 +193,8 @@ Tools (phase 3 of [UI.md](UI.md), from 0.12.0 on)
 - [x] Import Recording, MusicBee Cleanup, Resolume Sync, Add Text to Image Metadata (`test_qml_more_tools.py`)
 - [x] Sync to Cloud, Global Cleanup, Software Config Sync, Software Launcher (`test_qml_computer.py`)
 - [x] Backup Manager, WP Backup, Laragon Workspace Manager (`test_qml_web_tools.py`), Channels (`test_qml_channel_tools.py`)
-- [x] Syncthing, Quick Write and Obsidian as jobs; Publish, Display Profiles, Format Genres and Format Titles: name, words and button place
+- [x] Syncthing, Quick Write and Obsidian as jobs; Publish, Format Genres and Format Titles: name, words and button place
+- [x] Display Profiles, on made-up monitors (`test_qml_displays.py`)
 - [ ] with the real things: the Recycle Bin and the Trash, a phone, a USB drive, the NAS, the receipt printer, rclone, Laragon, Traktor, MusicBee
 
 Finish

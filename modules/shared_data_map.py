@@ -31,6 +31,10 @@ Four lists, all edited from the Data Manager UI and saved to
               it keeps its preferences, the app that configures the device
               and the tool that backs its preferences up.
 
+              ``watch`` says that FastRack reads the date of its last backup
+              itself ("profile": FastRack's own data, "websites"), and
+              ``due`` after how many days it is late (see data_dates).
+
 Every item has a free ``notes`` field. The point is to write down the facts
 that are easy to forget: the NAS address, which database Kodi points at,
 why Resolume isn't on continuous sync.
@@ -49,7 +53,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from shared_appdata import get_appdata_path
 
-MAP_VERSION = 3
+MAP_VERSION = 4
 
 # group kind -> (label, what it means). The order here is the order in pickers.
 GROUP_KINDS: Dict[str, Tuple[str, str]] = {
@@ -72,7 +76,7 @@ ROLES: Dict[str, Tuple[str, str, str]] = {
 
 # A dataset's text fields (tools and places are lists, handled apart)
 DATASET_FIELDS = ("key", "name", "icon", "app", "description", "group", "notes", "folder",
-                  "program_dir", "settings_dir", "configure", "utility")
+                  "program_dir", "settings_dir", "configure", "utility", "watch", "due")
 
 
 def map_path() -> Path:
@@ -147,6 +151,14 @@ _SEED_EXTRA_DATASETS = [
      "description": "Media library database", "group": "collections"},
 ]
 
+# What FastRack backs up itself. A map from before version 4 gets them, once: deleted after that, they stay deleted.
+_WATCHED = [
+    {"key": "fastrack", "name": "FastRack itself", "icon": "\U0001f9f0", "description": "Settings, projects and invoices",
+     "group": "collections", "watch": "profile", "due": "3"},
+    {"key": "websites", "name": "Websites", "icon": "\U0001f310", "description": "The sites you keep working on",
+     "group": "collections", "watch": "websites", "due": "30"},
+]
+
 
 def _seed_datasets() -> List[Dict[str, Any]]:
     from pipeline_categories import CATEGORIES
@@ -163,7 +175,7 @@ def _seed_datasets() -> List[Dict[str, Any]]:
             "tools": [[c.upper(), s.upper() if s else None, k] for c, s, k in app.get("tools", [])],
             "places": deepcopy(_SEED_PLACES.get(app["key"], [])),
         })
-    datasets.extend(deepcopy(_SEED_EXTRA_DATASETS))
+    datasets.extend(deepcopy(_SEED_EXTRA_DATASETS + _WATCHED))
     return datasets
 
 
@@ -252,8 +264,12 @@ def normalize(data: Any) -> Dict[str, Any]:
     transport_keys = {t["key"] for t in out["transports"]}
     group_keys = [g["key"] for g in out["groups"]]
     software_group = next((g["key"] for g in out["groups"] if g["kind"] == "software"), None)
-    for item, raw in unique_items(data.get("datasets"),
-                                  DATASET_FIELDS):
+    raw_datasets = data.get("datasets")
+    if isinstance(data.get("version"), int) and data["version"] < 4 and isinstance(raw_datasets, list):
+        own = next((g["key"] for g in out["groups"] if g["kind"] == "data"), "")
+        there = {d.get("watch") for d in raw_datasets if isinstance(d, dict)}
+        raw_datasets = raw_datasets + [dict(d, group=own) for d in _WATCHED if own and d["watch"] not in there]
+    for item, raw in unique_items(raw_datasets, DATASET_FIELDS):
         if migrating and software_group and item["key"] in _SOFTWARE_DATASET_KEYS:
             item["group"] = software_group
         elif item["group"] not in group_keys:
@@ -398,6 +414,8 @@ def warnings_for(dataset: Dict[str, Any], location_names: Optional[Dict[str, str
             return ["No device folder: the driver and preference backups have nowhere to live"]
         if not places:
             return []
+    if dataset.get("watch"):
+        return []
     if not places:
         return ["Not mapped yet: click a cell to say where this data lives"]
     roles = [p["role"] for p in places]
@@ -409,7 +427,7 @@ def warnings_for(dataset: Dict[str, Any], location_names: Optional[Dict[str, str
         out.append("Clients but no central server")
     if not has_central and "master" not in roles and "live" not in roles:
         out.append("No source of truth")
-    if "backup" not in roles:
+    if "backup" not in roles and not (kind == "software" and dataset.get("folder")):      # its folder is in the work folder, which is synced
         out.append("No backup: live sync copies deletions too" if "live" in roles else "No backup")
     for p in places:
         if p["role"] != "master" and not p["transport"] and p["role"] not in ("server", "client"):

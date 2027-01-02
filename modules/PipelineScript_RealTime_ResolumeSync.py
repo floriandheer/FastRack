@@ -623,7 +623,8 @@ def run_order(side: str) -> int:
     for name, why in failed:
         logger.error(f"{name}: {why}")
         print(f"{name}: {why}")
-    config.set("last_push_at" if side == "push" else "last_pull_at", datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
+    if not failed:
+        config.set("last_push_at" if side == "push" else "last_pull_at", datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"))
     shared_job.result(shared_job.numbers(copied=copied, deleted=deleted, failed=len(failed)), attention=bool(failed))
     return 0
 

@@ -247,7 +247,7 @@ def test_it_starts_on_the_page_it_was_left_on(tmp_path):
         out, said = run.communicate(timeout=60)
         shown[page] = re.findall(r"shows (\w+?)(?:_QMLTYPE\w*)? (\w+) (\w+)", out) or said[-600:]
     assert shown == {"OVERVIEW": [("OverviewPage", "True", "False")], "SANDBOX": [("SandboxPage", "True", "False")],
-                     "BUSINESS": [("BusinessPage", "True", "True")], "DATA": [("DataPage", "True", "False")]}
+                     "BUSINESS": [("BusinessPage", "True", "True")], "DATA": [("DataGlance", "True", "False")]}
 
 
 def test_creation_asks_for_what_is_missing(env):

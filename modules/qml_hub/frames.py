@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 
 import project_focus
 import shared_job
@@ -89,8 +89,10 @@ class Frame(QObject):
     changed = Signal()
     sheeted = Signal()                  # sheet_() may be different
     turned = Signal()                   # to its other side: other settings
+    held = Signal()                     # labels_() may be different
     front = Signal()                    # it was opened again: its window to the front
     closed = Signal()
+    signed = Signal()                   # signs on the monitors: see unsign()
     _looked = Signal(int, object)
 
     OPTIONS = ()                        # option()s
@@ -98,7 +100,9 @@ class Frame(QObject):
     CHOOSE = True                       # False: the list says what will happen, and it's all or nothing
     ONE = False                         # True: it works on one row at a time
     FIND = False                        # True: a box to search the list, for a long one
+    FOLDS = True                        # False: its settings are always in sight, for a few short ones: no button to fold them out
     UNFOLDED = False                    # True: the settings are open, because they are chosen each time
+    DROPS = ""                          # what the page says while you drag folders over it, for a tool with a take(). "": it takes none
     MORE = ""                           # what its own window has that this page hasn't: a button opens it
     LOOK_AGAIN = True                   # False: when you come back to FastRack it doesn't look again by itself, because that takes long
     WATCH = 0                           # ms: look again this often as long as there is nothing (a card that is put in)
@@ -113,6 +117,7 @@ class Frame(QObject):
         self.found, self.busy, self.popped_, self._at_it = Found(), True, False, False
         self._off, self._known, self._turn, self._said, self._turned = set(), set(), 0, ("", ""), 0.0
         self.find_ = ""
+        self._signs = []
         self._went = None               # the job that just ended, as long as its next_() is what the button says
         self.job = frames.jobs.find(self.key)
         self.rows_ = RowsModel(("key", "name", "about", "detail", "path", "on"), self, id_key="key")
@@ -160,8 +165,27 @@ class Frame(QObject):
         """Smaller buttons beside the big one, for what goes before it: (key, label, hint) of each. See press()."""
         return ()
 
+    def labels_(self):
+        """What it works on, as labels above the list, each with a cross: (key, name, hint) of each. See unlabel()."""
+        return ()
+
+    def unlabel(self, key):
+        """The cross of one of labels_() was pressed."""
+
+    def menu_(self):
+        """What is rarely needed, under More: (key, label, hint) of each. See press()."""
+        return ()
+
+    def tiles_(self):
+        """The few things it works on, one at a time, side by side above the settings: {key, name, about, file, says, tone, on} of each.
+        The chosen one is in values["display"]."""
+        return ()
+
     def press(self, key):
-        """One of also_() was pressed."""
+        """One of also_() or menu_() was pressed."""
+
+    def take(self, folders):
+        """These folders were dropped on the page. For a tool with DROPS."""
 
     @classmethod
     def side_now(cls):
@@ -267,6 +291,7 @@ class Frame(QObject):
             return
         self.values[name], self._said, self._went = value, ("", ""), None
         self.keep(name)
+        self.held.emit()
         if name == "side":
             self.forget()
             self.found = Found()        # what was there for the other side
@@ -281,6 +306,18 @@ class Frame(QObject):
             keys = [side[0] for side in self.SIDES]
             self.put("side", keys[(keys.index(self.values["side"]) + 1) % len(keys)])
 
+    @Slot(int)
+    def nextTile(self, step):
+        keys = [t["key"] for t in self.tiles_()]
+        if self.values.get("display") in keys:
+            self.put("display", keys[(keys.index(self.values["display"]) + step) % len(keys)])
+
+    @Slot()
+    def unsign(self):
+        """The signs on the monitors go."""
+        self._signs = []
+        self.signed.emit()
+
     @Slot(str)
     def browse(self, name):
         from tkinter import filedialog
@@ -292,6 +329,23 @@ class Frame(QObject):
             picked = ask(title=this["label"], initialdir=os.path.dirname(now), initialfile=os.path.basename(now), filetypes=this["types"])
         if picked:
             self.put(name, os.path.normpath(picked))
+
+    @Slot("QVariantList")
+    def drop(self, urls):
+        """Something was dropped on the page. Files among it are left out."""
+        self._frames.stay()
+        folders = [os.path.normpath(p) for p in (QUrl(u).toLocalFile() for u in urls) if p and os.path.isdir(p)]
+        if self.running_ or not self.DROPS:
+            return
+        if folders:
+            self.take(folders)
+        else:
+            self._frames.status("Drop a folder here, not a file", "warning")
+
+    @Slot(str)
+    def pressLabel(self, key):
+        if not self.running_:
+            self.unlabel(key)
 
     @Slot(str)
     def tick(self, key):
@@ -422,10 +476,16 @@ class Frame(QObject):
     one = Property(bool, lambda s: s.ONE, notify=changed)
     finds = Property(bool, lambda s: s.FIND, constant=True)
     finding = Property(str, lambda s: s.find_, notify=changed)
-    opensUnfolded = Property(bool, lambda s: s.UNFOLDED, constant=True)
+    opensUnfolded = Property(bool, lambda s: s.UNFOLDED or not s.FOLDS, constant=True)
+    folds = Property(bool, lambda s: s.FOLDS, constant=True)
     hasSheet = Property(bool, lambda s: s.sheet_([]) is not None, constant=True)
     sheet = Property("QVariantList", lambda s: s.sheet_(s.chosen) or [], notify=sheeted)
     also = Property("QVariantList", lambda s: s.beside, notify=changed)
+    labels = Property("QVariantList", lambda s: [list(one) for one in s.labels_()], notify=held)
+    drops = Property(str, lambda s: s.DROPS, constant=True)
+    menu = Property("QVariantList", lambda s: [{"command": k, "text": t, "hint": h, "icon": "", "other": ""} for k, t, h in s.menu_()], notify=changed)
+    tiles = Property("QVariantList", lambda s: list(s.tiles_()), notify=changed)
+    signs = Property("QVariantList", lambda s: s._signs, notify=signed)
     moreHint = Property(str, lambda s: s.MORE, constant=True)
     rows = Property(QObject, lambda s: s.rows_, constant=True)
     popped = Property(bool, lambda s: s.popped_, notify=changed)
@@ -454,7 +514,7 @@ class Frames(QObject):
     def __init__(self, jobs, status, folder_of, open_tool, parent=None):
         """folder_of(project): where it is on the disk. open_tool(script, args): opens the window it has by itself."""
         super().__init__(parent)
-        from . import audio_tools, channel_tools, computer_tools, music_tools, paper_tools, photo_tools, visual_tools, web_tools      # noqa: F401  they fill FRAMES
+        from . import audio_tools, channel_tools, computer_tools, display_tools, music_tools, paper_tools, photo_tools, visual_tools, web_tools      # noqa: F401  they fill FRAMES
         self.jobs, self.status, self._folder_of, self.open_tool = jobs, status, folder_of, open_tool
         self._inside, self._under, self._popped = None, None, []
         self._glanced = None            # shown because the keyboard passes its name in the list. You are not in it yet: see glance()

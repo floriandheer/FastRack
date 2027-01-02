@@ -5,6 +5,60 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.43.1] - 2027-01-02
+
+### Fixed
+- **A tool in a window of its own stays open.** The window could disappear by itself, for example when you opened Settings, and then the tool didn't
+  open from the sidebar either. This was so for every tool with *Pop out*.
+
+## [0.43.0] - 2027-01-02
+
+### Added
+- **Global Cleanup shows the folders you dropped at the top**, each as a rounded label with its name. The line at the bottom has the full path while the mouse is on
+  one, and its cross takes that folder out of the cleanup. The folder itself stays.
+
+## [0.42.0] - 2027-01-02
+
+### Changed
+- **Global Cleanup has no fold-out settings anymore**: folders come in by dropping them on the page. The other kinds of files to look for, and how old
+  temporary files have to be, are always in sight on their own tabs. Temporary files are always those of this computer.
+
+## [0.41.0] - 2027-01-02
+
+### Changed
+- **Display Profiles is a page in FastRack** instead of a window of its own, with the look of the other tools. Your monitors are side by side at
+  the top, with the profile each one uses and how old it is; Left and Right go from one to the other. Under them are the profiles of the
+  chosen one. The green button is *Save this calibration* when Spyder made a new one, and *Use this profile* when you choose an older one.
+- *Identify* and *Open Spyder* are beside the green button. Loading the curves again, removing old profiles, the folder and the color settings of
+  Windows are under *More* (Shift+Enter). A monitor's name, and picking another profile file, are in the settings of the page.
+
+## [0.40.0] - 2027-01-02
+
+### Added
+- **Drop folders on Global Cleanup.** Drag one or more folders from Explorer or Finder onto its page and it lists at once what can go from
+  all of them. With more than one, each line starts with the folder it is in. The next drop takes the place of the one before.
+  Nothing is deleted until you press the button, and the folders you drop stay themselves. On *Temporary files* a drop goes to
+  *Empty folders* instead, so files aren't deleted only because they are old.
+
+## [0.39.0] - 2027-01-02
+
+### Added
+- **The Data icon opens a dashboard**: what needs a look, each page in short, the last copies, whether the NAS and Syncthing are on, and how much
+  room is left on your drives (yellow with less than a tenth free). Click what needs a look, and the panel has the button for it.
+- **Collections says when everything was last copied**, instead of a tick that only meant you had written down a backup. Green is fine, yellow
+  is late. Late is after 7 days; *Edit > Late after* changes that for each row. FastRack remembers the date of Sync to Cloud, Sync to PowerAmp,
+  the Traktor drive and Software Config Sync from this version on, so those say *Not known yet* until their next run. It reads Resolume Sync,
+  Syncthing, and the backups of your websites and of FastRack itself where they are. The last two have a row of their own now.
+- **Back up what is due**: one button for all late rows that a click can back up. It first shows what it will do and what can't go now
+  (Resolume still open, the NAS off), and starts only after your click.
+- **A Software page** beside Hardware, with each program's folder and whether its settings here are newer than their copy on the NAS.
+  Software Config Sync and the launcher are buttons on that page.
+- **Notes typed straight in the panel** of every row, as with projects: they save by themselves, and links work. **N** goes there.
+
+### Changed
+- The list of your own data is a page of its own, *Collections*, beside Software and Hardware. The table with all places, and the lists of groups, locations and transports, are on the page *Set up*, last of the pages.
+- A program with a folder on the NAS no longer warns that it has no backup.
+
 ## [0.37.0] - 2027-01-01
 
 ### Added

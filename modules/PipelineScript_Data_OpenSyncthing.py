@@ -55,13 +55,16 @@ def _save_exe(exe: str) -> None:
         logger.warning(f"Couldn't remember Syncthing path: {exc}")
 
 
+def config_path() -> str:
+    return (os.path.expanduser("~/Library/Application Support/Syncthing/config.xml") if MAC
+            else os.path.expandvars(r"%LOCALAPPDATA%\Syncthing\config.xml"))
+
+
 def gui_url() -> str:
     """Web UI address from Syncthing's own config.xml (default 127.0.0.1:8384)."""
     address, tls = "127.0.0.1:8384", False
-    config = (os.path.expanduser("~/Library/Application Support/Syncthing/config.xml") if MAC
-              else os.path.expandvars(r"%LOCALAPPDATA%\Syncthing\config.xml"))
     try:
-        gui = ET.parse(config).getroot().find("gui")
+        gui = ET.parse(config_path()).getroot().find("gui")
         if gui is not None:
             address = (gui.findtext("address") or address).strip()
             tls = gui.get("tls", "false").lower() == "true"

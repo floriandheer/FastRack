@@ -81,57 +81,95 @@ class CloudBackup(Frame):
         return {}
 
 
+def apart(folders):
+    """These folders without those that are inside another one of them: nothing counts twice."""
+    def within(folder, other):
+        a, b = os.path.normcase(folder), os.path.normcase(other)
+        return a != b and a.startswith(b.rstrip(os.sep) + os.sep)
+    return [f for f in dict.fromkeys(folders) if not any(within(f, other) for other in folders)]
+
+
 @frame_for("PipelineScript_Global_Cleanup")
 class GlobalCleanup(Frame):
-    """What can go from a folder, and old temporary files."""
+    """What can go from one or more folders, and old temporary files."""
     SIDES = (("empty", "Empty folders", "Folders without any file in them"), ("nested", "Folders in folders", "Folders with only a folder in them, that only has a folder in it"),
              ("files", "Leftover files", "What Windows and a Mac leave behind, and kinds you name"), ("temp", "Temporary files", "Old files of programs"))
-    LOOK_AGAIN, FIND = False, True
-    FOLDER = option("folder", "folder", "Folder")
-    OWN = {"empty": (FOLDER,), "nested": (FOLDER,),
-           "files": (FOLDER, option("extensions", "text", "Also", "Kinds of files, such as bak, tmp")),
-           "temp": (option("temp", "folder", "Folder"), option("days", "text", "Older than", "days"))}
+    LOOK_AGAIN, FIND, FOLDS = False, True, False
+    DROPS = "Drop folders here to see what can be cleaned up in them"
+    OWN = {"files": (option("extensions", "text", "Also", "Kinds of files, such as bak, tmp"),), "temp": (option("days", "text", "Older than", "days"),)}
     _last = {}                          # until FastRack closes
 
     def begin(self):
-        return {"side": "empty", "folder": "", "extensions": "", "temp": cleanup.default_temp_dir(), "days": "7", **self._last}
+        return {"side": "empty", "folders": [], "extensions": "", "days": "7", **self._last}
 
     def options_(self):
-        return self.OWN[self.values["side"]]
+        return self.OWN.get(self.values["side"], ())
 
     def keep(self, name):
-        if name == "folder":
+        if name == "folders":
             self.forget()
         GlobalCleanup._last = dict(self.values)
+
+    def take(self, folders):
+        """They take the place of those that were there. Not for temporary files: what is merely old in them would go."""
+        if self.values["side"] == "temp":
+            self.put("side", "empty")
+        folders = apart(folders)
+        if folders == self.values["folders"]:
+            self.reread()
+        else:
+            self.put("folders", folders)
 
     @staticmethod
     def _days(values):
         return max(1, int(values["days"])) if values["days"].strip().isdigit() else 7
 
+    @staticmethod
+    def _folders(values):
+        return [cleanup.default_temp_dir()] if values["side"] == "temp" else values["folders"]
+
     def settled(self):
-        now = self.values
-        return f"{now['temp']}  \u00b7  older than {many(self._days(now), 'day')}" if now["side"] == "temp" else now["folder"] or "No folder yet"
+        return cleanup.default_temp_dir() if self.values["side"] == "temp" else "" if self.values["folders"] else "No folder yet"
+
+    def labels_(self):
+        folders = [] if self.values["side"] == "temp" else self.values["folders"]
+        return [(folder, name, folder) for folder, name in zip(folders, self._names(folders))]
+
+    def unlabel(self, key):
+        self.put("folders", [folder for folder in self.values["folders"] if folder != key])
+
+    @staticmethod
+    def _names(folders):
+        """Short, unless two of them have the same name. A drive has no name."""
+        short = [os.path.basename(f) for f in folders]
+        return [s if s and short.count(s) == 1 else f for s, f in zip(short, folders)]
 
     def look(self, values):
         side = values["side"]
-        folder = values["temp" if side == "temp" else "folder"]
-        if not folder:
-            return Found(empty="Choose the folder to clean up in the settings above.")
-        if not os.path.isdir(folder):
-            return Found(empty=f"There is no folder {folder}", warn=True)
+        folders = self._folders(values)
+        if not folders:
+            return Found(empty="Drop one or more folders here to see what can be cleaned up in them.")
+        gone = next((f for f in folders if not os.path.isdir(f)), None)
+        if gone:
+            return Found(empty=f"There is no folder {gone}", warn=True)
+        called = dict(zip(folders, self._names(folders)))
 
-        def inside(path):
-            return os.path.relpath(path, folder)
+        def inside(folder, path):
+            """Its name in the list. With more folders it says which one it is in."""
+            within = os.path.relpath(path, folder)
+            return os.path.join(called[folder], within) if len(folders) > 1 else within
         if side == "empty":
-            rows = [row(path, inside(path), path=path) for path in cleanup.empty_folders(folder)]
+            rows = [row(path, inside(folder, path), path=path) for folder in folders for path in cleanup.empty_folders(folder)]
             return Found(rows, f"{many(len(rows), 'folder')} without a file", "There are no empty folders here.")
         if side == "nested":
-            rows = [row(at, inside(at), f"{os.path.relpath(deep, at)} goes up, to {os.path.basename(deep)}", path=at) for at, deep in cleanup.nested_folders(folder, 2)]
+            rows = [row(at, inside(folder, at), f"{os.path.relpath(deep, at)} goes up, to {os.path.basename(deep)}", path=at)
+                    for folder in folders for at, deep in cleanup.nested_folders(folder, 2)]
             return Found(rows, f"{many(len(rows), 'folder')} with only folders in each other", "There are no folders here with only folders in each other.")
         if side == "files":
-            rows = [row(path, inside(path), detail=size(os.path.getsize(path)), path=path) for path in cleanup.junk_files(folder, values["extensions"].split(","))]
+            rows = [row(path, inside(folder, path), detail=size(os.path.getsize(path)), path=path)
+                    for folder in folders for path in cleanup.junk_files(folder, values["extensions"].split(","))]
             return Found(rows, f"{many(len(rows), 'file')}. They go to the {BIN}", "There is nothing left behind here.")
-        rows, total, count = [], 0, 0
+        folder, rows, total, count = folders[0], [], 0, 0
         for top, files in cleanup.old_files(folder, self._days(values)).items():
             weighs = 0
             for path in files:
@@ -153,7 +191,7 @@ class GlobalCleanup(Frame):
 
     def order(self, chosen):
         now = self.values
-        return {"side": now["side"], "folder": now["temp" if now["side"] == "temp" else "folder"], "chosen": chosen,
+        return {"side": now["side"], "folders": self._folders(now), "chosen": chosen,
                 "extensions": now["extensions"].split(","), "days": self._days(now)}
 
 
@@ -186,7 +224,7 @@ class SoftwareSync(Frame):
                 says, moves = f"{e['profile']}, {self.SAYS[e['status']]}", {"from": e["source" if out else "mapped"], "to": [e["mapped" if out else "source"]]}
             if fits:
                 rows.append(row(e["key"], e["name"], says, "", moves["from"], on=on))
-                there[e["key"]] = {"name": f"{e['name']} {e['profile']}", "patterns": e["patterns"], **moves}
+                there[e["key"]] = {"name": f"{e['name']} {e['profile']}", "program": e["key"].split("/")[0], "patterns": e["patterns"], **moves}
         empty = {"out": "No program with settings to keep is here.", "in": "There are no copies on the NAS for the programs here.", "up": "Every version has its settings."}[side]
         return Found(rows, "" if any(r["on"] for r in rows) else "All of these are up to date", empty, facts={"copies": there})
 
@@ -201,7 +239,7 @@ class SoftwareSync(Frame):
         return {"out": "Back up", "in": "Restore", "up": "Copy"}[self.values["side"]]
 
     def order(self, chosen):
-        return {"copies": [self.found.facts["copies"][key] for key in chosen]}
+        return {"side": self.values["side"], "copies": [self.found.facts["copies"][key] for key in chosen]}
 
 
 @frame_for("PipelineScript_Global_SoftwareLauncher")
