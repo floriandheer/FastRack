@@ -47,7 +47,7 @@ def test_empty_folders_go_but_not_those_of_git(env, cleaner, tmp_path, bar):
     for folder in ("empty/inside/deeper", "keep/also", ".git/refs/tags", "keep/linked"):
         (mess / folder).mkdir(parents=True)
     frame = shown(env, ("DATA", None, "global_cleanup"))
-    assert words(env, "toolTitle") == "Global Cleanup" and "Choose the folder" in words(env, "toolEmpty")
+    assert words(env, "toolTitle") == "Global Cleanup" and "Drop one or more folders here" in words(env, "toolEmpty")
     frame.put("folder", str(mess))
     settled(frame)
     assert [r["name"].replace(os.sep, "/") for r in frame.rows.rows] == ["empty", "keep/also", "keep/linked"]
@@ -94,6 +94,50 @@ def test_leftovers_and_old_temporary_files(env, cleaner, tmp_path, bar):
     assert words(env, "toolGo") == "Delete the old files" and "older than 7 days" in words(env, "toolSettled")
     frame.tick("one.log")
     assert cleaner.run_order(**frame.order(frame.chosen)) == 0 and bar["text"] == "2 files deleted" and names(tmp) == ["new.tmp", "one.log"]
+
+
+def dragged(env, *paths, let_go=True):
+    """Paths from Explorer or Finder, over the middle of the window."""
+    from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QUrl
+    from PySide6.QtGui import QDragEnterEvent, QDropEvent
+    from PySide6.QtWidgets import QApplication
+    mime, at = QMimeData(), QPoint(env.window.width() * 2 // 3, env.window.height() // 2)
+    mime.setUrls([QUrl.fromLocalFile(str(p)) for p in paths])
+    enter = QDragEnterEvent(at, Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier)
+    QApplication.sendEvent(env.window, enter)
+    if let_go:
+        QApplication.sendEvent(env.window, QDropEvent(QPointF(at), Qt.DropAction.CopyAction, mime, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+    return mime
+
+
+def test_folders_dropped_on_the_page(env, cleaner, tmp_path, bar):
+    one, two, more = tmp_path / "one", tmp_path / "two; too", tmp_path / "more" / "one"
+    files(one, Thumbs_dot_db=1, sub__Thumbs_dot_db=1)
+    files(two, Thumbs_dot_db=1)
+    for folder in (one / "bare", two / "bare", more / "bare", tmp_path / "tmp"):
+        folder.mkdir(parents=True)
+    frame = shown(env, ("DATA", None, "global_cleanup"))
+
+    def listed():
+        settled(frame)
+        return [r["name"].replace(os.sep, "/") for r in frame.rows.rows]
+    dragged(env, one / "Thumbs.db")
+    assert frame.values["folder"] == ""                     # a file is not a folder
+    dragged(env, one, two, one / "sub", one / "Thumbs.db")
+    assert listed() == ["one/bare", "two; too/bare"] and words(env, "toolSettled") == "2 folders: one, two; too"
+    frame.put("side", "files")
+    assert listed() == ["one/Thumbs.db", "one/sub/Thumbs.db", "two; too/Thumbs.db"]        # what is in "sub" only once
+    assert cleaner.run_order(**frame.order(frame.chosen)) == 0 and bar["text"] == "3 files deleted"
+    frame.put("side", "temp")
+    settled(frame)
+    dragged(env, one, more)
+    assert frame.values["side"] == "empty" and frame.values["temp"] == str(tmp_path / "tmp")
+    assert [Path(name) for name in listed()] == [one / "bare", one / "sub", more / "bare"]   # the same name twice: in full
+    dragged(env, two)
+    assert listed() == ["bare"] and frame.chosen == [str(two / "bare")]
+    assert cleaner.run_order(**frame.order(frame.chosen)) == 0 and not (two / "bare").exists() and (one / "bare").exists()
+    dragged(env, two)
+    assert listed() == [] and two.exists()
 
 
 # ----- Sync to Cloud
