@@ -89,6 +89,7 @@ class Frame(QObject):
     changed = Signal()
     sheeted = Signal()                  # sheet_() may be different
     turned = Signal()                   # to its other side: other settings
+    held = Signal()                     # labels_() may be different
     front = Signal()                    # it was opened again: its window to the front
     closed = Signal()
     signed = Signal()                   # signs on the monitors: see unsign()
@@ -163,6 +164,13 @@ class Frame(QObject):
     def also_(self):
         """Smaller buttons beside the big one, for what goes before it: (key, label, hint) of each. See press()."""
         return ()
+
+    def labels_(self):
+        """What it works on, as labels above the list, each with a cross: (key, name, hint) of each. See unlabel()."""
+        return ()
+
+    def unlabel(self, key):
+        """The cross of one of labels_() was pressed."""
 
     def menu_(self):
         """What is rarely needed, under More: (key, label, hint) of each. See press()."""
@@ -283,6 +291,7 @@ class Frame(QObject):
             return
         self.values[name], self._said, self._went = value, ("", ""), None
         self.keep(name)
+        self.held.emit()
         if name == "side":
             self.forget()
             self.found = Found()        # what was there for the other side
@@ -332,6 +341,11 @@ class Frame(QObject):
             self.take(folders)
         else:
             self._frames.status("Drop a folder here, not a file", "warning")
+
+    @Slot(str)
+    def pressLabel(self, key):
+        if not self.running_:
+            self.unlabel(key)
 
     @Slot(str)
     def tick(self, key):
@@ -467,6 +481,7 @@ class Frame(QObject):
     hasSheet = Property(bool, lambda s: s.sheet_([]) is not None, constant=True)
     sheet = Property("QVariantList", lambda s: s.sheet_(s.chosen) or [], notify=sheeted)
     also = Property("QVariantList", lambda s: s.beside, notify=changed)
+    labels = Property("QVariantList", lambda s: [list(one) for one in s.labels_()], notify=held)
     drops = Property(str, lambda s: s.DROPS, constant=True)
     menu = Property("QVariantList", lambda s: [{"command": k, "text": t, "hint": h, "icon": "", "other": ""} for k, t, h in s.menu_()], notify=changed)
     tiles = Property("QVariantList", lambda s: list(s.tiles_()), notify=changed)

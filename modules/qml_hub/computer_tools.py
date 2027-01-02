@@ -129,8 +129,14 @@ class GlobalCleanup(Frame):
         return [cleanup.default_temp_dir()] if values["side"] == "temp" else values["folders"]
 
     def settled(self):
-        folders = self._folders(self.values)
-        return f"{len(folders)} folders: " + ", ".join(self._names(folders)) if len(folders) > 1 else folders[0] if folders else "No folder yet"
+        return cleanup.default_temp_dir() if self.values["side"] == "temp" else "" if self.values["folders"] else "No folder yet"
+
+    def labels_(self):
+        folders = [] if self.values["side"] == "temp" else self.values["folders"]
+        return [(folder, name, folder) for folder, name in zip(folders, self._names(folders))]
+
+    def unlabel(self, key):
+        self.put("folders", [folder for folder in self.values["folders"] if folder != key])
 
     @staticmethod
     def _names(folders):

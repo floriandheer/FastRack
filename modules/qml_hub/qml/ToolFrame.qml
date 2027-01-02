@@ -87,6 +87,32 @@ FocusScope {
                     FlatButton { id: fold; objectName: "toolSettings"; visible: page.frame.folds && page.frame.options.length > 0; activeFocusOnTab: visible; focused: activeFocus; anchors.right: parent.right; text: "Settings  " + (page.unfolded ? "\u25b2" : "\u25bc")
                                  Keys.onSpacePressed: page.unfold(!page.unfolded); Keys.onReturnPressed: page.unfold(!page.unfolded); onClicked: page.unfold(!page.unfolded) }
                 }
+                Flickable {
+                    // At most three lines of them: more scroll.
+                    visible: page.frame.labels.length > 0
+                    width: parent.width; height: Math.min(held.height, 102); contentHeight: held.height
+                    clip: true; boundsBehavior: Flickable.StopAtBounds
+                    ScrollBar.vertical: ScrollBar {}
+                    Flow {
+                        id: held
+                        width: parent.width - 12; spacing: 6
+                        Repeater {
+                            model: page.frame.labels
+                            Rectangle {
+                                id: label
+                                required property var modelData
+                                objectName: "toolLabel"
+                                width: Math.min(300, labelled.implicitWidth + 46); height: 30; radius: 8
+                                color: Theme.button; border.color: Theme.line
+                                HoverHandler { onHoveredChanged: page.hub.set_hint(hovered ? label.modelData[2] : "") }
+                                Text { id: labelled; objectName: "toolLabelName"; anchors { left: parent.left; leftMargin: 14; right: cross.left; verticalCenter: parent.verticalCenter }
+                                       elide: Text.ElideMiddle; textFormat: Text.PlainText; text: label.modelData[1]; color: Theme.on(Theme.button); font { pixelSize: 13; bold: true } }
+                                FlatButton { id: cross; objectName: "toolLabelOff"; anchors { right: parent.right; rightMargin: 2; verticalCenter: parent.verticalCenter } width: 26; height: 26; text: "\u00d7"; enabledLook: !page.frame.running
+                                             onClicked: { page.frame.pressLabel(label.modelData[0]); page.start() } }
+                            }
+                        }
+                    }
+                }
                 Repeater {
                     model: page.unfolded ? page.frame.options : []
                     Row {

@@ -5,6 +5,12 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.43.0] - 2027-01-02
+
+### Added
+- **Global Cleanup shows the folders you dropped at the top**, each as a rounded label with its name. The line at the bottom has the full path while the mouse is on
+  one, and its cross takes that folder out of the cleanup. The folder itself stays.
+
 ## [0.42.0] - 2027-01-02
 
 ### Changed

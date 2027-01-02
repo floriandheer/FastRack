@@ -125,12 +125,17 @@ def test_folders_dropped_on_the_page(env, cleaner, tmp_path, bar):
     dragged(env, one / "Thumbs.db")
     assert frame.values["folders"] == []                     # a file is not a folder
     dragged(env, one, two, one / "sub", one / "Thumbs.db")
-    assert listed() == ["one/bare", "two; too/bare"] and words(env, "toolSettled") == "2 folders: one, two; too"
+    assert listed() == ["one/bare", "two; too/bare"] and [l[1] for l in frame.labels] == ["one", "two; too"]
+    click(env, named(env, "toolLabelOff"))                  # of the last one
+    assert listed() == ["bare"] and [l[1] for l in frame.labels] == ["one"] and two.exists()
+    dragged(env, one, two)
+    settled(frame)
     frame.put("side", "files")
     assert listed() == ["one/Thumbs.db", "one/sub/Thumbs.db", "two; too/Thumbs.db"]        # what is in "sub" only once
     assert cleaner.run_order(**frame.order(frame.chosen)) == 0 and bar["text"] == "3 files deleted"
     frame.put("side", "temp")
     settled(frame)
+    assert frame.labels == []                                # they are not what it cleans on this side
     dragged(env, one, more)
     assert frame.values["side"] == "empty"
     assert [Path(name) for name in listed()] == [one / "bare", one / "sub", more / "bare"]   # the same name twice: in full
