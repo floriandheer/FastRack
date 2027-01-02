@@ -91,6 +91,7 @@ class Frame(QObject):
     turned = Signal()                   # to its other side: other settings
     front = Signal()                    # it was opened again: its window to the front
     closed = Signal()
+    signed = Signal()                   # signs on the monitors: see unsign()
     _looked = Signal(int, object)
 
     OPTIONS = ()                        # option()s
@@ -114,6 +115,7 @@ class Frame(QObject):
         self.found, self.busy, self.popped_, self._at_it = Found(), True, False, False
         self._off, self._known, self._turn, self._said, self._turned = set(), set(), 0, ("", ""), 0.0
         self.find_ = ""
+        self._signs = []
         self._went = None               # the job that just ended, as long as its next_() is what the button says
         self.job = frames.jobs.find(self.key)
         self.rows_ = RowsModel(("key", "name", "about", "detail", "path", "on"), self, id_key="key")
@@ -161,8 +163,17 @@ class Frame(QObject):
         """Smaller buttons beside the big one, for what goes before it: (key, label, hint) of each. See press()."""
         return ()
 
+    def menu_(self):
+        """What is rarely needed, under More: (key, label, hint) of each. See press()."""
+        return ()
+
+    def tiles_(self):
+        """The few things it works on, one at a time, side by side above the settings: {key, name, about, file, says, tone, on} of each.
+        The chosen one is in values["display"]."""
+        return ()
+
     def press(self, key):
-        """One of also_() was pressed."""
+        """One of also_() or menu_() was pressed."""
 
     def take(self, folders):
         """These folders were dropped on the page. For a tool with DROPS."""
@@ -284,6 +295,18 @@ class Frame(QObject):
         if self.SIDES:
             keys = [side[0] for side in self.SIDES]
             self.put("side", keys[(keys.index(self.values["side"]) + 1) % len(keys)])
+
+    @Slot(int)
+    def nextTile(self, step):
+        keys = [t["key"] for t in self.tiles_()]
+        if self.values.get("display") in keys:
+            self.put("display", keys[(keys.index(self.values["display"]) + step) % len(keys)])
+
+    @Slot()
+    def unsign(self):
+        """The signs on the monitors go."""
+        self._signs = []
+        self.signed.emit()
 
     @Slot(str)
     def browse(self, name):
@@ -443,6 +466,9 @@ class Frame(QObject):
     sheet = Property("QVariantList", lambda s: s.sheet_(s.chosen) or [], notify=sheeted)
     also = Property("QVariantList", lambda s: s.beside, notify=changed)
     drops = Property(str, lambda s: s.DROPS, constant=True)
+    menu = Property("QVariantList", lambda s: [{"command": k, "text": t, "hint": h, "icon": "", "other": ""} for k, t, h in s.menu_()], notify=changed)
+    tiles = Property("QVariantList", lambda s: list(s.tiles_()), notify=changed)
+    signs = Property("QVariantList", lambda s: s._signs, notify=signed)
     moreHint = Property(str, lambda s: s.MORE, constant=True)
     rows = Property(QObject, lambda s: s.rows_, constant=True)
     popped = Property(bool, lambda s: s.popped_, notify=changed)
@@ -471,7 +497,7 @@ class Frames(QObject):
     def __init__(self, jobs, status, folder_of, open_tool, parent=None):
         """folder_of(project): where it is on the disk. open_tool(script, args): opens the window it has by itself."""
         super().__init__(parent)
-        from . import audio_tools, channel_tools, computer_tools, music_tools, paper_tools, photo_tools, visual_tools, web_tools      # noqa: F401  they fill FRAMES
+        from . import audio_tools, channel_tools, computer_tools, display_tools, music_tools, paper_tools, photo_tools, visual_tools, web_tools      # noqa: F401  they fill FRAMES
         self.jobs, self.status, self._folder_of, self.open_tool = jobs, status, folder_of, open_tool
         self._inside, self._under, self._popped = None, None, []
         self._glanced = None            # shown because the keyboard passes its name in the list. You are not in it yet: see glance()

@@ -4,6 +4,9 @@
 PipelineScript_Global_DisplayProfiles.py
 Description: Keep track of display calibration (ICC) profiles: which profile each monitor uses, how old
 it is, save each new Spyder calibration under a dated name, and switch back to an earlier one.
+
+FastRack has a page for it (qml_hub/display_tools.py) and starts this with what was chosen there (shared_job.order).
+Started in another way it opens its own window.
 """
 
 import datetime
@@ -21,6 +24,8 @@ from shared_color_button import make_button
 from shared_dialogs import show_dialog, show_error, show_info
 from shared_open_path import open_path, reveal_path
 import shared_display_profiles as dp
+import shared_job
+from shared_job import many
 
 logger = get_logger("display_profiles")
 
@@ -457,8 +462,69 @@ class DisplayProfilesManager(FormKeyboardMixin):
             self._log(f"Could not start Spyder: {exc}")
 
 
+def _curves(display, path):
+    """Loads the curves of this profile. Returns what to add when that went wrong, or ""."""
+    try:
+        dp.load_calibration(display, path)
+    except Exception as exc:
+        logger.warning(f"{display.gdi_name}: curves not loaded: {exc}")
+        return "its curves could not be loaded: Windows does that when you sign in again"
+    return ""
+
+
+def run_order(do, display="", file="", profile="", profiles=()):
+    """What was chosen on the page in FastRack."""
+    store, displays = dp.ProfileStore.load(), dp.list_displays()
+    folder = dp.color_directory()
+    if do in ("save", "use"):
+        here = next((d for d in displays if d.stable_id == display), None)
+        if here is None:
+            shared_job.problem("That monitor is no longer connected")
+            return 1
+        label = store.settings_for(here).label
+        try:
+            if do == "save":
+                name = dp.save_calibration(store, here, file).profile
+                path, said = os.path.join(folder, name), f"Saved as {name}, and {label} uses it"
+            else:
+                entry = next((h for h in store.history_for(display) if h.profile == profile), None)
+                if entry is None:
+                    shared_job.problem(f"{profile} is not one of {label}'s profiles any more")
+                    return 1
+                path, said = dp.activate_history_entry(here, entry), f"{label} uses {profile} now"
+        except (dp.ProfileError, OSError) as exc:
+            logger.exception("Display Profiles failed")
+            shared_job.problem(str(exc))
+            return 1
+        wrong = _curves(here, path)
+        logger.info(said)
+        shared_job.result(said + (f", but {wrong}" if wrong else ""), attention=bool(wrong))
+        return 0
+    if do == "curves":
+        used = [(d, dp.get_default_profile(d)) for d in displays]
+        failed = [store.settings_for(d).label for d, name in used if name and _curves(d, os.path.join(folder, name))]
+        count = sum(1 for _d, name in used if name) - len(failed)
+        shared_job.result(f"Curves of {many(count, 'monitor')} loaded" + (f", not of {', '.join(failed)}" if failed else ""), attention=bool(failed))
+        return 0
+    # Only what can still go: you may have chosen another profile since.
+    there, failed = [n for n in dp.cleanup_candidates(store, displays) if n in profiles], []
+    for name in there:
+        for d in displays:
+            dp.disassociate_profile(d, name)
+        try:
+            dp.uninstall_profile(name)
+        except dp.ProfileError as exc:
+            logger.warning(str(exc))
+            failed.append(name)
+    shared_job.result(f"{many(len(there) - len(failed), 'old profile')} removed from Windows" + (f", {len(failed)} could not be removed" if failed else ""), attention=bool(failed))
+    return 0
+
+
 def main():
     setup_shared_logging("display_profiles")
+    order = shared_job.order()
+    if order is not None:
+        return run_order(**order)
     root = tk.Tk()
     apply_category_icon(root)
     DisplayProfilesManager(root)

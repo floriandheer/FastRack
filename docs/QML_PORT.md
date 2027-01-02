@@ -193,7 +193,8 @@ Tools (phase 3 of [UI.md](UI.md), from 0.12.0 on)
 - [x] Import Recording, MusicBee Cleanup, Resolume Sync, Add Text to Image Metadata (`test_qml_more_tools.py`)
 - [x] Sync to Cloud, Global Cleanup, Software Config Sync, Software Launcher (`test_qml_computer.py`)
 - [x] Backup Manager, WP Backup, Laragon Workspace Manager (`test_qml_web_tools.py`), Channels (`test_qml_channel_tools.py`)
-- [x] Syncthing, Quick Write and Obsidian as jobs; Publish, Display Profiles, Format Genres and Format Titles: name, words and button place
+- [x] Syncthing, Quick Write and Obsidian as jobs; Publish, Format Genres and Format Titles: name, words and button place
+- [x] Display Profiles, on made-up monitors (`test_qml_displays.py`)
 - [ ] with the real things: the Recycle Bin and the Trash, a phone, a USB drive, the NAS, the receipt printer, rclone, Laragon, Traktor, MusicBee
 
 Finish
