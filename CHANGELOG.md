@@ -5,6 +5,12 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.43.1] - 2027-01-02
+
+### Fixed
+- **A tool in a window of its own stays open.** The window could disappear by itself, for example when you opened Settings, and then the tool didn't
+  open from the sidebar either. This was so for every tool with *Pop out*.
+
 ## [0.43.0] - 2027-01-02
 
 ### Added

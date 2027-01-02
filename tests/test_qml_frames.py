@@ -304,6 +304,26 @@ def test_pop_out_and_back(env, card, monkeypatch):
     assert env.warnings == []
 
 
+def test_a_popped_out_tool_stays_when_qml_cleans_up(env, card, monkeypatch):
+    from qml_hub import photo_tools
+    monkeypatch.setattr(photo_tools, "find_card_dcim", lambda: str(card))
+    project, frame = opened(env, "import_from_card", "Stays")
+    frame.popOut()
+    env.hub.openSettings("")
+    for _ in range(2):
+        env.engine.collectGarbage()                                     # what Settings set off sooner or later
+        QTest.qWait(60)
+    assert len(windows()) == 1 and frame.popped
+    env.tracker.runAction(project["id"], "import_from_card")
+    assert len(windows()) == 1 and env.hub.frames.open_ones == [frame]
+    windows()[0].close()
+    QTest.qWait(60)
+    env.engine.collectGarbage()
+    assert not windows() and env.hub.frames.open_ones == [] and env.warnings == []
+    env.tracker.runAction(project["id"], "import_from_card")            # closed by you: it opens in the hub again
+    assert env.hub.frames.current is not None
+
+
 def test_keys_that_belong_to_the_page_behind_wait(env):
     project, _frame = opened(env, "import_from_card", "Behind")
     starred = env.tracker.details["starred"]

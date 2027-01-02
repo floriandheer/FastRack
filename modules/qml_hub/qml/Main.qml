@@ -24,6 +24,7 @@ ApplicationWindow {
         if (panel === "tools") panel = "categories"
     }
     property var decks: []                      // the open pop-outs: QML removes a window that nothing refers to
+    property var toolWindows: []                // the tools in a window of their own, for the same reason
     readonly property bool sideOpen: !hub.tracker.detailsCollapsed
     onListOpenChanged: projects.glide()
     onSideOpenChanged: { projects.glide(); if (sideOpen) return; if (panel === "side") enter("content"); else home() }       // also out of its note
@@ -159,7 +160,11 @@ ApplicationWindow {
     Component { id: toolWindowType; ToolWindow {} }
     Connections {
         target: root.hub.frames
-        function onPopAsked(frame) { toolWindowType.createObject(null, {hub: root.hub, frame: frame, x: root.x + 80, y: root.y + 80}) }
+        function onPopAsked(frame) {
+            const own = toolWindowType.createObject(null, {hub: root.hub, frame: frame, x: root.x + 80, y: root.y + 80})
+            root.toolWindows.push(own)
+            own.left.connect(() => root.toolWindows.splice(root.toolWindows.indexOf(own), 1))
+        }
         function onChanged() {
             const frame = root.hub.frames.current, glanced = root.hub.frames.glanced, into = toolPage.glanced && !glanced
             toolPage.glanced = glanced
