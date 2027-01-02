@@ -5,6 +5,12 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.42.0] - 2027-01-02
+
+### Changed
+- **Global Cleanup has no fold-out settings anymore**: folders come in by dropping them on the page. The other kinds of files to look for, and how old
+  temporary files have to be, are always in sight on their own tabs. Temporary files are always those of this computer.
+
 ## [0.41.0] - 2027-01-02
 
 ### Changed

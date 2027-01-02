@@ -99,6 +99,7 @@ class Frame(QObject):
     CHOOSE = True                       # False: the list says what will happen, and it's all or nothing
     ONE = False                         # True: it works on one row at a time
     FIND = False                        # True: a box to search the list, for a long one
+    FOLDS = True                        # False: its settings are always in sight, for a few short ones: no button to fold them out
     UNFOLDED = False                    # True: the settings are open, because they are chosen each time
     DROPS = ""                          # what the page says while you drag folders over it, for a tool with a take(). "": it takes none
     MORE = ""                           # what its own window has that this page hasn't: a button opens it
@@ -461,7 +462,8 @@ class Frame(QObject):
     one = Property(bool, lambda s: s.ONE, notify=changed)
     finds = Property(bool, lambda s: s.FIND, constant=True)
     finding = Property(str, lambda s: s.find_, notify=changed)
-    opensUnfolded = Property(bool, lambda s: s.UNFOLDED, constant=True)
+    opensUnfolded = Property(bool, lambda s: s.UNFOLDED or not s.FOLDS, constant=True)
+    folds = Property(bool, lambda s: s.FOLDS, constant=True)
     hasSheet = Property(bool, lambda s: s.sheet_([]) is not None, constant=True)
     sheet = Property("QVariantList", lambda s: s.sheet_(s.chosen) or [], notify=sheeted)
     also = Property("QVariantList", lambda s: s.beside, notify=changed)

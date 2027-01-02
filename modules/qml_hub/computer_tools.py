@@ -1,6 +1,5 @@
 """The pages of the tools that look after the computer: backup, cleaning up, settings of programs (frames.py)."""
 import os
-import re
 
 import PipelineScript_Audio_Backup as cloud
 import PipelineScript_Global_Cleanup as cleanup
@@ -82,21 +81,12 @@ class CloudBackup(Frame):
         return {}
 
 
-def joined(folders):
-    """Folders as one line, for a setting: with a ; in between, and quotes around one that has a ; itself."""
-    return "; ".join(f'"{f}"' if ";" in f else f for f in folders)
-
-
-def split(line):
-    """The folders in such a line, without those that are inside another one of them: nothing counts twice."""
-    line = line.strip()
-    parts = [line] if os.path.isdir(line) else [quoted or plain.strip() for quoted, plain in re.findall(r'"([^"]+)"|([^;"]+)', line)]
-    folders = list(dict.fromkeys(os.path.normpath(p) for p in parts if p))
-
+def apart(folders):
+    """These folders without those that are inside another one of them: nothing counts twice."""
     def within(folder, other):
         a, b = os.path.normcase(folder), os.path.normcase(other)
         return a != b and a.startswith(b.rstrip(os.sep) + os.sep)
-    return [f for f in folders if not any(within(f, other) for other in folders)]
+    return [f for f in dict.fromkeys(folders) if not any(within(f, other) for other in folders)]
 
 
 @frame_for("PipelineScript_Global_Cleanup")
@@ -104,34 +94,31 @@ class GlobalCleanup(Frame):
     """What can go from one or more folders, and old temporary files."""
     SIDES = (("empty", "Empty folders", "Folders without any file in them"), ("nested", "Folders in folders", "Folders with only a folder in them, that only has a folder in it"),
              ("files", "Leftover files", "What Windows and a Mac leave behind, and kinds you name"), ("temp", "Temporary files", "Old files of programs"))
-    LOOK_AGAIN, FIND = False, True
+    LOOK_AGAIN, FIND, FOLDS = False, True, False
     DROPS = "Drop folders here to see what can be cleaned up in them"
-    FOLDER = option("folder", "folder", "Folder", "Or drop folders on this page")
-    OWN = {"empty": (FOLDER,), "nested": (FOLDER,),
-           "files": (FOLDER, option("extensions", "text", "Also", "Kinds of files, such as bak, tmp")),
-           "temp": (option("temp", "folder", "Folder"), option("days", "text", "Older than", "days"))}
+    OWN = {"files": (option("extensions", "text", "Also", "Kinds of files, such as bak, tmp"),), "temp": (option("days", "text", "Older than", "days"),)}
     _last = {}                          # until FastRack closes
 
     def begin(self):
-        return {"side": "empty", "folder": "", "extensions": "", "temp": cleanup.default_temp_dir(), "days": "7", **self._last}
+        return {"side": "empty", "folders": [], "extensions": "", "days": "7", **self._last}
 
     def options_(self):
-        return self.OWN[self.values["side"]]
+        return self.OWN.get(self.values["side"], ())
 
     def keep(self, name):
-        if name == "folder":
+        if name == "folders":
             self.forget()
         GlobalCleanup._last = dict(self.values)
 
     def take(self, folders):
-        """They take the place of the folder that was there. Not as the folder for temporary files: what is merely old there would go."""
+        """They take the place of those that were there. Not for temporary files: what is merely old in them would go."""
         if self.values["side"] == "temp":
             self.put("side", "empty")
-        line = joined(folders)
-        if line == self.values["folder"]:
+        folders = apart(folders)
+        if folders == self.values["folders"]:
             self.reread()
         else:
-            self.put("folder", line)
+            self.put("folders", folders)
 
     @staticmethod
     def _days(values):
@@ -139,12 +126,11 @@ class GlobalCleanup(Frame):
 
     @staticmethod
     def _folders(values):
-        return [values["temp"]] if values["side"] == "temp" and values["temp"] else [] if values["side"] == "temp" else split(values["folder"])
+        return [cleanup.default_temp_dir()] if values["side"] == "temp" else values["folders"]
 
     def settled(self):
-        now = self.values
-        return f"{now['temp']}  \u00b7  older than {many(self._days(now), 'day')}" if now["side"] == "temp" else (
-            f"{len(folders)} folders: " + ", ".join(self._names(folders)) if len(folders := split(now["folder"])) > 1 else now["folder"] or "No folder yet")
+        folders = self._folders(self.values)
+        return f"{len(folders)} folders: " + ", ".join(self._names(folders)) if len(folders) > 1 else folders[0] if folders else "No folder yet"
 
     @staticmethod
     def _names(folders):
@@ -156,7 +142,7 @@ class GlobalCleanup(Frame):
         side = values["side"]
         folders = self._folders(values)
         if not folders:
-            return Found(empty="Drop one or more folders here, or choose the folder to clean up in the settings above.")
+            return Found(empty="Drop one or more folders here to see what can be cleaned up in them.")
         gone = next((f for f in folders if not os.path.isdir(f)), None)
         if gone:
             return Found(empty=f"There is no folder {gone}", warn=True)

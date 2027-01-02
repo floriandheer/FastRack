@@ -48,7 +48,7 @@ def test_empty_folders_go_but_not_those_of_git(env, cleaner, tmp_path, bar):
         (mess / folder).mkdir(parents=True)
     frame = shown(env, ("DATA", None, "global_cleanup"))
     assert words(env, "toolTitle") == "Global Cleanup" and "Drop one or more folders here" in words(env, "toolEmpty")
-    frame.put("folder", str(mess))
+    frame.take([str(mess)])
     settled(frame)
     assert [r["name"].replace(os.sep, "/") for r in frame.rows.rows] == ["empty", "keep/also", "keep/linked"]
     frame.tick(str(mess / "keep/linked"))
@@ -62,7 +62,7 @@ def test_folders_in_folders(env, cleaner, tmp_path, bar):
     mess = tmp_path / "mess"
     files(mess, a__x__y__x__deep_dot_txt=1, b__one__fine_dot_txt=1, c__p__q__r__s_dot_txt=1)
     frame = shown(env, ("DATA", None, "global_cleanup"))
-    frame.put("folder", str(mess))
+    frame.take([str(mess)])
     settled(frame)
     assert "There are no empty folders" in words(env, "toolEmpty")
     frame.put("side", "nested")
@@ -80,7 +80,7 @@ def test_leftovers_and_old_temporary_files(env, cleaner, tmp_path, bar):
     for name in ("app/a.tmp", "app/b.tmp", "one.log"):
         os.utime(tmp / name, (1e9, 1e9))
     frame = shown(env, ("DATA", None, "global_cleanup"))
-    frame.put("folder", str(mess))
+    frame.take([str(mess)])
     frame.put("side", "files")
     settled(frame)
     assert words(env, "toolGo") == "Delete 2 files"
@@ -91,7 +91,8 @@ def test_leftovers_and_old_temporary_files(env, cleaner, tmp_path, bar):
     frame.put("side", "temp")
     settled(frame)
     assert [(r["name"], r["about"], r["detail"]) for r in frame.rows.rows] == [("app", "2 files", "20 bytes"), ("one.log", "", "5 bytes")]
-    assert words(env, "toolGo") == "Delete the old files" and "older than 7 days" in words(env, "toolSettled")
+    assert words(env, "toolGo") == "Delete the old files" and words(env, "toolSettled") == str(tmp)
+    assert named(env, "tool-days") is not None and named(env, "toolSettings") is None
     frame.tick("one.log")
     assert cleaner.run_order(**frame.order(frame.chosen)) == 0 and bar["text"] == "2 files deleted" and names(tmp) == ["new.tmp", "one.log"]
 
@@ -122,7 +123,7 @@ def test_folders_dropped_on_the_page(env, cleaner, tmp_path, bar):
         settled(frame)
         return [r["name"].replace(os.sep, "/") for r in frame.rows.rows]
     dragged(env, one / "Thumbs.db")
-    assert frame.values["folder"] == ""                     # a file is not a folder
+    assert frame.values["folders"] == []                     # a file is not a folder
     dragged(env, one, two, one / "sub", one / "Thumbs.db")
     assert listed() == ["one/bare", "two; too/bare"] and words(env, "toolSettled") == "2 folders: one, two; too"
     frame.put("side", "files")
@@ -131,7 +132,7 @@ def test_folders_dropped_on_the_page(env, cleaner, tmp_path, bar):
     frame.put("side", "temp")
     settled(frame)
     dragged(env, one, more)
-    assert frame.values["side"] == "empty" and frame.values["temp"] == str(tmp_path / "tmp")
+    assert frame.values["side"] == "empty"
     assert [Path(name) for name in listed()] == [one / "bare", one / "sub", more / "bare"]   # the same name twice: in full
     dragged(env, two)
     assert listed() == ["bare"] and frame.chosen == [str(two / "bare")]

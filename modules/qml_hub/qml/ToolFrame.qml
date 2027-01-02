@@ -84,7 +84,7 @@ FocusScope {
                     MouseArea { enabled: fold.visible; anchors { fill: parent; rightMargin: fold.width } cursorShape: Qt.PointingHandCursor; onClicked: page.unfold(!page.unfolded) }
                     Segments { id: sides; objectName: "toolSides"; visible: page.frame.sides.length > 0; enabled: !page.frame.running; opacity: enabled ? 1 : 0.5
                                options: page.frame.sides; value: page.frame.now.side || ""; onPicked: key => { page.frame.put("side", key); page.start() } onHinted: t => page.hub.set_hint(t) }
-                    FlatButton { id: fold; objectName: "toolSettings"; visible: page.frame.options.length > 0; activeFocusOnTab: visible; focused: activeFocus; anchors.right: parent.right; text: "Settings  " + (page.unfolded ? "\u25b2" : "\u25bc")
+                    FlatButton { id: fold; objectName: "toolSettings"; visible: page.frame.folds && page.frame.options.length > 0; activeFocusOnTab: visible; focused: activeFocus; anchors.right: parent.right; text: "Settings  " + (page.unfolded ? "\u25b2" : "\u25bc")
                                  Keys.onSpacePressed: page.unfold(!page.unfolded); Keys.onReturnPressed: page.unfold(!page.unfolded); onClicked: page.unfold(!page.unfolded) }
                 }
                 Repeater {
