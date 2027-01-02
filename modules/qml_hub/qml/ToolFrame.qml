@@ -217,4 +217,18 @@ FocusScope {
             }
         }
     }
+    DropArea {
+        id: over
+        objectName: "toolDrop"
+        anchors.fill: parent
+        enabled: page.frame.drops !== "" && !page.frame.running
+        onEntered: drag => drag.accepted = drag.hasUrls
+        onDropped: drop => { drop.accept(Qt.CopyAction); page.frame.drop(drop.urls); page.start() }
+        Rectangle {
+            visible: over.containsDrag
+            anchors.fill: parent
+            color: Qt.alpha(Theme.card, 0.97); border { color: Theme.accent; width: 2 }
+            Text { anchors.centerIn: parent; width: parent.width - 60; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; text: page.frame.drops; color: Theme.fg; font { pixelSize: 18; bold: true } }
+        }
+    }
 }

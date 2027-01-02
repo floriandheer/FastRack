@@ -1,5 +1,6 @@
 """The pages of the tools that look after the computer: backup, cleaning up, settings of programs (frames.py)."""
 import os
+import re
 
 import PipelineScript_Audio_Backup as cloud
 import PipelineScript_Global_Cleanup as cleanup
@@ -81,13 +82,31 @@ class CloudBackup(Frame):
         return {}
 
 
+def joined(folders):
+    """Folders as one line, for a setting: with a ; in between, and quotes around one that has a ; itself."""
+    return "; ".join(f'"{f}"' if ";" in f else f for f in folders)
+
+
+def split(line):
+    """The folders in such a line, without those that are inside another one of them: nothing counts twice."""
+    line = line.strip()
+    parts = [line] if os.path.isdir(line) else [quoted or plain.strip() for quoted, plain in re.findall(r'"([^"]+)"|([^;"]+)', line)]
+    folders = list(dict.fromkeys(os.path.normpath(p) for p in parts if p))
+
+    def within(folder, other):
+        a, b = os.path.normcase(folder), os.path.normcase(other)
+        return a != b and a.startswith(b.rstrip(os.sep) + os.sep)
+    return [f for f in folders if not any(within(f, other) for other in folders)]
+
+
 @frame_for("PipelineScript_Global_Cleanup")
 class GlobalCleanup(Frame):
-    """What can go from a folder, and old temporary files."""
+    """What can go from one or more folders, and old temporary files."""
     SIDES = (("empty", "Empty folders", "Folders without any file in them"), ("nested", "Folders in folders", "Folders with only a folder in them, that only has a folder in it"),
              ("files", "Leftover files", "What Windows and a Mac leave behind, and kinds you name"), ("temp", "Temporary files", "Old files of programs"))
     LOOK_AGAIN, FIND = False, True
-    FOLDER = option("folder", "folder", "Folder")
+    DROPS = "Drop folders here to see what can be cleaned up in them"
+    FOLDER = option("folder", "folder", "Folder", "Or drop folders on this page")
     OWN = {"empty": (FOLDER,), "nested": (FOLDER,),
            "files": (FOLDER, option("extensions", "text", "Also", "Kinds of files, such as bak, tmp")),
            "temp": (option("temp", "folder", "Folder"), option("days", "text", "Older than", "days"))}
@@ -104,34 +123,61 @@ class GlobalCleanup(Frame):
             self.forget()
         GlobalCleanup._last = dict(self.values)
 
+    def take(self, folders):
+        """They take the place of the folder that was there. Not as the folder for temporary files: what is merely old there would go."""
+        if self.values["side"] == "temp":
+            self.put("side", "empty")
+        line = joined(folders)
+        if line == self.values["folder"]:
+            self.reread()
+        else:
+            self.put("folder", line)
+
     @staticmethod
     def _days(values):
         return max(1, int(values["days"])) if values["days"].strip().isdigit() else 7
 
+    @staticmethod
+    def _folders(values):
+        return [values["temp"]] if values["side"] == "temp" and values["temp"] else [] if values["side"] == "temp" else split(values["folder"])
+
     def settled(self):
         now = self.values
-        return f"{now['temp']}  \u00b7  older than {many(self._days(now), 'day')}" if now["side"] == "temp" else now["folder"] or "No folder yet"
+        return f"{now['temp']}  \u00b7  older than {many(self._days(now), 'day')}" if now["side"] == "temp" else (
+            f"{len(folders)} folders: " + ", ".join(self._names(folders)) if len(folders := split(now["folder"])) > 1 else now["folder"] or "No folder yet")
+
+    @staticmethod
+    def _names(folders):
+        """Short, unless two of them have the same name. A drive has no name."""
+        short = [os.path.basename(f) for f in folders]
+        return [s if s and short.count(s) == 1 else f for s, f in zip(short, folders)]
 
     def look(self, values):
         side = values["side"]
-        folder = values["temp" if side == "temp" else "folder"]
-        if not folder:
-            return Found(empty="Choose the folder to clean up in the settings above.")
-        if not os.path.isdir(folder):
-            return Found(empty=f"There is no folder {folder}", warn=True)
+        folders = self._folders(values)
+        if not folders:
+            return Found(empty="Drop one or more folders here, or choose the folder to clean up in the settings above.")
+        gone = next((f for f in folders if not os.path.isdir(f)), None)
+        if gone:
+            return Found(empty=f"There is no folder {gone}", warn=True)
+        called = dict(zip(folders, self._names(folders)))
 
-        def inside(path):
-            return os.path.relpath(path, folder)
+        def inside(folder, path):
+            """Its name in the list. With more folders it says which one it is in."""
+            within = os.path.relpath(path, folder)
+            return os.path.join(called[folder], within) if len(folders) > 1 else within
         if side == "empty":
-            rows = [row(path, inside(path), path=path) for path in cleanup.empty_folders(folder)]
+            rows = [row(path, inside(folder, path), path=path) for folder in folders for path in cleanup.empty_folders(folder)]
             return Found(rows, f"{many(len(rows), 'folder')} without a file", "There are no empty folders here.")
         if side == "nested":
-            rows = [row(at, inside(at), f"{os.path.relpath(deep, at)} goes up, to {os.path.basename(deep)}", path=at) for at, deep in cleanup.nested_folders(folder, 2)]
+            rows = [row(at, inside(folder, at), f"{os.path.relpath(deep, at)} goes up, to {os.path.basename(deep)}", path=at)
+                    for folder in folders for at, deep in cleanup.nested_folders(folder, 2)]
             return Found(rows, f"{many(len(rows), 'folder')} with only folders in each other", "There are no folders here with only folders in each other.")
         if side == "files":
-            rows = [row(path, inside(path), detail=size(os.path.getsize(path)), path=path) for path in cleanup.junk_files(folder, values["extensions"].split(","))]
+            rows = [row(path, inside(folder, path), detail=size(os.path.getsize(path)), path=path)
+                    for folder in folders for path in cleanup.junk_files(folder, values["extensions"].split(","))]
             return Found(rows, f"{many(len(rows), 'file')}. They go to the {BIN}", "There is nothing left behind here.")
-        rows, total, count = [], 0, 0
+        folder, rows, total, count = folders[0], [], 0, 0
         for top, files in cleanup.old_files(folder, self._days(values)).items():
             weighs = 0
             for path in files:
@@ -153,7 +199,7 @@ class GlobalCleanup(Frame):
 
     def order(self, chosen):
         now = self.values
-        return {"side": now["side"], "folder": now["temp" if now["side"] == "temp" else "folder"], "chosen": chosen,
+        return {"side": now["side"], "folders": self._folders(now), "chosen": chosen,
                 "extensions": now["extensions"].split(","), "days": self._days(now)}
 
 

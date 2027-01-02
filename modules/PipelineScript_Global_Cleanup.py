@@ -135,13 +135,14 @@ def _remove_empty(folder, top):
         folder = os.path.dirname(folder)
 
 
-def run_order(side, folder, chosen, extensions=(), days=7):
+def run_order(side, folders, chosen, extensions=(), days=7):
     """Does what the page in FastRack shows (qml_hub/computer_tools.py), and looks again itself: things may have changed since."""
     shared_job.on_stop()
     done, failed, chosen = 0, [], set(chosen)
     try:
         if side in ("empty", "nested"):
-            work = [p for p in empty_folders(folder) if p in chosen] if side == "empty" else [pair for pair in nested_folders(folder, 2) if pair[0] in chosen]
+            work = [p for folder in folders for p in empty_folders(folder) if p in chosen] if side == "empty" else [
+                pair for folder in folders for pair in nested_folders(folder, 2) if pair[0] in chosen]
             for i, item in enumerate(work):
                 shared_job.progress(i, len(work))
                 try:
@@ -154,12 +155,12 @@ def run_order(side, folder, chosen, extensions=(), days=7):
                 except OSError as why:
                     failed.append((item if side == "empty" else item[0], why))
         else:
-            files = [p for p in junk_files(folder, extensions) if p in chosen] if side == "files" else [
-                p for top, paths in old_files(folder, days).items() if top in chosen for p in paths]
+            files = [p for folder in folders for p in junk_files(folder, extensions) if p in chosen] if side == "files" else [
+                p for folder in folders for top, paths in old_files(folder, days).items() if top in chosen for p in paths]
             left = to_trash(files, shared_job.progress)
             done, failed = len(files) - len(left), left
             if side == "temp":
-                for path in empty_folders(folder):
+                for folder, path in [(folder, path) for folder in folders for path in empty_folders(folder)]:
                     if os.path.relpath(path, folder).split(os.sep)[0] in chosen:
                         try:
                             for at, _folders, _files in os.walk(path, topdown=False):

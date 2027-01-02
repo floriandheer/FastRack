@@ -5,6 +5,14 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.40.0] - 2027-01-02
+
+### Added
+- **Drop folders on Global Cleanup.** Drag one or more folders from Explorer or Finder onto its page and it lists at once what can go from
+  all of them. With more than one, each line starts with the folder it is in. The next drop takes the place of the one before.
+  Nothing is deleted until you press the button, and the folders you drop stay themselves. On *Temporary files* a drop goes to
+  *Empty folders* instead, so files aren't deleted only because they are old.
+
 ## [0.37.0] - 2027-01-01
 
 ### Added

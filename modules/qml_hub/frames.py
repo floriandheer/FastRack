@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from PySide6.QtCore import Property, QObject, QTimer, Signal, Slot
+from PySide6.QtCore import Property, QObject, QTimer, QUrl, Signal, Slot
 
 import project_focus
 import shared_job
@@ -99,6 +99,7 @@ class Frame(QObject):
     ONE = False                         # True: it works on one row at a time
     FIND = False                        # True: a box to search the list, for a long one
     UNFOLDED = False                    # True: the settings are open, because they are chosen each time
+    DROPS = ""                          # what the page says while you drag folders over it, for a tool with a take(). "": it takes none
     MORE = ""                           # what its own window has that this page hasn't: a button opens it
     LOOK_AGAIN = True                   # False: when you come back to FastRack it doesn't look again by itself, because that takes long
     WATCH = 0                           # ms: look again this often as long as there is nothing (a card that is put in)
@@ -162,6 +163,9 @@ class Frame(QObject):
 
     def press(self, key):
         """One of also_() was pressed."""
+
+    def take(self, folders):
+        """These folders were dropped on the page. For a tool with DROPS."""
 
     @classmethod
     def side_now(cls):
@@ -292,6 +296,18 @@ class Frame(QObject):
             picked = ask(title=this["label"], initialdir=os.path.dirname(now), initialfile=os.path.basename(now), filetypes=this["types"])
         if picked:
             self.put(name, os.path.normpath(picked))
+
+    @Slot("QVariantList")
+    def drop(self, urls):
+        """Something was dropped on the page. Files among it are left out."""
+        self._frames.stay()
+        folders = [os.path.normpath(p) for p in (QUrl(u).toLocalFile() for u in urls) if p and os.path.isdir(p)]
+        if self.running_ or not self.DROPS:
+            return
+        if folders:
+            self.take(folders)
+        else:
+            self._frames.status("Drop a folder here, not a file", "warning")
 
     @Slot(str)
     def tick(self, key):
@@ -426,6 +442,7 @@ class Frame(QObject):
     hasSheet = Property(bool, lambda s: s.sheet_([]) is not None, constant=True)
     sheet = Property("QVariantList", lambda s: s.sheet_(s.chosen) or [], notify=sheeted)
     also = Property("QVariantList", lambda s: s.beside, notify=changed)
+    drops = Property(str, lambda s: s.DROPS, constant=True)
     moreHint = Property(str, lambda s: s.MORE, constant=True)
     rows = Property(QObject, lambda s: s.rows_, constant=True)
     popped = Property(bool, lambda s: s.popped_, notify=changed)
