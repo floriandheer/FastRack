@@ -1093,6 +1093,135 @@ def test_what_is_open_follows_test_mode(business, makes):
     pdf.unlink()
 
 
+def test_a_new_invoice_is_of_the_year_of_its_date_and_of_its_project(business, makes):
+    """Also while another year is looked at. And a click says that it is not for that project."""
+    import project_context
+    env, year = business, datetime.now().year
+    form = env.manager.sections["compose"]
+    env.hub.business.go("compose")
+    env.manager.state.set_year(year - 1)
+    env.manager.set_project_context(A)
+    assert form._linked.winfo_ismapped() and "Poster 2026" in form._linked_text.get()
+    made = []
+    for name in ("Linked", "Not linked"):
+        makes.fill(form, name)
+        if made:
+            env.manager.set_project_context(B)
+            form._unlink()
+            env.manager.set_project_context(B)
+            assert not form._linked.winfo_ismapped() and form._customer()["name"] == name
+        pdf = makes(form)
+        row = max(env.registry.list_invoices(year=year), key=lambda r: r["sequence"])
+        assert (row["customer_name"], row["year"]) == (name, year)
+        made.append((row["id"], pdf))
+        env.manager.set_project_context(None)
+    linked = [project_context.invoices_for(p["id"], env.registry.db_path) for p in (A, B)]
+    assert [[i["id"] for i in found] for found in linked] == [[made[0][0]], []]
+    for invoice, pdf in reversed(made):
+        env.registry.delete_invoice(invoice)
+        pdf.unlink()
+    env.manager.state.set_year(year)
+    form._reset_manual()
+
+
+def test_a_failed_pdf_uses_no_number(business, makes, monkeypatch):
+    from invoice_manager.core.pdf_export import PdfExportError
+    env, year, said = business, datetime.now().year, []
+    env.hub.business.go("compose")
+    form, before = env.manager.sections["compose"], env.registry.get_next_preview(year)
+    module = sys.modules[type(form).__module__]
+
+    def fails(*_a, **_k):
+        raise PdfExportError("LibreOffice isn't there")
+    monkeypatch.setattr(module, "odt_to_pdf", fails)
+    monkeypatch.setattr(module.messagebox, "showerror", lambda _title, text, **_k: said.append(text))
+    makes.fill(form, "Fails")
+    form._generate_invoice()
+    until(lambda: said)
+    QTest.qWait(30)
+    assert "free again" in said[0] and env.registry.get_next_preview(year) == before
+    assert form._customer()["name"] == "Fails" and form._line_items, "to try again"
+    form._reset_manual()
+
+
+def test_a_number_of_another_computer_is_asked_about(business, makes):
+    env, year = business, datetime.now().year
+    env.hub.business.go("compose")
+    form, number = env.manager.sections["compose"], env.registry.get_next_preview(year)
+    folder = Path(env.manager.state.config.resolve_boekhouding_base()) / str(year) / "Q1" / "Uitgaand"
+    folder.mkdir(parents=True, exist_ok=True)
+    other = folder / f"FD_{year % 100}0102_Factuur{number:03d}_Elsewhere.pdf"
+    other.write_bytes(b"%PDF")
+    makes.fill(form, "Twice")
+    env.answers.next = [1]
+    form._generate_invoice()
+    QTest.qWait(60)
+    assert env.registry.get_next_preview(year) == number
+    other.unlink()
+    form._reset_manual()
+
+
+def test_voided_and_unfinished_do_not_count_and_search_works(business):
+    env, year = business, datetime.now().year
+    env.manager.navigate("dashboard")
+    board, section = env.manager.sections["dashboard"], env.manager.sections["outgoing"]
+    before = board._ytd_var.get()
+    today = {"company_key": "FD", "invoice_date": f"{datetime.now():%Y-%m-%d}", "source": "manual",
+             "line_items": [{"description": "Work", "quantity": 1, "unit_price_cents": 99900, "vat_rate": 21.0}]}
+    halfway = env.registry.reserve_and_return_row(year, {**today, "customer_name": "Halfway"})
+    board.reload()
+    assert board._ytd_var.get() == before
+    env.manager.navigate("outgoing")
+    section._tree.selection_set(str(halfway["id"]))
+    QTest.qWait(60)
+    about = env.hub.business.details
+    assert about["warns"] and "delete" in [b["command"] for b in about["usual"]]
+    section._search.set("halfw")
+    shown = [section._tree.item(k, "values")[2] for c in section._tree.get_children() for k in section._tree.get_children(c)]
+    section._search.set("")
+    assert shown == ["Halfway"]
+    env.registry.void_invoice(halfway["id"], "Test")
+    board.reload()
+    assert board._ytd_var.get() == before
+    env.registry.delete_invoice(halfway["id"])
+    section.reload()
+    assert not env.warnings, env.warnings[:3]
+
+
+def test_incoming_reads_again_for_another_year_and_names_a_scan(business, monkeypatch, tmp_path):
+    env, year = business, datetime.now().year
+    section = env.manager.sections["incoming"]
+    scanner = sys.modules["invoice_manager.incoming_scanner"]
+    for module in {scanner, sys.modules[type(section).__module__]}:
+        monkeypatch.setattr(module, "BOEKHOUDING_ROOT", tmp_path)
+    folder = tmp_path / str(year - 1) / "Q3" / "Binnenkomend"
+    folder.mkdir(parents=True)
+    (folder / f"FAC_{(year - 1) % 100}-07-03_Google.pdf").write_bytes(b"x")
+    (folder / "scan0042.pdf").write_bytes(b"x")
+    found = lambda: [v for v in (section._tree.item(k, "values") for c in section._tree.get_children() for k in section._tree.get_children(c)) if v[4]]
+    env.manager.navigate("incoming")
+    env.manager.state.set_year(year - 1)
+    section._set_quarter("q3")
+    assert len(found()) == 1
+    env.manager.state.set_year(year)
+    section._set_quarter("q3")
+    assert found() == []
+    env.manager.state.set_year(year - 1)
+    section._view_var.set("Naming")
+    row = next(k for k in section._tree.get_children() if section._tree.item(k, "values")[1] == "scan0042.pdf")
+    section._tree.selection_set(row)
+    QTest.qWait(40)
+    env.answers.next = ["Bakkerij Jan", "31-02-2026", 0]
+    section._name_by_hand()
+    assert (folder / "scan0042.pdf").exists(), "no such day"
+    section._tree.selection_set(next(k for k in section._tree.get_children() if section._tree.item(k, "values")[1] == "scan0042.pdf"))
+    env.answers.next = ["Bakkerij Jan", f"18/09/{year - 1}", 0]
+    section._name_by_hand()
+    assert (folder / f"FAC_{(year - 1) % 100}-09-18_BakkerijJan.pdf").exists() and not (folder / "scan0042.pdf").exists()
+    section._view_var.set("Vendors")
+    env.manager.state.set_year(year)
+
+
 def test_test_mode_waits_for_an_invoice_that_is_being_made(business, makes, monkeypatch):
     from invoice_manager.core import debug_mode
     env, said = business, []

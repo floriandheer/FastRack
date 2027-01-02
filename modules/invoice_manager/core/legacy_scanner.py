@@ -204,3 +204,16 @@ def scan_boekhouding(
 
     _flag_duplicates(results)
     return results
+
+
+def numbered_from(boekhouding_base: Path, prefixes: Set[str], number: int, years) -> List[ScannedInvoice]:
+    """The invoices filed in these years with this number or a higher one. When the next number is asked about, this
+    computer's list doesn't know them: another one made them, and the same number would be used twice."""
+    found = []
+    for year in years:
+        for quarter in range(1, 5):
+            for pdf in (Path(boekhouding_base) / str(year) / f"Q{quarter}" / "Uitgaand").glob("*_Factuur*.pdf"):
+                one = _classify(pdf, year, quarter, prefixes)
+                if one.pattern == PATTERN_CANONICAL and one.can_import and one.sequence >= number:
+                    found.append(one)
+    return sorted(found, key=lambda one: one.sequence)

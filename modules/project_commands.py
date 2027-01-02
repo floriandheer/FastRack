@@ -313,6 +313,7 @@ class ProjectCommands:
             "category": archive_category_for(project.get("project_type", "")) or "",
             "project_type": project.get("project_type", ""),
             "status": project.get("status", "active"),
+            "path": project.get("path", ""),        # for the link to an invoice made in Compose
             "client_work": project_workflow.client_work(project_workflow.ProjectProbe(project, None)),
             "order": project_workflow.physical_order(project_workflow.ProjectProbe(project, None)),
         }

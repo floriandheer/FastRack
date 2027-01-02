@@ -29,7 +29,7 @@ from invoice_manager.core.wc_bridge import WCBridgeError, WooCommerceBridge
 from invoice_manager.core.wc_sync import sync_woocommerce_invoices
 from shared_logging import get_logger
 
-from invoice_manager.sections.base import Section
+from invoice_manager.sections.base import Section, counts, unfinished
 from invoice_manager.theme import PALETTE, FONTS
 from invoice_manager.widgets.buttons import primary_button, secondary_button
 from invoice_manager.widgets.chip import ChipGroup
@@ -90,6 +90,7 @@ class OutgoingSection(Section):
         tk.Label(row1, text="Search", fg=C["label_fg"], bg=C["bg"],
                  font=FONTS["label"]).pack(side="left", padx=(24, 8))
         make_entry(row1, self._search, width=26).pack(side="left")
+        self._search.trace_add("write", lambda *_: self._render_tree())
 
         # Filter row 2 — status + show-legacy + rescan + folder hint
         row2 = tk.Frame(wrap, bg=C["bg"])
@@ -98,7 +99,7 @@ class OutgoingSection(Section):
                  font=FONTS["label"]).pack(side="left", padx=(0, 8))
         ttk.Combobox(
             row2, textvariable=self._status_filter,
-            values=["All", "Filed", "Needs DL", "Missing PDF", "Voided"],
+            values=["All", "Filed", "Needs DL", "Missing PDF", "Not finished", "Voided"],
             width=14, state="readonly", style="InvApp.TCombobox",
         ).pack(side="left")
         self._status_filter.trace_add("write", lambda *_: self._render_tree())
@@ -236,8 +237,6 @@ class OutgoingSection(Section):
         per_q = {q: 0 for q in self.QUARTERS}
         # registry rows
         for inv in self._invoices:
-            if inv.get("status") == "draft":
-                continue
             try:
                 m = int((inv.get("invoice_date") or "")[:7].split("-")[1])
                 per_q[f"q{quarter_for(m)}"] += 1
@@ -301,7 +300,7 @@ class OutgoingSection(Section):
                 label = f"{co_key} — {co.display_name}"
             except KeyError:
                 label = co_key
-            total_cents = sum(r.get("total_cents", 0) for r in reg)
+            total_cents = sum(r.get("total_cents", 0) for r in reg if counts(r))
             count_summary = f"{len(reg)}" + (f" + {len(leg)} legacy"
                                               if leg else "")
             summary = f"{count_summary} / {format_money(total_cents)}"
@@ -336,8 +335,6 @@ class OutgoingSection(Section):
                           status_filter: str) -> List[Dict]:
         rows: List[Dict] = []
         for inv in self._invoices:
-            if inv.get("status") == "draft":
-                continue
             try:
                 m = int((inv.get("invoice_date") or "")[:7].split("-")[1])
                 q = quarter_for(m)
@@ -357,6 +354,7 @@ class OutgoingSection(Section):
             if status_filter == "Filed" and tag != "filed":      continue
             if status_filter == "Needs DL" and tag != "needs_dl":continue
             if status_filter == "Missing PDF" and tag != "missing": continue
+            if status_filter == "Not finished" and tag != "unfinished": continue
             if status_filter == "Voided" and tag != "voided":    continue
             rows.append(inv)
         return rows
@@ -393,6 +391,7 @@ class OutgoingSection(Section):
             "filed":    "● Filed",
             "needs_dl": f"◐ Needs DL  (#{inv.get('source_ref', '?')})",
             "missing":  "○ Missing PDF",
+            "unfinished": "○ Not finished",
             "voided":   "—",
         }.get(tag, "")
         if inv["id"] in self._sent and tag != "voided":
@@ -437,6 +436,8 @@ class OutgoingSection(Section):
     def _filing_tag(self, inv: Dict) -> str:
         if inv.get("status") == "voided":
             return "voided"
+        if unfinished(inv):
+            return "unfinished"
         # Canonical wins (see _resolve_pdf rationale): a stale registry
         # pdf_path pointing at an old base shouldn't keep showing "Filed"
         # if the new canonical location is empty, and shouldn't be
@@ -464,8 +465,8 @@ class OutgoingSection(Section):
         """
         invoice_date = inv.get("invoice_date") or ""
         sequence = inv.get("sequence", 0)
-        if not invoice_date or not sequence:
-            return None
+        if not invoice_date or not sequence or unfinished(inv):
+            return None         # unfinished: a PDF with its number is another computer's
         try:
             co = self.state.config.get_company(inv.get("company_key", ""))
         except KeyError:
@@ -631,8 +632,6 @@ class OutgoingSection(Section):
             return None
 
     def _is_in_quarter(self, inv: Dict, q: int) -> bool:
-        if inv.get("status") == "draft":
-            return False
         try:
             m = int((inv.get("invoice_date") or "")[:7].split("-")[1])
         except (IndexError, ValueError):
@@ -641,7 +640,7 @@ class OutgoingSection(Section):
 
     def _is_in_current_quarter(self, inv: Dict) -> bool:
         if self._quarter == "year":
-            return inv.get("status") != "draft"
+            return True
         return self._is_in_quarter(inv, int(self._quarter[1]))
 
     # ----- row actions: registry --------------------------------------
@@ -696,7 +695,7 @@ class OutgoingSection(Section):
         (see `Registry.delete_invoice`) — and isn't marked as sent.
         Applies regardless of status: drafts and "oops, test invoice"
         issued rows alike."""
-        if inv["id"] in self._sent:
+        if inv["id"] in self._sent or inv.get("old_series"):
             return False
         try:
             preview = self.state.registry.get_next_preview(inv["year"])
@@ -862,6 +861,7 @@ class OutgoingSection(Section):
         if not messagebox.askyesno("Import legacy invoices", msg):
             return
 
+        from invoice_manager.core.legacy_scanner import PATTERN_CANONICAL
         from invoice_manager.core.registry import RegistryConflictError
         successes, conflicts, errors = [], [], []
         for r in to_import:
@@ -870,6 +870,7 @@ class OutgoingSection(Section):
                 "customer_name": r.import_customer_name, "line_items": [],
                 "source": "legacy_scan", "source_ref": str(r.path),
                 "notes": r.notes or "",
+                "old_series": r.pattern != PATTERN_CANONICAL,
             }
             try:
                 self.state.registry.import_existing_invoice(
@@ -1061,11 +1062,13 @@ class OutgoingSection(Section):
         dl = sum(1 for i in rows if self._filing_tag(i) == "needs_dl")
         missing = sum(1 for i in rows if self._filing_tag(i) == "missing")
         total = sum(i.get("total_cents", 0) for i in rows
-                    if i.get("status") != "voided")
+                    if counts(i))
+        halfway = sum(1 for i in rows if unfinished(i))
         parts = [f"{len(rows)} invoice(s)"]
         if filed:   parts.append(f"{filed} filed")
         if dl:      parts.append(f"{dl} need downloading")
         if missing: parts.append(f"{missing} missing PDF")
+        if halfway: parts.append(f"{halfway} not finished")
         parts.append(format_money(total) + " gross")
         if self._show_legacy.get() and self.state.legacy_scan_state() == "done":
             leg_visible = len(self._filter_legacy("", self.state.company))

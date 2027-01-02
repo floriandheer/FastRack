@@ -17,8 +17,9 @@ from __future__ import annotations
 import multiprocessing as mp
 import threading
 import tkinter as tk
+from datetime import datetime
 from pathlib import Path
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 from typing import Any, Dict, List, Optional, Tuple
 
 from shared_logging import get_logger
@@ -27,6 +28,7 @@ from invoice_manager.incoming_scanner import (
     BOEKHOUDING_ROOT,
     INVOICE2DATA_AVAILABLE,
     _extract_in_subprocess,
+    _generate_filename,
     _get_quarter_files,
     find_duplicates,
     scan_quarter,
@@ -215,6 +217,7 @@ class IncomingSection(Section):
         scan functions and caches results; UI updated only if mounted.
         """
         year = self.state.year
+        self._quarter_results, self._year_results = {}, {}      # of another year, or from before files were added
         try:
             # We only re-run the parts we'll show. Vendors view scans
             # quarters lazily as the user picks chips; here we scan the
@@ -509,6 +512,8 @@ class IncomingSection(Section):
                                self._confirm_rename).pack(side="left", padx=3)
                 secondary_button(self._action_btns, "Cancel",
                                  self._cancel_rename).pack(side="left", padx=3)
+            elif n == 1 and self._unnamed_path() is not None:
+                primary_button(self._action_btns, "Name it…", self._name_by_hand).pack(side="left", padx=3)
             elif rename_count:
                 primary_button(self._action_btns,
                                f"✎  Rename {rename_count} unnamed file(s)",
@@ -653,9 +658,6 @@ class IncomingSection(Section):
                     new_name, info = self._extract_in_subprocess(old_path)
                 else:
                     new_name, info = None, "Not a PDF"
-                if new_name is None and fname.lower().endswith(".pdf"):
-                    new_name = f"FAC_00-00-00_Onbekend{Path(fname).suffix}"
-                    info = "Unknown (fallback)"
             except Exception as e:
                 logger.exception("Extract failed")
                 new_name, info = None, f"Error: {e}"
@@ -705,10 +707,35 @@ class IncomingSection(Section):
         if self._rename_pending:
             self._set_rename_mode(True)
             self._sel_label.configure(
-                text=f"{len(self._rename_pending)} ready · {skipped} skipped — review then Confirm")
+                text=f"{len(self._rename_pending)} ready · {skipped} keep their name — review then Confirm")
         else:
             self._sel_label.configure(
-                text=f"No files could be auto-recognised ({skipped} skipped)")
+                text=f"None recognised: select one and press Name it…")
+
+    def _unnamed_path(self) -> Optional[Path]:
+        """The one selected file, when its name doesn't say what it is."""
+        path = next(iter(self._selected_paths()), None)
+        unnamed = {(f"Q{q}", fname) for q, fname, _, itype in self._naming_issues if itype == "no_match"}
+        return path if path is not None and (path.parent.parent.name, path.name) in unnamed else None
+
+    def _name_by_hand(self) -> None:
+        """Ask who it is from and its date: FastRack can't read that in this file."""
+        path = self._unnamed_path()
+        if path is None:
+            return
+        supplier = simpledialog.askstring("Name it", f"{path.name}\n\nWho is it from?", parent=self.frame)
+        if not supplier or not supplier.strip():
+            return
+        typed = simpledialog.askstring("Name it", "Date of the invoice, day first (for example 18-12-2026):", parent=self.frame)
+        if not typed:
+            return
+        try:
+            day = datetime.strptime(typed.strip().replace("/", "-").replace(".", "-"), "%d-%m-%Y").date()
+        except ValueError:
+            messagebox.showerror("Name it", f"{typed} isn't a date like 18-12-2026. The file keeps its name.", parent=self.frame)
+            return
+        self._rename_pending = [(0, path, _generate_filename(day, supplier.strip().title().replace(" ", "") if supplier.islower() else supplier, path.suffix.lower()))]
+        self._confirm_rename()
 
     def _set_rename_mode(self, on: bool) -> None:
         self._rename_mode = on

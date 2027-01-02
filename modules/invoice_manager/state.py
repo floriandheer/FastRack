@@ -326,6 +326,19 @@ class AppState:
         """
         self._legacy_reg_status[path] = "in registry"
 
+    def numbers_elsewhere(self) -> List[Any]:
+        """Filed invoices with the next number or a higher one, which this computer's list doesn't know."""
+        from invoice_manager.core.legacy_scanner import numbered_from
+        if self.debug_session.is_active():
+            return []
+        this_year = datetime.now().year
+        try:
+            return numbered_from(self.config.resolve_boekhouding_base(), {c.output_prefix.upper() for c in self.config.companies},
+                                 self.registry.get_next_preview(this_year), (this_year - 1, this_year))
+        except OSError as e:
+            logger.warning(f"Could not look for invoices of another computer: {e}")
+            return []
+
     # ===== helpers ====================================================
 
     def resolve_pdf_open(self, path: str | Path) -> None:

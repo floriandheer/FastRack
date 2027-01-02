@@ -29,8 +29,8 @@ from invoice_manager.core.filer import file_pdf
 from invoice_manager.core.models import (
     Company, LineItem, format_money, format_money_plain,
 )
-from invoice_manager.core.pdf_export import PdfExportError, odt_to_pdf
-from invoice_manager.core.template_engine import TemplateError, render_odt
+from invoice_manager.core.pdf_export import odt_to_pdf
+from invoice_manager.core.template_engine import render_odt
 from invoice_manager.core.wc_bridge import WCBridgeError, WooCommerceBridge
 from shared_logging import get_logger
 
@@ -88,6 +88,9 @@ class ComposeSection(Section):
         # one the form was filled in from, and what FastRack filled in.
         self._project: Optional[Dict[str, Any]] = None
         self._made_for: Optional[str] = None
+        self._made_project: Optional[Dict[str, Any]] = None     # that project: its invoice is linked to it
+        self._not_for: Optional[str] = None     # the project it is not for, said with the button
+        self.on_made = lambda: None             # an invoice is made: the project it is for has a step less to do
         self._auto: Dict[str, str] = {}
         self._auto_line: Optional[LineItem] = None
         self._auto_owner = ""       # whose VAT number, e-mail and address FastRack filled in
@@ -133,6 +136,12 @@ class ComposeSection(Section):
         tk.Label(self._offer, textvariable=self._offer_text, fg=C["text"], bg=C["bg_panel"],
                  font=FONTS["body"], anchor="w").pack(side="left")
 
+        self._linked = tk.Frame(wrap, bg=C["bg"])
+        self._linked_text = tk.StringVar()
+        tk.Label(self._linked, textvariable=self._linked_text, fg=C["text_dim"], bg=C["bg"],
+                 font=FONTS["body"], anchor="w").pack(side="left")
+        secondary_button(self._linked, "Not for this project", self._unlink, padx=10, pady=3).pack(side="left", padx=(12, 0))
+
         # Mode panes — only one visible at a time
         self._pane_host = tk.Frame(wrap, bg=C["bg"])
         self._pane_host.pack(fill="both", expand=True)
@@ -175,7 +184,6 @@ class ComposeSection(Section):
         parent = tk.Frame(body, bg=C["card_bg"])
         parent.pack(fill="both", expand=True)
         self._m_company = tk.StringVar()
-        self._m_year = tk.StringVar(value=str(self.state.year))
         self._m_date = tk.StringVar(value=date.today().isoformat())
         self._m_customer = tk.StringVar()
         self._m_vat = tk.StringVar()
@@ -204,7 +212,6 @@ class ComposeSection(Section):
             co_cb.current(0)
         add_row(row, "Company", co_cb); row += 1
 
-        add_row(row, "Year", make_entry(parent, self._m_year, width=8)); row += 1
         add_row(row, "Date", make_entry(parent, self._m_date, width=18)); row += 1
 
         # Customer block
@@ -262,7 +269,7 @@ class ComposeSection(Section):
         tk.Label(nn_frame, textvariable=self._m_next_var,
                  fg=C["accent"], bg=C["bg_panel"], font=FONTS["mono_big"]
                  ).pack(anchor="w")
-        self._m_year.trace_add("write", lambda *_: self._refresh_preview())
+        self._m_date.trace_add("write", lambda *_: self._refresh_preview())
 
     def _build_items_tabs(self, parent: tk.Frame) -> None:
         nb = ttk.Notebook(parent, style="InvApp.TNotebook")
@@ -500,6 +507,8 @@ class ComposeSection(Section):
         if project is None:
             if self._made_for and not self._own_work():
                 self._reset_manual()
+        elif self._not_for == project["id"]:
+            pass
         elif self._customer_is_free():
             # With a customer and work of its own, it is an invoice under way for that other project.
             under_way = self._made_for not in (None, project["id"]) and self._customer()["name"] and self._own_work()
@@ -520,7 +529,7 @@ class ComposeSection(Section):
             self._auto_line = LineItem(project.get("name") or "", 1, 0, issuer.default_vat_rate if issuer else 21.0)
             self._line_items[:] = [replace(self._auto_line)]
             self._refresh_items()
-        self._made_for = project["id"]
+        self._made_for, self._made_project = project["id"], project
 
     def _show_offer(self) -> None:
         """The selected project, when the form isn't for that one."""
@@ -530,6 +539,15 @@ class ComposeSection(Section):
             said = "This invoice isn't for the project you selected:  " if self._own_work() else "Selected project:  "
             self._offer_text.set(said + " \u00b7 ".join(p for p in (project.get("name"), project.get("client")) if p))
             self._offer.pack(fill="x", pady=(0, 12), before=self._pane_host)
+        self._linked.pack_forget()
+        if self._made_project and self._mode == self.MODE_MANUAL and not self._binding:
+            self._linked_text.set(f"This invoice goes with the project {self._made_project.get('name') or ''}")
+            self._linked.pack(fill="x", pady=(0, 12), before=self._pane_host)
+
+    def _unlink(self) -> None:
+        """What is filled in stays; only the link goes."""
+        self._not_for, self._made_for, self._made_project = self._made_for, None, None
+        self._show_offer()
 
     def _contact_of(self, client: str) -> Optional[Dict]:
         """Projects know a client by the short name in their folder, contacts by both."""
@@ -546,7 +564,6 @@ class ComposeSection(Section):
         """The manual form as a JSON-safe dict, to keep it for later."""
         return {
             "company": self._m_company.get(),
-            "year": self._m_year.get(),
             "invoice_date": self._m_date.get(),
             "customer_name": self._m_customer.get(),
             "customer_vat": self._m_vat.get(),
@@ -561,8 +578,7 @@ class ComposeSection(Section):
     def restore_draft(self, draft: Dict[str, Any]) -> None:
         """Put a saved draft back into the manual form (after set_billing,
         which bound the invoice to its project and client)."""
-        for var, key in ((self._m_company, "company"), (self._m_year, "year"),
-                         (self._m_date, "invoice_date"), (self._m_customer, "customer_name"),
+        for var, key in ((self._m_company, "company"), (self._m_date, "invoice_date"), (self._m_customer, "customer_name"),
                          (self._m_vat, "customer_vat"), (self._m_email, "customer_email"),
                          (self._m_notes, "notes")):
             if draft.get(key) is not None:
@@ -593,21 +609,17 @@ class ComposeSection(Section):
         self._m_notes.set("")
         self._m_address.delete("1.0", "end")
         self._m_date.set(date.today().isoformat())
-        self._m_year.set(str(self.state.year))
         self._line_items = []
         self._expense_items = []
-        self._made_for, self._auto, self._auto_line = None, {}, None
+        self._made_for, self._made_project, self._not_for, self._auto, self._auto_line = None, None, None, {}, None
         self._was_test = False
         self._refresh_items()
         self._refresh_preview()
         self._show_offer()
 
     def _refresh_preview(self):
-        try:
-            year = int(self._m_year.get())
-        except (ValueError, AttributeError):
-            return
-        nxt = self.state.registry.get_next_preview(year)
+        year = self._m_date.get().strip()[:4]       # an invoice is of the year of its date
+        nxt = self.state.registry.get_next_preview(date.today().year)
         test = self.state.debug_session.is_active()
         self._m_next_var.set(f"#{nxt:03d}    ({year})" + ("  test" if test else ""))
         self._make.configure(text="⚡  Generate test PDF" if test else "⚡  Generate PDF")
@@ -688,18 +700,17 @@ class ComposeSection(Section):
         if free and not messagebox.askyesno("New invoice", f"No price yet: {', '.join(free)}.\n\nMake the invoice anyway?"):
             return
         try:
-            year = int(self._m_year.get())
-            invoice_date_str = self._m_date.get().strip()
-            datetime.strptime(invoice_date_str, "%Y-%m-%d")
-        except ValueError as e:
-            messagebox.showerror("New invoice", f"Invalid year or date: {e}")
+            day = datetime.strptime(self._m_date.get().strip(), "%Y-%m-%d").date()
+        except ValueError:
+            messagebox.showerror("New invoice", f"{self._m_date.get().strip() or 'Nothing'} isn't a date like {date.today().isoformat()}.")
             return
+        year, invoice_date_str = day.year, day.isoformat()
 
         cur_year = datetime.now().year
         if year < cur_year - self.state.config.year_change_confirm_threshold:
             if not messagebox.askyesno(
                 "Confirm old year",
-                f"You picked year {year}, more than "
+                f"The invoice is dated {invoice_date_str}, more than "
                 f"{self.state.config.year_change_confirm_threshold} year(s) before "
                 f"the current year ({cur_year}).\n\nProceed?",
             ):
@@ -721,6 +732,13 @@ class ComposeSection(Section):
                 "New invoice", "You worked on this invoice while test mode was on, and it is off now.\n\n"
                 "Make a real invoice of it, with a real number?", parent=self.frame):
             return
+        elsewhere = self.state.numbers_elsewhere()
+        if elsewhere and not messagebox.askyesno(
+                "New invoice", f"{elsewhere[0].path.name} is in the bookkeeping folder already, and this computer's list doesn't know it. "
+                "Your other computer has probably made it, so a number would be used twice.\n\nBetter: choose No. Then go to Outgoing, press "
+                "Rescan legacy, tick Show legacy and import it. The new invoice gets the number after it.\n\nMake the invoice anyway?",
+                parent=self.frame):
+            return
         try:
             self.frame.configure(cursor="watch")
         except tk.TclError:
@@ -734,14 +752,21 @@ class ComposeSection(Section):
             "line_items": list(self._line_items), "expense_items": list(self._expense_items),
             "currency": self.state.config.currency, "source": "manual", "source_ref": None,
             "notes": self._m_notes.get().strip(), "contact_binding": self._binding,
+            "project_id": self._made_for,
             # Not stored in the registry; the worker links the PDF there.
-            "project_folder": self._project_folder if self._binding else None,
+            "project_folder": self._project_folder if self._binding else self._folder_of_project(),
         }
         threading.Thread(
             target=self._generate_worker,
             args=(company, year, invoice_date_str, customer, template_path, debug_mode, draft),
             daemon=True,
         ).start()
+
+    def _folder_of_project(self) -> Optional[str]:
+        if self._made_project is None:
+            return None
+        from contact_roles import project_folder
+        return project_folder(self._made_project) or None
 
     def _generate_worker(self, company: Company, year: int, invoice_date_str: str,
                          customer: str, template_path: Path, debug_mode: bool, draft: Dict):
@@ -756,6 +781,7 @@ class ComposeSection(Section):
 
     def _make_invoice(self, company: Company, year: int, invoice_date_str: str,
                       customer: str, template_path: Path, debug_mode: bool, draft: Dict):
+        invoice_id = final_pdf = None
         try:
             row = self.state.registry.reserve_and_return_row(year, draft)
             invoice_id = row["id"]
@@ -797,23 +823,34 @@ class ComposeSection(Section):
             if draft.get("project_folder") and not debug_mode:
                 link_invoice_into_project(final_pdf, draft["project_folder"])
             self.frame.after(0, self._on_generated, final_pdf, debug_mode)
-        except (TemplateError, PdfExportError) as e:
-            logger.exception("Render failed")
-            self.frame.after(0, messagebox.showerror, "Generate invoice",
-                             f"Rendering failed:\n\n{e}\n\nDraft row kept.")
         except Exception as e:
-            logger.exception("Generate failed")
+            logger.exception("The invoice could not be made")
             self.frame.after(0, messagebox.showerror, "Generate invoice",
-                             f"Failed:\n\n{e}")
+                             f"The invoice isn't made:\n\n{e}\n\n{self._after_failure(invoice_id, final_pdf)}")
+            self.frame.after(0, self._refresh_preview)
         finally:
             try:
                 self.frame.after(0, lambda: self.frame.configure(cursor=""))
             except tk.TclError:
                 pass
 
+    def _after_failure(self, invoice_id: Optional[int], final_pdf: Optional[Path]) -> str:
+        """Give the number back when there is nothing with that number. What happened to it, for the user."""
+        if invoice_id is None:
+            return "No invoice number has been used."
+        if final_pdf is not None:
+            return f"Its PDF is there already: {final_pdf}. Look at the invoice in Outgoing before you make another."
+        try:
+            if self.state.registry.release_draft(invoice_id):
+                return "Its number is free again. What you filled in is still here."
+        except Exception:
+            logger.exception("Could not give the number back")
+        return "Its number couldn't be given back. Outgoing shows it as not finished: void it there."
+
     def _on_generated(self, final_pdf: Path, debug_mode: bool):
         if debug_mode:
             test_mode.changed()         # another test PDF
+        self.on_made()
         if self.state.config.auto_open_pdf_after_generate:
             self.state.resolve_pdf_open(final_pdf)
         else:
@@ -1108,8 +1145,7 @@ class ComposeSection(Section):
         self._suggest()
 
     def on_year_change(self, year: int) -> None:
-        self._m_year.set(str(year))
-        self._refresh_preview()
+        """The year that is looked at says nothing about a new invoice: its date does."""
 
     def summary(self) -> str:
         if self._mode == self.MODE_MANUAL:

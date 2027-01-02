@@ -82,6 +82,14 @@ COMMIT;
 """
 
 
+def link_project(conn, invoice_id, project):
+    """Only the project, for an invoice of Compose: it has no billing contact. Inside the transaction of conn, so no executescript."""
+    conn.execute("CREATE TABLE IF NOT EXISTS context_v1(a TEXT, x TEXT, b TEXT, y TEXT, PRIMARY KEY(a,x,b,y)) WITHOUT ROWID")
+    conn.execute("""CREATE TRIGGER IF NOT EXISTS remove_invoice_links AFTER DELETE ON invoices BEGIN
+        DELETE FROM context_v1 WHERE b='invoice' AND y=CAST(OLD.id AS TEXT); END""")
+    conn.execute("INSERT INTO context_v1 VALUES ('project',?,'invoice',?)", (project,str(invoice_id)))
+
+
 def link_invoice(conn, invoice_id, binding):
     client, project, contact = binding
     if not conn.execute("""SELECT 1 FROM context_v1 WHERE a='client' AND x=?

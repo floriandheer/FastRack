@@ -23,6 +23,7 @@ ROW_TAGS = {
     "needs_dl":         (PALETTE["dot_partial"],   None),
     "missing":          (PALETTE["dot_missing"],   None),
     "voided":           (PALETTE["dot_neutral"],   None),
+    "unfinished":       (PALETTE["dot_missing"],   None),
     "draft":            (PALETTE["dot_partial"],   None),
     "in_registry":      (PALETTE["dot_filed"],     None),
     "new":              (PALETTE["text"],          None),

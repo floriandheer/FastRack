@@ -55,6 +55,7 @@ class Business(BusinessContext, QObject):
                     self.invoice_manager = app.InvoiceManager(self.invoice_manager_panel, embedded=True,
                                                               on_change=self._changed, on_settings=lambda: self._hub.openSettings("", "Business"),
                                                               start_workers=False)
+                    self.invoice_manager.sections["compose"].on_made = self._hub.tracker.refresh_progress
                     outgoing = self.invoice_manager.sections["outgoing"]
                     outgoing.on_pick, outgoing.on_menu = self._picked, self.menuAsked.emit
             except Exception as exc:

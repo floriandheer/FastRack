@@ -460,3 +460,66 @@ def test_a_damaged_snapshot_never_replaces_the_database(registry, tmp_path):
     assert "FAILED" in perform_rollback(session, registry)
     assert session.is_active() and pdf.exists()
     assert len(registry.list_invoices()) == 2
+
+
+# ---- a number that isn't used, and older numbers ------------------------------
+
+def test_a_failed_invoice_gives_its_number_back(registry):
+    registry.reserve_next_number(2027, _draft(date_str="2027-01-02"))
+    failed = registry.reserve_and_return_row(2027, {**_draft(date_str="2027-01-02"), "project_id": "p1"})
+    assert registry.release_draft(failed["id"]) and registry.get_next_preview(2027) == 2
+    conn = registry._connect()
+    assert conn.execute("SELECT COUNT(*) FROM context_v1").fetchone()[0] == 0, "nor is the project linked to it"
+    conn.close()
+
+
+def test_only_the_last_draft_gives_its_number_back(registry):
+    first, second = (registry.reserve_and_return_row(2027, _draft(date_str="2027-01-02")) for _ in range(2))
+    assert not registry.release_draft(first["id"]), "that would leave a gap"
+    registry.finalize_invoice(second["id"], "x.pdf")
+    assert not registry.release_draft(second["id"]), "it is made"
+    assert registry.get_next_preview(2027) == 3
+
+
+def test_older_numbering_does_not_move_the_next_number(registry):
+    registry.reserve_next_number(2027, _draft(date_str="2027-01-02"))
+    old = registry.import_existing_invoice(2022, 48, {**_draft(date_str="2022-05-01"), "source": "legacy_scan", "source_ref": "x", "old_series": True})
+    assert registry.get_next_preview(2027) == 2 == registry.reserve_next_number(2027, _draft(date_str="2027-01-03"))
+    assert registry.health_check() == []
+    with pytest.raises(ValueError):
+        registry.delete_invoice(old["id"])
+    registry.import_existing_invoice(2027, 9, _draft(date_str="2027-01-04"))
+    assert registry.get_next_preview(2027) == 10, "one of this numbering does count"
+
+
+def test_an_update_leaves_the_next_number_as_it_is(registry, tmp_db):
+    registry.import_existing_invoice(2022, 48, {**_draft(date_str="2022-05-01"), "source": "legacy_scan", "source_ref": "x"})
+    conn = sqlite3.connect(tmp_db)
+    conn.execute("ALTER TABLE invoices DROP COLUMN old_series")
+    conn.execute("PRAGMA user_version = 4")
+    conn.commit()
+    conn.close()
+    assert InvoiceRegistry(tmp_db).get_next_preview(2027) == 49
+
+
+def test_an_invoice_counts_in_the_year_of_its_date(registry):
+    registry.reserve_next_number(2026, _draft(date_str="2027-01-02"))      # as an earlier version could
+    assert registry.list_invoices(year=2026) == [] and len(registry.list_invoices(year=2027)) == 1
+    assert registry.list_years() == [2027]
+
+
+@pytest.mark.parametrize("typed, cents", [
+    ("1.250", 125000), ("1.250,50", 125050), ("1,250.50", 125050), ("12.34", 1234), ("12,34", 1234), ("1.250.000", 125000000),
+    ("0.125", 12), ("1250", 125000), (3.125, 312), (1.25, 125), (7, 700)])
+def test_amounts_as_they_are_typed(typed, cents):
+    from invoice_manager.core.models import to_cents
+    assert to_cents(typed) == cents
+
+
+def test_invoices_of_another_computer_are_found(tmp_path):
+    from invoice_manager.core.legacy_scanner import numbered_from
+    folder = tmp_path / "2027/Q1/Uitgaand"
+    folder.mkdir(parents=True)
+    for name in ("FD_270102_Factuur013_A.pdf", "FD_270103_Factuur014_B.pdf", "SW_270103_Factuur099_C.pdf", "notes.pdf"):
+        (folder / name).write_bytes(b"")
+    assert [one.sequence for one in numbered_from(tmp_path, {"FD", "HV", "3D"}, 14, (2026, 2027))] == [14]

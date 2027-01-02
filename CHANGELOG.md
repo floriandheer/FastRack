@@ -5,6 +5,33 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.38.0] - 2027-01-02
+
+### Added
+- **An invoice made in Compose belongs to its project.** Above the form it says for which one, and its Invoice step is done afterwards.
+  *Not for this project* takes that away. Before, only the invoice window of the project itself made the link.
+- **FastRack warns when a number may be used twice.** When the bookkeeping folder has an invoice with the next number or a higher one that
+  this computer's list doesn't know, the first page of Business says so and Compose asks before it makes another. That works when both
+  computers see the same bookkeeping folder; each still has its own list.
+- *Name it…* in Incoming > Naming asks who a scan is from and its date, when FastRack can't read that.
+- The window for a line of an invoice shows its total, without and with VAT, while you type.
+
+### Changed
+- **When making the PDF fails, its number is free again** and what you filled in stays. An earlier one that got stuck now shows in Outgoing as
+  *Not finished*, and on the first page.
+- **Importing older PDFs no longer moves the next number**, for those with the names of before this numbering (`Factuur00048_20220501_...` and
+  `SW_240501_Factuur048_...`). What was imported before this version stays as it was, so the next number doesn't change by the update.
+- Webshop invoices of which FastRack has no PDF yet show in Outgoing and count in the totals.
+
+### Fixed
+- **An invoice counts in the year of its date.** With another year chosen at the top, a new invoice went to that year. The field *Year* in
+  Compose is gone, and invoices that were in the wrong year are in the right one.
+- **Voided invoices no longer count** in the totals of the first page and of each company in Outgoing.
+- The search box of Outgoing searches.
+- Incoming no longer shows files of another year after you choose a year, and *Rescan* looks at every quarter again.
+- Renaming files in Incoming leaves those it doesn't recognise alone. It called them `FAC_00-00-00_Onbekend`.
+- `1.250` as a price is 1250 euros, not 1,25.
+
 ## [0.37.0] - 2027-01-01
 
 ### Added

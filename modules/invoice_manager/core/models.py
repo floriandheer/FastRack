@@ -6,6 +6,7 @@ to/from a float-shaped UI happens via to_cents() / format_money().
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field, asdict
 from datetime import date
 from typing import List, Optional
@@ -116,9 +117,11 @@ class Invoice:
 
 
 def to_cents(amount: float | int | str) -> int:
-    """Convert a user-entered amount (e.g. '12.34' or '12,34') to integer cents."""
+    """Convert a user-entered amount (e.g. '12.34', '12,34' or '1.250') to integer cents."""
     if isinstance(amount, int):
         return amount * 100
+    if isinstance(amount, float):       # worked out, not typed: 1.25 is never 1250 here
+        return round(amount * 100)
     s = str(amount).strip().replace(" ", "").replace(" ", "")
     # Accept both '1,234.56' (English) and '1.234,56' (European)
     if "," in s and "." in s:
@@ -128,6 +131,8 @@ def to_cents(amount: float | int | str) -> int:
             s = s.replace(",", "")
     elif "," in s:
         s = s.replace(",", ".")
+    elif re.fullmatch(r"[+-]?[1-9]\d{0,2}(\.\d{3})+", s):     # 1.250 is 1250, as it is written here
+        s = s.replace(".", "")
     return round(float(s) * 100)
 
 
