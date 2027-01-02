@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// Behind Set up: every dataset with every place, what moves it, and the lists of groups, locations and transports.
+// Behind the gear beside the title: every dataset with every place, what moves it, and the lists of groups, locations and transports.
 
 RowLayout {
     id: page
@@ -27,7 +27,7 @@ RowLayout {
         spacing: 12
         RowLayout {
             spacing: 8
-            PageTitle { objectName: "setupTitle"; text: "Set up" }
+            PageTitle { objectName: "setupTitle"; text: "Settings" }
             Text { Layout.fillWidth: true; leftPadding: 8; elide: Text.ElideRight; text: "Where your data lives, and what moves it"; color: Theme.muted; font.pixelSize: 13 }
             FlatButton { visible: main.width >= 480; text: "Refresh"; hint: page.map.scanHint; onHinted: t => page.hint(t); onClicked: page.map.rescan() }
             // With little room: a click on a group, a location or a transport opens the same lists.
@@ -35,7 +35,7 @@ RowLayout {
             FlatButton { visible: main.width >= 680; text: "Locations"; onClicked: page.map.editList("locations", "") }
             FlatButton { visible: main.width >= 680; text: "Transports"; onClicked: page.map.editList("transports", "") }
             FlatButton { text: "+ Dataset"; onClicked: page.map.newDataset("") }
-            FlatButton { objectName: "setupDone"; text: "Done"; base: Theme.accent; hint: "Back to Data (Esc)"; onHinted: t => page.hint(t); onClicked: page.hub.placeList.setUp() }
+            FlatButton { objectName: "setupDone"; text: "Done"; base: Theme.accent; hint: "Back to where you were (Esc)"; onHinted: t => page.hint(t); onClicked: page.hub.placeList.setUp() }
         }
         Flow {
             Layout.fillWidth: true

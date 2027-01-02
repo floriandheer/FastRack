@@ -31,7 +31,7 @@ InfoPanel {
                    color: copied.count === 1 ? Theme[panel.p.state.tone] : Theme.muted; font.pixelSize: 13 } } }
     Text { visible: copied.count > 0 && text !== ""; width: parent.width; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: panel.p.state ? panel.p.state.hint : ""; color: Theme.muted; font.pixelSize: 12 }
     Heading { visible: !panel.p.device && !panel.p.watched || (panel.p.places || []).length > 0; text: "WHERE IT LIVES" }
-    Text { visible: !panel.p.device && !panel.p.watched && !(panel.p.places || []).length; text: "Not written down yet: Set up, then a cell in its row."; color: Theme.muted; font.pixelSize: 12 }
+    Text { visible: !panel.p.device && !panel.p.watched && !(panel.p.places || []).length; text: "Not written down yet: the gear beside the title, then a cell in its row."; color: Theme.muted; font.pixelSize: 12 }
     Repeater { model: panel.p.places || []
         Column { id: place; required property var modelData; width: 294; spacing: 2
             FlatButton { width: parent.width; alignLeft: true; icon: place.modelData.icon; text: place.modelData.name + "  \u00b7  " + place.modelData.role; ink: Theme.ink(place.modelData.color); onClicked: panel.map.editPlace(panel.p.key, place.modelData.key) }

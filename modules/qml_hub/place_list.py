@@ -33,7 +33,7 @@ class PlaceList(QObject):
         self._tools = {key: hub.tool_rows(key) for key in LISTED}
         config = hub.config_manager.config
         self._open_groups, self._folded = list(config.get("sidebar_groups") or []), bool(config.get("sidebar_folded"))
-        self._shown, self._page_of_data = None, GLANCE
+        self._shown, self._page_of_data, self._before_setup = None, GLANCE, GLANCE
         hub.selectionChanged.connect(self.look)
         hub.frames.changed.connect(self.activeChanged)
         hub.business.drawn.connect(self.look)
@@ -83,8 +83,12 @@ class PlaceList(QObject):
 
     @Slot()
     def setUp(self):
-        """The map with all places, and back."""
-        self.show_data(COLLECTIONS if self._page_of_data == SETUP else SETUP)
+        """The map with all places, and back to the page it was opened from."""
+        if self._page_of_data == SETUP:
+            self.show_data(self._before_setup)
+        else:
+            self._before_setup = self._page_of_data
+            self.show_data(SETUP)
 
     def go(self, key):
         """A page of Business, by a key."""

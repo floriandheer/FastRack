@@ -154,6 +154,7 @@ ApplicationWindow {
     JobPanel { id: jobPanel; objectName: "jobPanel"; hub: root.hub; above: root.footer.height; onClosedAgain: Qt.callLater(root.home) }
     Connections { target: root.hub.jobs; function onShowAsked() { jobPanel.toggle() } }
     FindBox { id: findBox; hub: root.hub; onChosen: panel => { if (panel) root.enter(panel) } }
+    Connections { target: root.hub.placeList; function onPageChanged() { if (root.hub.placeList.dataPage === "setup") root.enter("content") } }       // so that Esc leaves it
     Connections { target: root.hub.notes; function onAsked() { Qt.callLater(root.writeNote) } }
     Connections { target: root.hub.tracker; function onDeckRequested(pid) { root.openDeck(pid) } }
     Component { id: toolWindowType; ToolWindow {} }

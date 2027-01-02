@@ -222,7 +222,7 @@ def state(dataset, kind, facts, tools, locations, by_syncthing=False, now=None) 
     if kind != "data":
         return out("")
     if not places:
-        return out("Not set up", hint="Set up: say where it lives")
+        return out("Not set up", hint="Say where it lives: the gear beside the title")
     if all(p["role"] == "master" for p in places):
         return out(f"Only on {locations.get(places[0]['location'], 'one place')}" if len(places) == 1 else "No backup", "due", "There is no second copy, as far as you wrote down")
     return out("Not known", hint="It is copied outside FastRack, so FastRack can't tell when")

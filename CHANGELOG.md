@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Notes typed straight in the panel** of every row, as with projects: they save by themselves, and links work. **N** goes there.
 
 ### Changed
-- The list of your own data is a page of its own, *Collections*, beside Software and Hardware. The table with all places, and the lists of groups, locations and transports, are behind *Set up*.
+- The list of your own data is a page of its own, *Collections*, beside Software and Hardware. The table with all places, and the lists of groups, locations and transports, are behind the gear beside the title of every Data page.
 - A program with a folder on the NAS no longer warns that it has no backup.
 
 ## [0.37.0] - 2027-01-01

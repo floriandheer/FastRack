@@ -31,7 +31,6 @@ RowLayout {
                 Repeater { model: page.software && main.width >= 700 ? page.map.softwareTools : []
                     FlatButton { required property var modelData; icon: modelData.icon; text: modelData.text; hint: modelData.hint; onHinted: t => page.hint(t); onClicked: page.map.useTool(modelData.key) } }
                 FlatButton { visible: main.width >= 560; text: "Refresh"; hint: page.map.scanHint; onHinted: t => page.hint(t); onClicked: page.map.rescan() }
-                FlatButton { objectName: "setUp"; visible: !page.software && main.width >= 400; text: "Set up"; hint: "All places, and the lists of groups, locations and transports"; onHinted: t => page.hint(t); onClicked: { page.touched(); page.hub.placeList.setUp() } }
                 FlatButton { objectName: "backUpDue"; visible: page.map.due > 0; text: main.width >= 620 ? "Back up what is due (" + page.map.due + ")" : "Back up (" + page.map.due + ")"; base: Theme.accent
                              hint: "First shows what it will do"; onHinted: t => page.hint(t); onClicked: page.map.backUpDue() }
                 FlatButton { visible: main.width >= 480; text: "+"; hint: page.software ? "Add a program" : "Add something of yours"; onHinted: t => page.hint(t); onClicked: page.map.newDataset("") }
