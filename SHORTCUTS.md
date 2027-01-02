@@ -153,10 +153,10 @@ These keys work on category project pages. Scope and status are separate. Press 
 | **R** | Outgoing invoices | Run the selected invoice's green action. |
 | **Ctrl+A** | Contacts, when importing project clients | Select all candidates. **Enter** adds the selected clients as contacts. |
 | **Enter** or **Esc** | Invoice line item dialog | Accept the item or cancel the edit. |
-| **Arrows** | Data Manager | Move through the rows of Data, Software or Hardware. |
+| **Arrows** | Data Manager | Move through the rows of the page: what needs a look, Collections, Software or Hardware. |
 | **Enter** | Data Manager | Edit the selected row. |
 | **N** | Data Manager | Write in its note. It saves by itself; **Esc** goes back to the rows. |
-| **Esc** | Data Manager, Set up | Back to Data. |
+| **Esc** | Data Manager, Set up | Back to Collections. |
 | **Shift+Enter** | Dataset list | Open **More** for the selection. |
 | **G** or **0** | Hardware | Open the hardware folder. |
 

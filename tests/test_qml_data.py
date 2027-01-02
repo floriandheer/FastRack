@@ -23,7 +23,7 @@ def page(env, tmp_path, monkeypatch):
     monkeypatch.setattr(data, "back_up_profile", lambda: started.append(("profile", {})))
     monkeypatch.setattr(data, "_status", lambda text, *_a: said.append(text))
     monkeypatch.setattr(data, "_copiers", lambda ds: {"musicbee": {dates.CLOUD: "Sync to Cloud"}, "resolume": {dates.RESOLUME: "Resolume Sync"}}.get(ds["key"], {}))
-    env.hub.select("DATA", False)
+    env.hub.placeList.show_data("collections")
     now = time.time()
 
     def facts(cloud=1, resolume=1, profile=1):
@@ -33,7 +33,7 @@ def page(env, tmp_path, monkeypatch):
         QTest.qWait(60)
     facts()
     yield type("Page", (), dict(data=data, started=started, said=said, facts=staticmethod(facts)))
-    env.hub.placeList.turn_to("map")
+    env.hub.placeList.turn_to("home")
     data._facts = {}
     dm.save(before)
     data.reload()
@@ -141,7 +141,7 @@ def test_set_up_and_back(env, page):
     assert places.dataPage == "setup" and named(env, "setupTitle") and named(env, "dataTitle") is None
     QTest.keyClick(env.window, Qt.Key_Escape)
     QTest.qWait(80)
-    assert places.dataPage == "map" and named(env, "dataTitle").property("text") == "Data"
+    assert places.dataPage == "collections" and named(env, "dataTitle").property("text") == "Collections"
 
 
 def test_software_has_its_own_page_with_the_same_panel(env, page):
@@ -150,3 +150,41 @@ def test_software_has_its_own_page_with_the_same_panel(env, page):
     assert env.hub.placeList.dataPage == env.hub.placeList.active == "software" and named(env, "dataTitle").property("text") == "Software"
     assert page.data.selectedKey in [r["key"] for r in page.data.softwareRows] and named(env, "data-resolume") and named(env, "data-musicbee") is None
     assert named(env, "dataNote")
+
+
+def test_the_data_icon_opens_a_dashboard(env, page):
+    page.facts(cloud=9)
+    click(env, named(env, "place_DATA"))
+    QTest.qWait(80)
+    assert env.hub.placeList.dataPage == "home" and named(env, "glanceTitle").property("text") == "Data"
+    late = [r["key"] for r in page.data.glance["late"]]
+    assert "musicbee" in late and named(env, "glanceSays").property("text").startswith(f"{len(late)} thing") and named(env, "late-musicbee")
+    click(env, named(env, "late-musicbee"))
+    assert page.data.details["name"] == "MusicBee", "the panel has its green button"
+    for key_ in ("collections", "software", "hardware"):
+        click(env, named(env, "glance-" + key_))
+        QTest.qWait(80)
+        assert env.hub.placeList.dataPage == env.hub.placeList.active == key_
+        env.hub.placeList.press("DATA")
+        QTest.qWait(80)
+
+
+def test_the_dashboard_says_when_nothing_is_late(env, page, monkeypatch):
+    monkeypatch.setattr(page.data, "state", lambda _ds: {"text": "Today", "tone": "ok", "hint": "", "does": ""})
+    page.data._around = {"nas": "off", "drives": [{"name": "Work", "path": "/", "text": "50 GB free", "part": 0.95, "low": True}]}
+    env.hub.placeList.press("DATA")
+    page.data.glanceChanged.emit()
+    QTest.qWait(80)
+    now = page.data.glance
+    assert (now["says"], now["late"], [c["says"] for c in now["pages"]][:2]) == ("Nothing is late", [], ["Nothing late", "Nothing late"])
+    assert now["around"] == [{"text": "NAS", "says": "Doesn't answer", "tone": "muted"}, {"text": "Syncthing", "says": "In sync now", "tone": "good"}]
+    assert page.data.selectedKey == "" and page.data.details == {}
+    page.data._around = {}
+
+
+def test_the_dashboard_looks_around_by_itself(env, page, monkeypatch):
+    from qml_hub import datamap
+    monkeypatch.setattr(datamap.data_glance, "around", lambda _settings, _nas: {"nas": "on", "drives": []})
+    page.data.look_around()
+    until(lambda: page.data.glance["around"] and page.data.glance["around"][0] == {"text": "NAS", "says": "On", "tone": "good"})
+    page.data._around = {}

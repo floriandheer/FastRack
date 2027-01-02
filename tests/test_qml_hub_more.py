@@ -559,7 +559,7 @@ def test_business_and_the_data_manager_have_their_pages_in_the_list(env):
     make(env, "WEB", name="StaysSelected")
     picked = env.tracker.selected
     names = lambda: [r["name"] for r in places.rows]
-    for key_, first_row, view in (("DATA", "Software", "data"), ("BUSINESS", "Compose", "business")):
+    for key_, first_row, view in (("DATA", "Collections", "data"), ("BUSINESS", "Compose", "business")):
         click(env, named(env, "place_" + key_))
         assert hub.view == view and hub.listTitle == "Pages" and names()[0] == first_row and "Dashboard" not in names()
         assert hub.session.project["id"] == picked, "the project stays, for Compose"
@@ -576,7 +576,7 @@ def test_business_and_the_data_manager_have_their_pages_in_the_list(env):
     click(env, named(env, "place-hardware"))
     assert places.dataPage == "hardware"
     click(env, named(env, "place_DATA"))
-    assert places.dataPage == "map" and not places.folded and named(env, "dataTitle").property("text") == "Data"
+    assert places.dataPage == "home" and not places.folded and named(env, "glanceTitle").property("text") == "Data"
     for arrive in (lambda: w.go("BUSINESS"), lambda: (hub.select("DATA", False), hub.moveCategory(-1))):       # by a key too
         hub.business.go("outgoing")
         hub.select("WEB", False)
@@ -591,7 +591,7 @@ def test_business_and_the_data_manager_have_their_pages_in_the_list(env):
     assert places.active == "dashboard", "from another place it opens its Dashboard"
 
     hub.select("DATA", False)
-    assert "Global Cleanup" in names() and places.active == "map"
+    assert "Global Cleanup" in names() and places.active == "home"
     click(env, named(env, "place-global_cleanup"))
     assert hub.frames.current.ref[2] == "global_cleanup" == places.active
     click(env, named(env, "place_DATA"))

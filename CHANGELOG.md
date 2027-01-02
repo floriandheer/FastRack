@@ -8,7 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.39.0] - 2027-01-02
 
 ### Added
-- **The Data page says when everything was last copied**, instead of a tick that only meant you had written down a backup. Green is fine, yellow
+- **The Data icon opens a dashboard**: what needs a look, each page in short, the last copies, whether the NAS and Syncthing are on, and how much
+  room is left on your drives (yellow with less than a tenth free). Click what needs a look, and the panel has the button for it.
+- **Collections says when everything was last copied**, instead of a tick that only meant you had written down a backup. Green is fine, yellow
   is late. Late is after 7 days; *Edit > Late after* changes that for each row. FastRack remembers the date of Sync to Cloud, Sync to PowerAmp,
   the Traktor drive and Software Config Sync from this version on, so those say *Not known yet* until their next run. It reads Resolume Sync,
   Syncthing, and the backups of your websites and of FastRack itself where they are. The last two have a row of their own now.
@@ -19,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Notes typed straight in the panel** of every row, as with projects: they save by themselves, and links work. **N** goes there.
 
 ### Changed
-- The Data page shows only what is yours. The table with all places, and the lists of groups, locations and transports, are behind *Set up*.
+- The list of your own data is a page of its own, *Collections*, beside Software and Hardware. The table with all places, and the lists of groups, locations and transports, are behind *Set up*.
 - A program with a folder on the NAS no longer warns that it has no backup.
 
 ## [0.37.0] - 2027-01-01

@@ -12,7 +12,7 @@ from category_settings import has_settings
 from pipeline_categories import category_color
 from ui_pipeline_categories import PIPELINE_CATEGORIES
 
-from .datamap import HARDWARE, MAP, SETUP, SOFTWARE
+from .datamap import COLLECTIONS, HARDWARE, GLANCE, SETUP, SOFTWARE
 
 LISTED = ("BUSINESS", "DATA")           # the last ones on the strip, wherever Settings > Sidebar has them
 DASHBOARD = "dashboard"                 # that of Business
@@ -33,7 +33,7 @@ class PlaceList(QObject):
         self._tools = {key: hub.tool_rows(key) for key in LISTED}
         config = hub.config_manager.config
         self._open_groups, self._folded = list(config.get("sidebar_groups") or []), bool(config.get("sidebar_folded"))
-        self._shown, self._page_of_data = None, MAP
+        self._shown, self._page_of_data = None, GLANCE
         hub.selectionChanged.connect(self.look)
         hub.frames.changed.connect(self.activeChanged)
         hub.business.drawn.connect(self.look)
@@ -45,9 +45,9 @@ class PlaceList(QObject):
 
     def look(self):
         """What is shown is only drawn again when it is something else: a row that is made again loses the mouse."""
-        if self.place != "DATA" and self._page_of_data != MAP:
-            self._page_of_data = MAP
-            self._hub.dataMap.turn_to(MAP)
+        if self.place != "DATA" and self._page_of_data != GLANCE:
+            self._page_of_data = GLANCE
+            self._hub.dataMap.turn_to(GLANCE)
             self.pageChanged.emit()
         now = self.rows_()
         if now != self._shown:
@@ -59,7 +59,7 @@ class PlaceList(QObject):
     def press(self, key):
         """A click on Business or the Data Manager on the strip: its Dashboard. The selected project stays, so Compose starts with it."""
         if key == "DATA":
-            self.show_data(MAP)
+            self.show_data(GLANCE)
         else:
             self._page(DASHBOARD)
 
@@ -68,6 +68,10 @@ class PlaceList(QObject):
         if self._hub.view != "data" or self._hub.frames.current is not None:
             self._hub.select("DATA", False)
         self.turn_to(page)
+
+    @Slot(str)
+    def showPage(self, page):
+        self.show_data(page)
 
     def turn_to(self, page):
         self._hub.dataMap.turn_to(page)
@@ -80,7 +84,7 @@ class PlaceList(QObject):
     @Slot()
     def setUp(self):
         """The map with all places, and back."""
-        self.show_data(MAP if self._page_of_data == SETUP else SETUP)
+        self.show_data(COLLECTIONS if self._page_of_data == SETUP else SETUP)
 
     def go(self, key):
         """A page of Business, by a key."""
@@ -112,7 +116,8 @@ class PlaceList(QObject):
         if self.place == "BUSINESS":
             pages = [page for page in self._hub.business.places if page["key"] != DASHBOARD]
         else:
-            pages = [{"key": SOFTWARE, "name": "Software", "icon": "\u2699\ufe0f", "count": 0, "hint": "What your programs work from: presets, settings, plugins"},
+            pages = [{"key": COLLECTIONS, "name": "Collections", "icon": "\U0001f4da", "count": 0, "hint": "What is yours: your music, notes, books and websites, and when they were last copied"},
+                     {"key": SOFTWARE, "name": "Software", "icon": "\u2699\ufe0f", "count": 0, "hint": "What your programs work from: presets, settings, plugins"},
                      {"key": HARDWARE, "name": "Hardware", "icon": "\U0001f50c", "count": 0, "hint": "Your devices: their drivers, manuals and mappings"}]
         rows, group = [{**page, "group": "", "open": False} for page in pages], ""
         for tool in self._tools[self.place]:
@@ -184,7 +189,7 @@ class PlaceList(QObject):
         if self.place == "BUSINESS" and not self._hub.business.apart:
             self._hub.business.open(DASHBOARD)
         elif self.place == "DATA":
-            self.turn_to(MAP)
+            self.turn_to(GLANCE)
 
     def shown_row(self):
         key = self.active or (self._hub.business.active if self.place == "BUSINESS" else "")
@@ -210,7 +215,7 @@ class PlaceList(QObject):
     @Property(bool, notify=activeChanged)
     def away(self):
         """Another page than the Dashboard shows: a click on the place itself goes back to it."""
-        return self.active not in ("", MAP, DASHBOARD)
+        return self.active not in ("", GLANCE, DASHBOARD)
 
     rows = Property("QVariantList", rows_, notify=changed)
     dataPage = Property(str, lambda s: s._page_of_data, notify=pageChanged)

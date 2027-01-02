@@ -25,7 +25,7 @@ RowLayout {
             spacing: 12
             RowLayout {
                 spacing: 8
-                PageTitle { objectName: "dataTitle"; text: page.software ? "Software" : "Data" }
+                PageTitle { objectName: "dataTitle"; text: page.software ? "Software" : "Collections" }
                 Places { hub: page.hub }
                 Text { Layout.fillWidth: true; leftPadding: 8; elide: Text.ElideRight; text: page.software ? "What your programs work from" : "What is yours, and when it was last copied"; color: Theme.muted; font.pixelSize: 13 }
                 Repeater { model: page.software && main.width >= 700 ? page.map.softwareTools : []

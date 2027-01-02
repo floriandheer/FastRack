@@ -1,6 +1,6 @@
 """The Data Manager. Its rules are in data_map_commands.py, and when something was last copied in data_dates.py.
 
-Its pages: Data (DataPage.qml, what is yours), Software (the same file), Hardware (HardwarePage.qml) and, behind Set up, the map with all
+Its pages: the first one (DataGlance.qml, all at a glance), Collections (DataPage.qml, what is yours), Software (the same file), Hardware (HardwarePage.qml) and, behind Set up, the map with all
 places (DataSetup.qml). They share one selection and one panel (DataPanel.qml); forms edit it.
 """
 import json
@@ -10,6 +10,7 @@ import threading
 from PySide6.QtCore import Property, QObject, Signal, Slot
 
 import data_dates as dates
+import data_glance
 import shared_data_map as dm
 import shared_hardware as hw
 import shared_nas
@@ -24,8 +25,8 @@ from .forms import choices
 from .panel import button
 
 logger = get_logger("pipeline")
-MAP, SOFTWARE, HARDWARE, SETUP = "map", "software", "hardware", "setup"      # the pages
-KINDS = {MAP: ("data",), SOFTWARE: ("software",), HARDWARE: ("hardware",), SETUP: tuple(dm.GROUP_KINDS)}
+GLANCE, COLLECTIONS, SOFTWARE, HARDWARE, SETUP = "home", "collections", "software", "hardware", "setup"      # the pages
+KINDS = {GLANCE: ("data",), COLLECTIONS: ("data",), SOFTWARE: ("software",), HARDWARE: ("hardware",), SETUP: tuple(dm.GROUP_KINDS)}
 TONES = {"ok": "good", "due": "warning", "none": "muted"}        # in Theme.qml
 
 
@@ -38,6 +39,7 @@ class DataMap(DataMapCommands, QObject):
     selectionChanged = Signal()
     scanned = Signal()              # the folders have been read
     datesChanged = Signal()
+    glanceChanged = Signal()
 
     def __init__(self, loop, forms, status, run_tool, launch_app, app_names, tool_refs, software, app_folders, hardware,
                  map_file=None, scan=True):
@@ -58,7 +60,9 @@ class DataMap(DataMapCommands, QObject):
         self.ListManagerDialog = lambda *a, **k: self._Form(self._list_form, *a, **k)
         self._scanned, self._live = not scan, scan
         self.changed.connect(self.datesChanged)
-        self.page = MAP
+        self.datesChanged.connect(self.glanceChanged)
+        self.page = GLANCE
+        self._around, self._looking = {}, False         # what data_glance.around() saw
         self._facts, self._shown, self._reading, self._again = {}, None, False, False      # what data_dates.gather() saw
         self.settings, self.projects, self.show_project = None, lambda: [], lambda _pid: None                # the hub sets these, and the next
         self.start_job, self.open_page, self.ask, self.flush_notes = None, None, None, lambda: None
@@ -81,6 +85,58 @@ class DataMap(DataMapCommands, QObject):
             self.rescan_pipeline()
         if self._live:
             self.read_dates()
+            self.look_around()
+
+    # ----- the first page
+
+    def look_around(self):
+        """Apart from the dates: a NAS that is off takes some seconds to be sure of."""
+        if self._looking:
+            return
+        self._looking = True
+        settings, nas = self.settings, self.nas_address()[0]
+
+        def work():
+            try:
+                return data_glance.around(settings, nas)
+            except Exception as why:
+                logger.warning(f"Data Manager: can't see what is around: {why}")
+                return self._around
+
+        def then(seen):
+            self._looking = False
+            if seen != self._around:
+                self._around = seen
+                self.glanceChanged.emit()
+        self._in_background(work, then)
+
+    @Property("QVariantMap", notify=glanceChanged)
+    def glance(self):
+        late = [self._row(d) for d in self._on_page(GLANCE)]
+        says, tone, about = "Looking\u2026", "muted", ""
+        if late:
+            says, tone = f"{many(len(late), 'thing')} need{'s' if len(late) == 1 else ''} a look", "warning"
+        elif self._facts:
+            says, tone, about = "Nothing is late", "good", "As far as FastRack can see"
+        rows = {page: [(d, self.state(d)) for d in self._on_page(page)] for page in (COLLECTIONS, SOFTWARE)}
+
+        def card(page, name, icon, what):
+            overdue = sum(s["tone"] == "due" for _d, s in rows[page])
+            return {"key": page, "name": name, "icon": icon, "count": many(len(rows[page]), what), "says": f"{overdue} need{'s' if overdue == 1 else ''} a look" if overdue else "Nothing late" if self._facts else "",
+                    "tone": "warning" if overdue else "good"}
+        new = len(self._new_folders())
+        cards = [card(COLLECTIONS, "Collections", "\U0001f4da", "item"), card(SOFTWARE, "Software", "\u2699\ufe0f", "program"),
+                 {"key": HARDWARE, "name": "Hardware", "icon": "\U0001f50c", "count": many(len(self._devices()), "device"), "says": f"{many(new, 'new folder')} to add" if new else "", "tone": "muted"}]
+        names = {tool: name for d in self.data["datasets"] for tool, name in self._copiers(d).items()}
+        around = []
+        if self._around.get("nas"):
+            on = self._around["nas"] == "on"
+            around.append({"text": "NAS", "says": "On" if on else "Doesn't answer", "tone": "good" if on else "muted"})
+        if "syncthing" in self._facts:
+            said = dates.state({"places": []}, "data", self._facts, (), {}, True)
+            around.append({"text": "Syncthing", "says": said["text"].removeprefix("Syncthing is ").capitalize(), "tone": TONES[said["tone"]]})
+        return {"says": says, "tone": tone, "about": about, "late": late, "pages": cards, "recent": data_glance.recent(self._facts, names), "around": around,
+                "drives": self._around.get("drives", [])}
 
     # ----- when it was last copied
 
@@ -102,6 +158,8 @@ class DataMap(DataMapCommands, QObject):
                 self._shown = rows
                 self.datesChanged.emit()
                 self.selectionChanged.emit()
+                if self.page == GLANCE and not self.selected:
+                    self.select(self._first() or "")
             if self._again:
                 self._again = False
                 self.read_dates()
@@ -224,7 +282,10 @@ class DataMap(DataMapCommands, QObject):
         return next((d["key"] for d in self._on_page()), None)
 
     def _on_page(self, page=""):
-        kinds = KINDS[page or self.page]
+        page = page or self.page
+        if page == GLANCE:            # only what is late
+            return [d for d in self.data["datasets"] if self.state(d)["tone"] == "due"]
+        kinds = KINDS[page]
         return [d for d in self.data["datasets"] if dm.group_kind(self.data, d) in kinds]
 
     def _refresh_row_links(self):

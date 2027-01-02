@@ -30,7 +30,7 @@ from .business import Business
 from .creation import Creation
 from .datamap import DataMap
 from .datamap import HARDWARE, SOFTWARE
-from .place_list import LISTED, MAP, PlaceList
+from .place_list import GLANCE, LISTED, PlaceList
 from .finder import Finder
 from .forms import Forms, choices
 from .frames import Frames, has_frame
@@ -282,7 +282,7 @@ class Hub(HubCommands, QObject):
         if key == "BUSINESS":
             self._business.front()
         elif key == "DATA":
-            self._place_list.turn_to(MAP)
+            self._place_list.turn_to(GLANCE)
 
     def _pick(self, key, additive, walking=False):
         self._frames.leave()

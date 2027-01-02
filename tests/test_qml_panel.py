@@ -197,7 +197,7 @@ def test_a_photo_project_opens_its_export(env):
 
 
 def test_datasets(env, monkeypatch):
-    env.hub.select("DATA", False)
+    env.hub.placeList.show_data("collections")
     data, ran, edited = env.hub.dataMap, [], []
     monkeypatch.setattr(data, "_run", lambda *a: ran.append(a))
     monkeypatch.setattr(data, "_edit_dataset", lambda ds, *_a: edited.append(ds["key"]))

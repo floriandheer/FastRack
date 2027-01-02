@@ -33,7 +33,7 @@ def hardware(env, tmp_path, monkeypatch):
     until(lambda: data._hardware_state == "ok")
     yield type("Hardware", (), dict(root=root, data=data, shown=shown))
     env.hub.frames.leave()
-    env.hub.placeList.turn_to("map")
+    env.hub.placeList.turn_to("home")
     dm.save(before)
     data.reload()
     data._hardware, data._hardware_state = {}, "idle"
@@ -128,12 +128,15 @@ def test_the_dashboard_is_back_after_leaving(env, hardware):
     env.hub.show_device("")
     env.hub.select("AUDIO", False)
     env.hub.select("DATA", False)
-    assert env.hub.placeList.dataPage == "map"
+    assert env.hub.placeList.dataPage == "home"
     env.window.enter("tools")
+    QTest.qWait(120)
+    assert env.hub.placeList.dataPage == "collections"
+    key(env, Qt.Key_Down)
     QTest.qWait(120)
     assert env.hub.placeList.dataPage == "software"
     key(env, Qt.Key_Down)
     QTest.qWait(120)
     assert env.hub.placeList.dataPage == "hardware"
     env.window.leaveList()
-    assert env.hub.placeList.dataPage == "map"
+    assert env.hub.placeList.dataPage == "home"

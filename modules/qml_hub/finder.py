@@ -331,6 +331,8 @@ class Finder(QObject):
         if "DATA" in hub._keys:
             out.append(Entry(PAGE, "Page", "Hardware", lambda: hub.show_device(""), about="Data Manager", icon="\U0001f50c", color=self._color("DATA"),
                              more="devices data manager", text="Your devices: their drivers, manuals and mappings", does="go there", panel="content"))
+            out.append(Entry(PAGE, "Page", "Collections", lambda: hub.placeList.show_data("collections"), about="Data Manager", icon="\U0001f4da", color=self._color("DATA"),
+                             more="data manager datasets backup music notes", text="What is yours, and when it was last copied", does="go there", panel="content"))
             out.append(Entry(PAGE, "Page", "Software", lambda: hub.placeList.show_data("software"), about="Data Manager", icon="\u2699", color=self._color("DATA"),
                              more="programs presets settings data manager", text="What your programs work from: presets, settings, plugins", does="go there", panel="content"))
             out.append(Entry(PAGE, "Page", "Set up the Data Manager", lambda: hub.placeList.show_data("setup"), about="Data Manager", icon="\u2699", color=self._color("DATA"),
