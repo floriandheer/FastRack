@@ -169,6 +169,8 @@ In the sidebar, **↑ / ↓** previews a tool. **Enter** can run it immediately.
 | **Ctrl+A** | Select all or none in a multi-select list. |
 | **← / →** | Switch modes when offered, such as export and import. |
 | **Enter** | Open the highlighted row where supported. From search, **Enter** or **↓** returns to the list. |
+| **← / →** | In Display Profiles, go to the other monitor. |
+| **Shift+Enter** | Open **More** in a tool that has it, such as Display Profiles. |
 | **R** or **Ctrl+Enter** | Run the tool's main action. Check the button label before pressing it. After an export in Traktor Music Sync or Traktor Playlist Sync it is *Sync to drive*. |
 | **Ctrl+D** | Pop the tool out into a separate window or put it back. |
 | **Esc** | Return to the list from a field. From the list, close the tool. |

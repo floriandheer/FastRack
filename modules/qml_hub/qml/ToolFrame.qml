@@ -12,9 +12,11 @@ FocusScope {
 
     // What the bar at the bottom of the hub says, and the line beside the button in a window of its own.
     readonly property string keysHere: (frame.rows.count ? (frame.chooses ? "Space: choose  \u00b7  " + (frame.one ? "" : "Ctrl+A: all or none  \u00b7  ") : "") + "Enter: open  \u00b7  " : "") + (frame.finds ? "/: search  \u00b7  " : "")
+        + (frame.tiles.length > 1 ? "Left/Right: " + frame.tiles.map(t => t.name).join(", ") + "  \u00b7  " : "") + (frame.menu.length ? "Shift+Enter: more  \u00b7  " : "")
         + (frame.sides.length ? "Left/Right: " + frame.sides.map(s => s[1]).join(" or ") + "  \u00b7  " : "")
         + (frame.can ? "R: " + frame.green + "  \u00b7  " : "") + "Ctrl+D: " + (frame.popped ? "put it back" : "pop out") + "  \u00b7  Esc: " + (frame.popped ? "close" : "back")
     function start() { list.forceActiveFocus() }
+    function openMenu() { menu.fill(frame.menu); const at = more.mapToItem(null, 0, more.height + 4); menu.openAt(at.x, at.y) }
     function unfold(on) { unfolded = on; if (!on) start() }
 
     Keys.onPressed: event => {
@@ -22,11 +24,24 @@ FocusScope {
         event.accepted = true
         if (event.key === Qt.Key_Escape) { if (list.activeFocus) frame.close(); else start() }
         else if (control && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) { if (!event.isAutoRepeat) frame.go() }
+        else if ((event.modifiers & Qt.ShiftModifier) && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) && frame.menu.length) openMenu()
         else if (control && event.key === Qt.Key_A) frame.tickAll()
         else if (control || event.modifiers & Qt.AltModifier) event.accepted = false
         else if (event.key === Qt.Key_R && !(event.modifiers & Qt.ShiftModifier)) { if (!event.isAutoRepeat) frame.go() }
         else if (find.visible && event.text === "/") { find.forceActiveFocus(); find.selectAll() }
         else page.passed(event)
+    }
+
+    MoreMenu {
+        id: menu
+        parent: Overlay.overlay
+        onHinted: t => page.hub.set_hint(t)
+        onChosen: command => page.frame.pressAlso(command)
+        onClosedAgain: page.start()
+    }
+    Instantiator {
+        model: page.frame.signs
+        delegate: MonitorSign { onClosedAgain: page.frame.unsign() }
     }
 
     ColumnLayout {
@@ -38,8 +53,18 @@ FocusScope {
             Glyph { text: page.frame.icon; color: Theme.tint(page.frame.color); size: 22 }
             Text { objectName: "toolTitle"; text: page.frame.title; color: Theme.fg; font { pixelSize: 22; bold: true } }
             Text { Layout.fillWidth: true; topPadding: 6; elide: Text.ElideRight; textFormat: Text.PlainText; text: page.frame.about; color: Theme.muted; font.pixelSize: 13 }
-            FlatButton { objectName: "toolMore"; visible: page.frame.moreHint !== ""; text: "More\u2026"; hint: page.frame.moreHint; onHinted: t => page.hub.set_hint(t); onClicked: page.frame.more() }
+            FlatButton { id: more; objectName: "toolMore"; visible: page.frame.moreHint !== "" || page.frame.menu.length > 0; text: page.frame.menu.length ? "More  \u25be" : "More\u2026"
+                         hint: page.frame.menu.length ? "What is rarely needed (Shift+Enter)" : page.frame.moreHint; onHinted: t => page.hub.set_hint(t); onClicked: page.frame.menu.length ? page.openMenu() : page.frame.more() }
             FlatButton { objectName: "toolPop"; text: page.frame.popped ? "Put it back" : "Pop out"; hint: "In a window of its own, for another screen (Ctrl+D)"; onHinted: t => page.hub.set_hint(t); onClicked: page.frame.popOut() }
+        }
+        RowLayout {
+            visible: page.frame.tiles.length > 0
+            spacing: 10
+            Repeater {
+                model: page.frame.tiles
+                MonitorTile { required property var modelData; tile_: modelData; Layout.fillWidth: true; Layout.preferredWidth: 200; enabledLook: !page.frame.running
+                              onClicked: { page.frame.put("display", modelData.key); page.start() } }
+            }
         }
         Rectangle {
             Layout.fillWidth: true
@@ -132,6 +157,7 @@ FocusScope {
                 ScrollBar.vertical: ScrollBar {}
                 Keys.onPressed: event => {
                     event.accepted = !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier))
+                        && !(page.frame.menu.length && event.modifiers & Qt.ShiftModifier && (event.key === Qt.Key_Return || event.key === Qt.Key_Enter))
                     if (!event.accepted) return
                     const at = currentIndex, last = count - 1, screen = Math.max(1, Math.floor(height / 30) - 1)
                     switch (event.key) {
@@ -141,7 +167,9 @@ FocusScope {
                         case Qt.Key_PageDown: currentIndex = Math.min(last, at + screen); break
                         case Qt.Key_Home: currentIndex = Math.min(0, last); break
                         case Qt.Key_End: currentIndex = last; break
-                        case Qt.Key_Left: case Qt.Key_Right: event.accepted = page.frame.sides.length > 0; if (event.accepted && !event.isAutoRepeat) page.frame.turn(); break
+                        case Qt.Key_Left: case Qt.Key_Right:
+                            if (page.frame.tiles.length) { if (!event.isAutoRepeat) page.frame.nextTile(event.key === Qt.Key_Left ? -1 : 1); break }
+                            event.accepted = page.frame.sides.length > 0; if (event.accepted && !event.isAutoRepeat) page.frame.turn(); break
                         case Qt.Key_Space: if (at >= 0) page.frame.tick(model.get(at).key); break
                         case Qt.Key_Return: case Qt.Key_Enter: page.frame.openRow(at); break
                         default: event.accepted = false
@@ -202,8 +230,9 @@ FocusScope {
             }
             Repeater {
                 model: page.frame.also
-                FlatButton { required property var modelData; objectName: "toolAlso-" + modelData[0]; Layout.preferredHeight: 34; enabledLook: !page.frame.running && !page.frame.reading; text: modelData[1]; hint: modelData[2]
-                             onHinted: t => page.hub.set_hint(t); onClicked: { page.frame.pressAlso(modelData[0]); page.start() } }
+                FlatButton { required property var modelData; objectName: "toolAlso-" + modelData[0]; activeFocusOnTab: true; focused: activeFocus; Keys.onSpacePressed: clicked(); Keys.onReturnPressed: clicked()
+                              Layout.preferredHeight: 34; enabledLook: !page.frame.running && !page.frame.reading; text: modelData[1]; hint: modelData[2]
+                             onHinted: t => page.hub.set_hint(t); onClicked: { if (!enabledLook) return; page.frame.pressAlso(modelData[0]); page.start() } }
             }
             FlatButton {
                 objectName: "toolGo"

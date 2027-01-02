@@ -5,6 +5,15 @@ All notable changes to FastRack will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.40.0] - 2027-01-02
+
+### Changed
+- **Display Profiles is a page in FastRack** instead of a window of its own, with the look of the other tools. Your monitors are side by side at
+  the top, with the profile each one uses and how old it is; Left and Right go from one to the other. Under them are the profiles of the
+  chosen one. The green button is *Save this calibration* when Spyder made a new one, and *Use this profile* when you choose an older one.
+- *Identify* and *Open Spyder* are beside the green button. Loading the curves again, removing old profiles, the folder and the color settings of
+  Windows are under *More* (Shift+Enter). A monitor's name, and picking another profile file, are in the settings of the page.
+
 ## [0.37.0] - 2027-01-01
 
 ### Added

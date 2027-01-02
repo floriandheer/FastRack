@@ -12,7 +12,7 @@ FILES = sorted(QML.glob("*.qml"))
 OWN = [f for f in FILES if not f.name.startswith("Tk")]
 
 SIZES = {11, 12, 13, 18, 22}        # hints, what belongs to the text, text, the title of a panel or form, the title of a page
-OTHER_SIZES = {"Main.qml": {20}}    # the name in the header. One that `unit` makes larger follows a slider: not counted
+OTHER_SIZES = {"Main.qml": {20}, "MonitorSign.qml": {72}}     # the name in the header, and what you read from your chair. One that `unit` makes larger follows a slider: not counted
 NAMED = "white|black|red|green|blue|gr[ae]y|yellow|orange|purple|pink|brown"
 NOT_THESE = {"Rescan": "Refresh", "Reload": "Refresh", "Show in Folder": "Open folder", "Local Folder": "Open folder",
              "Configure": "Settings", "Options": "Settings", "Save Settings": "Save", "Apply": "Save", "Exit": "Close",
