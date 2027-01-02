@@ -15,7 +15,7 @@ from typing import Callable, Dict, List, Tuple
 
 from invoice_manager.core.filer import quarter_for
 from invoice_manager.core.models import format_money
-from invoice_manager.sections.base import Section
+from invoice_manager.sections.base import Section, counts, unfinished
 from invoice_manager.theme import PALETTE, FONTS
 from invoice_manager.widgets.buttons import primary_button, secondary_button, link_label
 from invoice_manager.widgets.card import Card
@@ -160,7 +160,7 @@ class DashboardSection(Section):
         # Quarter totals
         per_q: Dict[int, List[Dict]] = {1: [], 2: [], 3: [], 4: []}
         for inv in invoices:
-            if inv.get("status") == "draft":
+            if not counts(inv):
                 continue
             try:
                 m = int((inv.get("invoice_date") or "")[:7].split("-")[1])
@@ -219,6 +219,8 @@ class DashboardSection(Section):
     def _filing_tag(self, inv: Dict) -> str:
         if inv.get("status") == "voided":
             return "voided"
+        if unfinished(inv):
+            return "unfinished"
         source = inv.get("source", "")
         path = inv.get("pdf_path")
         if path and Path(path).exists():
@@ -237,15 +239,34 @@ class DashboardSection(Section):
 
         needs_dl = [i for i in invoices if self._filing_tag(i) == "needs_dl"]
         missing = [i for i in invoices if self._filing_tag(i) == "missing"]
+        halfway = [i for i in invoices if unfinished(i)]
         gaps = self.state.registry.health_check()
+        elsewhere = self.state.numbers_elsewhere()
 
-        if not needs_dl and not missing and not gaps:
+        if not (needs_dl or missing or gaps or halfway or elsewhere):
             tk.Label(
                 box, text="✓  Everything looks good.",
                 fg=C["dot_filed"], bg=C["card_bg"], font=FONTS["body_bold"],
             ).pack(anchor="w", pady=8)
             return
 
+        if elsewhere:
+            self._attention_row(
+                box,
+                f"\u26a0 {len(elsewhere)} invoice(s) from another computer",
+                f"{elsewhere[0].path.name}: not in this computer's list. Import it before you make a new one",
+                "Show",
+                lambda: self.nav_to("outgoing"),
+            )
+        if halfway:
+            self._attention_row(
+                box,
+                f"\u26a0 {len(halfway)} invoice(s) not finished",
+                ", ".join(f"#{i.get('sequence', 0):03d} {i.get('customer_name', '')}" for i in halfway[:3])
+                + ": they have a number but no PDF",
+                "Show",
+                lambda: self.nav_to("outgoing"),
+            )
         if needs_dl:
             self._attention_row(
                 box,
@@ -306,6 +327,7 @@ class DashboardSection(Section):
                 "needs_dl": "⬇ needs download",
                 "missing":  "⚠ missing PDF",
                 "voided":   "— voided",
+                "unfinished": "⚠ not finished",
             }.get(tag, "")
             tree.insert(
                 "", "end",

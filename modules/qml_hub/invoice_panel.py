@@ -10,8 +10,11 @@ from invoice_manager.core.models import format_money
 
 from .panel import button
 
-FILES = {"filed": "PDF filed", "needs_dl": "PDF still in the webshop", "missing": "No PDF found", "voided": "Voided"}
+FILES = {"filed": "PDF filed", "needs_dl": "PDF still in the webshop", "missing": "No PDF found", "voided": "Voided", "unfinished": "Not made"}
 SOURCES = {"manual": "Made here", "woocommerce": "Webshop", "legacy_scan": "Imported PDF"}
+
+HALFWAY = ("It has a number, but making its PDF failed. Delete it when that is possible: the next invoice gets its number. "
+           "Otherwise void it, and make the invoice again in Compose.")
 
 
 def day(text):
@@ -64,6 +67,7 @@ def _one(section, inv):
     first = get if filing == "needs_dl" else mark if to_send else pdf if has_pdf else folder
     more = [b for b in (first, pdf if has_pdf else None, folder, make if can else None, mark if not sent and not voided else None) if b]
     more = [b for i, b in enumerate(more) if b not in more[:i]]
+    halfway = filing == "unfinished"
     more.append(button("copy", "Copy its number", "\U0001f4cb", "", apart=True))
     if sent and not voided:
         more.append(button("unsent", "Not sent after all", "\u21a9", "Takes the mark away"))
@@ -71,6 +75,7 @@ def _one(section, inv):
         more.append(button("void", "Void\u2026", "\u2715", "It keeps its number, and no longer counts", apart=True))
     if section._is_deletable(inv):
         more.append(button("delete", "Delete\u2026", "\U0001f5d1", "Only the last number can go: the next invoice gets it again", apart=voided))
+    away = next((b for b in more if b["command"] == "delete"), None) or next((b for b in more if b["command"] == "void"), None) if halfway else None
     try:
         company = section.state.config.get_company(inv["company_key"]).display_name
     except KeyError:
@@ -80,13 +85,13 @@ def _one(section, inv):
         source += f", order {inv['source_ref']}"
     money = lambda cents: format_money(cents, inv.get("currency") or "EUR")
     return {"name": f"Invoice {inv['sequence']:03d}", "about": f"{inv['customer_name']} \u00b7 {money(inv['total_cents'])}", "green": first,
-            "usual": [{**b, "icon": ""} for b in (make if can and not file else None, folder) if b and b is not first], "more": more,
+            "usual": [{**b, "icon": ""} for b in (away, make if can and not file else None, folder) if b and b is not first], "more": more,
             "facts": facts(("Company", company), ("Date", day(inv["invoice_date"])), ("Without VAT", money(inv["subtotal_cents"])), ("VAT", money(inv["vat_cents"])),
                            ("From", source), ("VAT number", inv.get("customer_vat")), ("File", FILES[filing]),
                            ("E-invoice", "Made, not sent yet" if to_send else "Made" if file else ""), ("Sent", day(sent)), ("Voided", inv.get("void_reason"))),
             "lines": [{"text": item.get("description") or "", "amount": money(round(item["unit_price_cents"] * float(item["quantity"])))}
                       for item in inv.get("line_items") or []],
-            "notes": inv.get("notes") or "", "warns": filing in ("needs_dl", "missing")}
+            "notes": HALFWAY if halfway else inv.get("notes") or "", "warns": filing in ("needs_dl", "missing", "unfinished")}
 
 
 def _old(found):

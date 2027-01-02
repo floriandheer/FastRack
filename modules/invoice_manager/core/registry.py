@@ -5,7 +5,10 @@ Guarantees:
     sequence 1 was the first non-legacy invoice and it counts up forever).
   - Atomic reservation under concurrent access (BEGIN IMMEDIATE serializes
     writers so the global MAX read inside the txn stays valid).
-  - Gapless: voided invoices keep their number; rows are never deleted.
+  - Gapless: voided invoices keep their number. A row only goes when it has
+    the last number (release_draft, delete_invoice), so the next one gets it.
+  - PDFs imported from the numbering before this one (old_series) keep their
+    own numbers, and don't count for the next one.
 """
 
 from __future__ import annotations
@@ -136,12 +139,20 @@ def _add_deliveries(conn: sqlite3.Connection) -> None:
     )
 
 
+def _add_old_series(conn: sqlite3.Connection) -> None:
+    # What was imported before this stays as it was: the next number must not change by an update.
+    _add_column(conn, "invoices", "old_series", "INTEGER NOT NULL DEFAULT 0")
+
+
 # Upgrades in order; the database's `PRAGMA user_version` is how many of them
 # it has had. Only ever append. Databases from before user_version was used are
 # at 0 with any of the first three already applied, so those check first.
 # (Such databases also have an unused schema_version table.)
-MIGRATIONS = (_add_expense_items, _add_contact_links, _drop_wc_customer, _add_deliveries)
+MIGRATIONS = (_add_expense_items, _add_contact_links, _drop_wc_customer, _add_deliveries, _add_old_series)
 SCHEMA_VERSION = len(MIGRATIONS)
+
+
+LAST_NUMBER = "SELECT COALESCE(MAX(sequence), 0) FROM invoices WHERE old_series = 0"
 
 
 def _user_version(conn: sqlite3.Connection) -> int:
@@ -221,10 +232,7 @@ class InvoiceRegistry:
         """
         conn = self._connect()
         try:
-            row = conn.execute(
-                "SELECT COALESCE(MAX(sequence), 0) + 1 FROM invoices",
-            ).fetchone()
-            return int(row[0])
+            return int(conn.execute(LAST_NUMBER).fetchone()[0]) + 1
         finally:
             conn.close()
 
@@ -268,11 +276,12 @@ class InvoiceRegistry:
         search: Optional[str] = None,
         limit: int = 500,
     ) -> List[Dict[str, Any]]:
+        """`year` is that of the invoice's date: the one it counts in."""
         clauses = []
         params: List[Any] = []
         if year is not None:
-            clauses.append("year = ?")
-            params.append(year)
+            clauses.append("substr(invoice_date, 1, 4) = ?")
+            params.append(f"{int(year):04d}")
         if company_key:
             clauses.append("company_key = ?")
             params.append(company_key)
@@ -285,7 +294,7 @@ class InvoiceRegistry:
         where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
         sql = (
             f"SELECT * FROM invoices {where} "
-            f"ORDER BY year DESC, sequence DESC LIMIT ?"
+            f"ORDER BY substr(invoice_date, 1, 4) DESC, sequence DESC LIMIT ?"
         )
         params.append(limit)
         conn = self._connect()
@@ -299,7 +308,7 @@ class InvoiceRegistry:
         conn = self._connect()
         try:
             rows = conn.execute(
-                "SELECT DISTINCT year FROM invoices ORDER BY year DESC"
+                "SELECT DISTINCT CAST(substr(invoice_date, 1, 4) AS INTEGER) AS y FROM invoices ORDER BY y DESC"
             ).fetchall()
             return [int(r[0]) for r in rows]
         finally:
@@ -335,10 +344,7 @@ class InvoiceRegistry:
             conn = self._connect()
             try:
                 conn.execute("BEGIN IMMEDIATE;")
-                row = conn.execute(
-                    "SELECT COALESCE(MAX(sequence), 0) + 1 FROM invoices",
-                ).fetchone()
-                next_seq = int(row[0])
+                next_seq = int(conn.execute(LAST_NUMBER).fetchone()[0]) + 1
 
                 payload = _draft_to_row(draft, year=year, sequence=next_seq)
                 conn.execute(
@@ -365,6 +371,9 @@ class InvoiceRegistry:
                     from contact_roles import link_invoice
                     invoice_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
                     link_invoice(conn, invoice_id, binding)
+                elif draft.get("project_id"):
+                    from contact_roles import link_project
+                    link_project(conn, conn.execute("SELECT last_insert_rowid()").fetchone()[0], draft["project_id"])
                 conn.execute("COMMIT;")
                 logger.info(
                     f"Reserved invoice #{next_seq} for {year} "
@@ -415,6 +424,8 @@ class InvoiceRegistry:
         the caller can surface it for manual resolution.
 
         Inserts with status='issued' (the invoice has already been delivered).
+        draft["old_series"]: its number is from the numbering before this one,
+        so it doesn't count for the next number.
         """
         source = draft.get("source", "manual")
         source_ref = draft.get("source_ref")
@@ -452,16 +463,16 @@ class InvoiceRegistry:
                    line_items_json, expense_items_json,
                    subtotal_cents, vat_cents, total_cents,
                    currency, status, pdf_path, source, source_ref, notes,
-                   created_at, updated_at)
+                   old_series, created_at, updated_at)
                 VALUES
                   (:year, :sequence, :company_key, :invoice_date,
                    :customer_name, :customer_vat, :customer_address, :customer_email,
                    :line_items_json, :expense_items_json,
                    :subtotal_cents, :vat_cents, :total_cents,
                    :currency, 'issued', :pdf_path, :source, :source_ref, :notes,
-                   :created_at, :updated_at)
+                   :old_series, :created_at, :updated_at)
                 """,
-                {**payload, "pdf_path": pdf_path},
+                {**payload, "pdf_path": pdf_path, "old_series": int(bool(draft.get("old_series")))},
             )
             conn.execute("COMMIT;")
         except sqlite3.IntegrityError as e:
@@ -504,6 +515,21 @@ class InvoiceRegistry:
                 )
         finally:
             conn.close()
+
+    def release_draft(self, invoice_id: int) -> bool:
+        """Making its PDF failed: the row goes, and the next invoice gets its
+        number. False when it stays, because it is made after all or a later
+        number was given out meanwhile."""
+        conn = self._connect()
+        try:
+            gone = conn.execute(
+                f"DELETE FROM invoices WHERE id=? AND status='draft' AND old_series=0 AND sequence=({LAST_NUMBER})",
+                (invoice_id,)).rowcount
+        finally:
+            conn.close()
+        if gone:
+            logger.info(f"Released the number of draft id={invoice_id}")
+        return bool(gone)
 
     def void_invoice(self, invoice_id: int, reason: str) -> None:
         """Mark an invoice as voided. Keeps the number (gapless requirement)."""
@@ -549,10 +575,7 @@ class InvoiceRegistry:
             ).fetchone()
             if row is None:
                 raise ValueError(f"Invoice {invoice_id} not found")
-            max_seq = conn.execute(
-                "SELECT COALESCE(MAX(sequence), 0) FROM invoices"
-            ).fetchone()[0]
-            if row["sequence"] != max_seq:
+            if row["old_series"] or row["sequence"] != conn.execute(LAST_NUMBER).fetchone()[0]:
                 raise ValueError(
                     "Only the most recently reserved invoice number can be "
                     "deleted — removing an earlier one would leave a gap"
@@ -904,12 +927,13 @@ class InvoiceRegistry:
         we detect:
           - any missing number in 1..MAX(sequence)
           - the same sequence used by more than one row (regardless of year)
+        Imported invoices of the numbering before this one are left out.
         """
         warnings: List[str] = []
         conn = self._connect()
         try:
             seqs = [int(r[0]) for r in conn.execute(
-                "SELECT sequence FROM invoices ORDER BY sequence").fetchall()]
+                "SELECT sequence FROM invoices WHERE old_series = 0 ORDER BY sequence").fetchall()]
             if seqs:
                 expected = set(range(1, max(seqs) + 1))
                 missing = sorted(expected - set(seqs))
@@ -925,7 +949,7 @@ class InvoiceRegistry:
                         parts.append(f"extra={extra}")
                     warnings.append("Gap in sequence: " + " ".join(parts))
             dupes = conn.execute(
-                "SELECT sequence, COUNT(*) FROM invoices "
+                "SELECT sequence, COUNT(*) FROM invoices WHERE old_series = 0 "
                 "GROUP BY sequence HAVING COUNT(*) > 1"
             ).fetchall()
             for s, c in dupes:

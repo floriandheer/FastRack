@@ -6,7 +6,7 @@ import tkinter as tk
 from tkinter import messagebox
 from typing import Optional
 
-from invoice_manager.core.models import LineItem, to_cents
+from invoice_manager.core.models import LineItem, format_money, to_cents
 from invoice_manager.theme import PALETTE, FONTS
 from invoice_manager.widgets.buttons import primary_button, secondary_button
 from invoice_manager.widgets.inputs import make_entry
@@ -54,6 +54,15 @@ class LineItemDialog:
             make_entry(frame, var, width=width).grid(
                 row=i, column=1, sticky="we", pady=5)
 
+        # What the amounts are read as, before they are on an invoice.
+        self.total = tk.StringVar()
+        tk.Label(frame, text="Total", fg=C["label_fg"], bg=C["bg"], font=FONTS["label"]).grid(row=4, column=0, sticky="w", pady=5)
+        tk.Label(frame, textvariable=self.total, fg=C["text"], bg=C["bg"], font=FONTS["body"], width=42, anchor="w").grid(
+            row=4, column=1, sticky="we", pady=5)
+        for var in (self.qty, self.unit, self.vat_rate):
+            var.trace_add("write", lambda *_: self._show_total())
+        self._show_total()
+
         btns = tk.Frame(frame, bg=C["bg"])
         btns.grid(row=99, column=0, columnspan=2, pady=(14, 0), sticky="e")
         secondary_button(btns, "Cancel", self._cancel).pack(side="right", padx=(8, 0))
@@ -68,16 +77,25 @@ class LineItemDialog:
         self.win.geometry(f"+{px - w // 2}+{py - h // 2}")
         parent.wait_window(self.win)
 
+    def _numbers(self):
+        """(quantity, cents, VAT rate) as typed. ValueError when one isn't a number."""
+        return (float(self.qty.get().replace(",", ".")), to_cents(self.unit.get()), float(self.vat_rate.get().replace(",", ".")))
+
+    def _show_total(self):
+        try:
+            item = LineItem("", *self._numbers())
+            self.total.set(f"{format_money(item.line_subtotal_cents)}, with VAT {format_money(item.line_total_cents)}")
+        except (ValueError, OverflowError):
+            self.total.set("\u2014")
+
     def _ok(self):
         desc = self.desc.get().strip()
         if not desc:
             messagebox.showerror("Line item", "Description is required.", parent=self.win)
             return
         try:
-            qty = float(self.qty.get().replace(",", "."))
-            unit_cents = to_cents(self.unit.get())
-            vat_rate = float(self.vat_rate.get().replace(",", "."))
-        except ValueError as e:
+            qty, unit_cents, vat_rate = self._numbers()
+        except (ValueError, OverflowError) as e:
             messagebox.showerror("Line item", f"Invalid number: {e}", parent=self.win)
             return
         self.result = LineItem(

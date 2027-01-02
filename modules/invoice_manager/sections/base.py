@@ -78,3 +78,13 @@ class Section:
     def summary(self) -> str:
         """Text rendered in the statusbar while this section is active."""
         return ""
+
+
+def unfinished(inv) -> bool:
+    """It has a number, but making its PDF failed. An order of the webshop is an invoice before FastRack has its PDF."""
+    return inv.get("status") == "draft" and inv.get("source") != "woocommerce"
+
+
+def counts(inv) -> bool:
+    """Does its amount count in the totals?"""
+    return inv.get("status") != "voided" and not unfinished(inv)
